@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Pokémon Pack Opening — Rip Every Booster</title>
+<meta name="description" content="A fan-made booster pack opening simulator. Rip packs from Base Set 1999 through Mega Evolution and TCG Pocket, flip your cards, and build your binder.">
+<meta name="theme-color" content="#0b0e1a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="ball" aria-hidden="true"></span>
+    <div>
+      <h1>Pack Opening</h1>
+      <p id="brand-sub">166 boosters · Base Set → Mega Evolution</p>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button class="tab active" data-view="rip" role="tab">Rip</button>
+    <button class="tab" data-view="boosters" role="tab">Boosters</button>
+    <button class="tab" data-view="binder" role="tab">Binder</button>
+  </nav>
+  <div class="stats-chip" id="stats-chip" title="Your collection">0 packs · $0</div>
+</header>
+
+<main>
+  <!-- RIP VIEW -->
+  <section id="view-rip" class="view active">
+    <div class="stage-wrap">
+      <div class="set-heading">
+        <img id="set-logo" alt="" hidden>
+        <div>
+          <h2 id="set-name">Loading…</h2>
+          <p id="set-meta"></p>
+        </div>
+        <div class="binder-progress" id="binder-progress" title="Binder completion for this set"></div>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="stage-glow"></div>
+        <div id="pack-area"></div>
+        <div id="reveal-area" hidden></div>
+        <div id="summary-area" hidden></div>
+        <div class="stage-msg" id="stage-msg" hidden></div>
+      </div>
+
+      <div class="stage-actions" id="stage-actions"></div>
+      <p class="hint" id="stage-hint">Swipe across the top of the pack to tear it open — any direction works.</p>
+    </div>
+
+    <section class="best-hits" id="best-hits">
+      <div class="section-head">
+        <h3>⭐ Best Hits</h3>
+        <span id="best-hits-sub">Top 5 chase cards in this set</span>
+      </div>
+      <div class="hits-rail" id="hits-rail"><p class="muted">Loading chase cards…</p></div>
+    </section>
+
+    <section class="selector">
+      <div class="selector-controls">
+        <input type="search" id="set-search" placeholder="Search boosters… (e.g. Evolving Skies)" aria-label="Search boosters">
+        <select id="era-filter" aria-label="Filter by era"></select>
+      </div>
+      <div class="booster-scroll" id="booster-scroll" aria-label="Choose a booster"></div>
+    </section>
+  </section>
+
+  <!-- BOOSTERS VIEW -->
+  <section id="view-boosters" class="view">
+    <div class="section-head big">
+      <h2>All Boosters</h2>
+      <span id="boosters-count"></span>
+    </div>
+    <div class="selector-controls">
+      <input type="search" id="boosters-search" placeholder="Search boosters…" aria-label="Search boosters">
+      <select id="boosters-era" aria-label="Filter by era"></select>
+    </div>
+    <div class="boosters-grid" id="boosters-grid"></div>
+  </section>
+
+  <!-- BINDER VIEW -->
+  <section id="view-binder" class="view">
+    <div class="section-head big">
+      <h2>Your Binder</h2>
+      <span>Saved in this browser — every visitor gets their own.</span>
+    </div>
+    <div class="binder-stats" id="binder-stats"></div>
+
+    <section class="best-hits">
+      <div class="section-head"><h3>🏆 Your Best Pulls</h3><span>Top 5 by market price</span></div>
+      <div class="hits-rail" id="own-hits"><p class="muted">Rip a pack to start your collection.</p></div>
+    </section>
+
+    <div class="selector-controls">
+      <select id="binder-set" aria-label="Binder set"></select>
+      <select id="binder-filter" aria-label="Binder filter">
+        <option value="all">All cards</option>
+        <option value="owned">Owned</option>
+        <option value="missing">Missing</option>
+      </select>
+    </div>
+    <div class="binder-grid" id="binder-grid"><p class="muted">Loading…</p></div>
+
+    <div class="danger-zone">
+      <button class="btn ghost danger" id="reset-set">Reset this set</button>
+      <button class="btn ghost danger" id="reset-all">Reset whole collection</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>Fan-made simulator for fun. Not affiliated with Nintendo, Creatures Inc., GAME FREAK inc., or The Pokémon Company.
+  Card data &amp; images from <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a>; prices are TCGplayer market via TCGdex where listed.
+  Your binder lives in your browser's local storage — no account, no tracking.</p>
+</footer>
+
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
