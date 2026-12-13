@@ -295,6 +295,69 @@ const VAULT_VALUES = { // estimated raw market value where TCGdex has no price
 };
 const VAULT_ICON_IDS = Object.keys(VAULT_VALUES).filter((id) => id !== "miscp-001");
 const VAULT_ANCIENT_MEW_ODDS = 0.05; // ~1 in 20 packs, chase slot only
+/* Baked value snapshot (TCGplayer market via TCGdex, 2026-12-13) for every
+   promo worth over $10. Pool cards carry no price at draw time, so this
+   map is what lets the draw gate jackpot promos by effective value.
+   Cards absent here are worth <= $10 in-game (or the rarity floor). */
+const VAULT_HIGH_VALUES = {
+  "np-36": 1400, "svp-085": 897.53, "np-39": 840, "svp-045": 691.97, "mep-028": 671.34, "swshp-SWSH177": 602.49,
+  "svp-150": 595.16, "swshp-SWSH074": 458.85, "svp-224": 440.48, "np-38": 422.92, "mep-092": 387.01, "smp-SM228": 379.12,
+  "np-1": 372.5, "smp-SM191": 366.07, "np-40": 327.83, "swshp-SWSH296": 319.99, "np-37": 317.82, "np-11": 314.15,
+  "np-35": 308.86, "np-31": 300, "smp-SM78": 299.98, "np-9": 279.69, "smp-SM148": 249.99, "np-26": 232.32,
+  "np-32": 214.9, "smp-SM166": 208.83, "np-10": 206.26, "smp-SM168": 199.36, "smp-SM169": 192.72, "np-2": 190.4,
+  "smp-SM241": 189.56, "np-12": 189.01, "swshp-SWSH075": 182.38, "smp-SM82": 167.06, "smp-SM201": 166.73, "smp-SM229": 158.82,
+  "np-8": 155.79, "np-33": 150.74, "np-4": 149.5, "smp-SM210": 140.49, "smp-SM162": 138.42, "swshp-SWSH052": 136.82,
+  "smp-SM158": 126.58, "np-3": 126.06, "smp-SM240": 115.9, "smp-SM233": 115.31, "smp-SM109": 111.4, "smp-SM193": 107.23,
+  "swshp-SWSH020": 103.16, "swshp-SWSH066": 100.98, "np-29": 99.84, "smp-SM230": 98.33, "np-21": 97.16, "smp-SM156": 91.84,
+  "smp-SM167": 88.08, "swshp-SWSH145": 85.08, "swshp-SWSH181": 83.48, "smp-SM98": 78.92, "swshp-SWSH179": 77.87, "svp-131": 76.85,
+  "swshp-SWSH303": 75.07, "miscp-001": 75, "svp-132": 71.97, "smp-SM226": 70.43, "basep-24": 70, "swshp-SWSH305": 67.96,
+  "swshp-SWSH262": 67.18, "swshp-SWSH182": 67.09, "swshp-SWSH184": 66.69, "smp-SM174": 65.23, "smp-SM110": 61.91, "np-25": 61.59,
+  "svp-053": 61.22, "swshp-SWSH183": 61.15, "mep-004": 60.82, "smp-SM163": 60.02, "smp-SM79": 59.69, "smp-SM77": 56.45,
+  "smp-SM192": 55.99, "swshp-SWSH304": 55.42, "smp-SM112": 53.63, "np-30": 53.49, "svp-044": 52.16, "smp-SM150": 51.51,
+  "smp-SM72": 50.91, "np-34": 50.88, "svp-173": 50.49, "smp-SM60": 50.32, "swshp-SWSH180": 49.88, "smp-SM111": 49.57,
+  "swshp-SWSH068": 49.3, "smp-SM36": 49.24, "swshp-SWSH153": 48.46, "mep-110": 48.26, "np-13": 47.85, "smp-SM114": 46.25,
+  "smp-SM113": 46.18, "smp-SM170": 46.07, "np-18": 45, "swshp-SWSH069": 43.92, "swshp-SWSH260": 43.72, "smp-SM217": 43.39,
+  "np-19": 43.18, "smp-SM176": 42.83, "svp-206": 42.41, "swshp-SWSH301": 42.29, "smp-SM95": 41.76, "smp-SM129": 41.69,
+  "smp-SM247": 40.32, "np-16": 40.28, "np-17": 40.28, "smp-SM86": 40.07, "basep-28": 40, "mep-027": 39.48,
+  "smp-SM175": 38.52, "swshp-SWSH032": 38.42, "swshp-SWSH261": 37.23, "svp-052": 36.79, "smp-SM161": 36.18, "smp-SM248": 35.31,
+  "svp-101": 35.24, "smp-SM05": 34.65, "smp-SM35": 34.46, "swshp-SWSH103": 33.54, "smp-SM157": 33.52, "smp-SM151": 32.88,
+  "smp-SM81": 32.87, "np-15": 32.03, "swshp-SWSH009": 31.87, "smp-SM197": 31.38, "smp-SM70": 31.36, "np-14": 31.33,
+  "smp-SM99": 31.26, "smp-SM108": 30.4, "swshp-SWSH146": 30.24, "smp-SM206": 30.17, "basep-9": 30, "smp-SM215": 28.69,
+  "smp-SM219": 28.64, "mep-108": 28.53, "svp-207": 28.5, "swshp-SWSH241": 28.13, "smp-SM80": 27.39, "swshp-SWSH230": 26,
+  "smp-SM18": 25.44, "smp-SM39": 25.12, "basep-25": 25, "smp-SM10": 24.96, "swshp-SWSH174": 24.94, "smp-SM195": 24.93,
+  "smp-SM29": 24.83, "smp-SM187": 24.8, "swshp-SWSH121": 24.77, "swshp-SWSH147": 24.36, "smp-SM138": 24.29, "smp-SM13": 24.27,
+  "swshp-SWSH204": 24.09, "svp-176": 23.89, "smp-SM198": 23.88, "smp-SM94": 23.8, "mep-001": 23.67, "smp-SM51": 23.12,
+  "smp-SM100": 22.71, "smp-SM214": 22.65, "mep-003": 22.54, "smp-SM227": 22.43, "smp-SM234": 22.1, "smp-SM242": 22.06,
+  "smp-SM189": 21.91, "mep-023": 21.79, "np-24": 21.74, "mep-038": 21.54, "np-20": 21.3, "smp-SM232": 21.23,
+  "mep-039": 21.18, "swshp-SWSH232": 20.76, "swshp-SWSH102": 20.48, "swshp-SWSH233": 20.42, "mep-077": 20.23, "svp-074": 19.97,
+  "smp-SM88": 19.79, "smp-SM149": 19.66, "smp-SM164": 19.66, "smp-SM76": 19.52, "smp-SM159": 19.4, "smp-SM38": 19.34,
+  "smp-SM87": 19.26, "swshp-SWSH090": 19.19, "mep-102": 19.13, "swshp-SWSH129": 19.11, "mep-103": 18.94, "svp-184": 18.88,
+  "mep-037": 18.84, "smp-SM21": 18.6, "mep-083": 18.5, "smp-SM139": 18.46, "svp-051": 18.28, "smp-SM118": 18.16,
+  "smp-SM196": 17.93, "swshp-SWSH088": 17.5, "swshp-SWSH144": 17.41, "smp-SM48": 17.36, "smp-SM122": 17.22, "svp-088": 17.2,
+  "smp-SM155": 17.16, "smp-SM236": 16.9, "smp-SM144": 16.87, "swshp-SWSH136": 16.69, "smp-SM140": 16.63, "svp-175": 16.62,
+  "mep-109": 16.53, "smp-SM49": 16.5, "swshp-SWSH185": 16.43, "smp-SM183": 16.42, "smp-SM184": 16.03, "mep-107": 15.92,
+  "smp-SM141": 15.88, "svp-075": 15.88, "swshp-SWSH005": 15.73, "smp-SM104": 15.71, "smp-SM182": 15.6, "svp-056": 15.57,
+  "swshp-SWSH160": 15.53, "smp-SM171": 15.49, "mep-066": 15.42, "mep-105": 15.4, "mep-104": 15.15, "basep-15": 15,
+  "smp-SM235": 14.89, "svp-027": 14.75, "swshp-SWSH062": 14.69, "smp-SM121": 14.65, "mep-075": 14.54, "mep-076": 14.49,
+  "smp-SM75": 14.47, "smp-SM220": 14.36, "swshp-SWSH013": 14.35, "mep-026": 14.26, "smp-SM04": 14.23, "swshp-SWSH023": 14.1,
+  "mep-106": 13.93, "svp-174": 13.86, "smp-SM68": 13.78, "swshp-SWSH284": 13.78, "smp-SM145": 13.69, "smp-SM66": 13.68,
+  "smp-SM103": 13.6, "smp-SM221": 13.52, "svp-195": 13.52, "mep-002": 13.15, "smp-SM135": 12.67, "smp-SM173": 12.64,
+  "mep-014": 12.6, "svp-076": 12.57, "swshp-SWSH125": 12.57, "smp-SM143": 12.47, "swshp-SWSH050": 12.44, "smp-SM57": 12.1,
+  "swshp-SWSH058": 12.09, "smp-SM136": 12.07, "mep-074": 11.9, "smp-SM160": 11.87, "smp-SM19": 11.87, "smp-SM126": 11.73,
+  "swshp-SWSH042": 11.62, "swshp-SWSH038": 11.57, "swshp-SWSH076": 11.55, "smp-SM115": 11.54, "smp-SM211": 11.5, "swshp-SWSH251": 11.45,
+  "swshp-SWSH141": 11.41, "mep-084": 11.37, "swshp-SWSH123": 11.26, "smp-SM90": 11.24, "smp-SM172": 11.23, "swshp-SWSH162": 11.16,
+  "svp-214": 11.14, "smp-SM194": 11.13, "swshp-SWSH231": 11.13, "smp-SM137": 11.1, "swshp-SWSH022": 10.87, "smp-SM37": 10.81,
+  "svp-001": 10.8, "swshp-SWSH175": 10.73, "svp-124": 10.69, "swshp-SWSH161": 10.48, "smp-SM11": 10.28, "swshp-SWSH143": 10.14,
+  "swshp-SWSH157": 10.08, "smp-SM132": 10.05,
+};
+function vaultValue(card) {
+  if (VAULT_HIGH_VALUES[card.id] != null) return VAULT_HIGH_VALUES[card.id];
+  if (VAULT_VALUES[card.id] != null) return VAULT_VALUES[card.id];
+  return 0.25; // rarity floor for unpriced promos; <= $10 priced cards land here too
+}
+const VAULT_EARLY_CAP = 10;   // first 4 slots never exceed this
+const VAULT_MODERN_CAP = 60;  // regular modern chase never exceeds this
+const VAULT_JACKPOT_MIN = 100; // above this: jackpot tier only, ~1.25% of packs
 function packSize(set) {
   if (set.id === "promovault") return 5;
   if (set.serie === "tcgp") return 5;
@@ -339,13 +402,16 @@ function drawPack(set, cards) {
       const entries = Object.entries(weights)
         .map(([sid, w]) => [w, (bySet[sid] || []).filter((c) => !used.has(c.id) && !icons.has(c.id) && (!filter || filter(c)))])
         .filter(([, pool]) => pool.length);
-      if (!entries.length) return take(cards.filter((c) => !icons.has(c.id) && !hitName(c)), 1);
+      if (!entries.length) return take(cards.filter((c) => !used.has(c.id) && !icons.has(c.id) && !hitName(c) && vaultValue(c) <= VAULT_EARLY_CAP), 1);
       const pool = weightedPick(entries);
       return take(pool, 1);
     };
     const holoOnly = (c) => c.variants && c.variants.holo;
-    const notHit = (c) => !hitName(c);
-    const holoNotHit = (c) => holoOnly(c) && !hitName(c);
+    // Early slots are capped by effective value: no jackpot promo can
+    // explode out of a regular slot (Paradise Resort-class cards are
+    // chase-slot jackpot tier only).
+    const notHit = (c) => !hitName(c) && vaultValue(c) <= VAULT_EARLY_CAP;
+    const holoNotHit = (c) => holoOnly(c) && notHit(c);
     // Early slots never draw hit-tier names, so the chase slot is the climax.
     pulls = [
       ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }, notHit),
@@ -354,17 +420,23 @@ function drawPack(set, cards) {
       ...drawFrom({ svp: 65, swshp: 30, mep: 5 }, holoNotHit),
     ];
     pulls[3].finish = "holo";
-    // Chase slot: Ancient Mew ~1/20, WOTC icons ~3/20, a rare Nintendo
-    // promo 1/100, otherwise a holo promo from the modern eras.
+    // Chase slot odds (simulated over the real priced pool, 50k packs:
+    // mean ~$23, median ~$12, >$100 in ~1.3% of packs):
+    //   Ancient Mew 5% (~1/20) · WOTC icons 10% · jackpot tier
+    //   (>$100, Paradise Resort-class) 1.25% · Nintendo promo <=$100 1%
+    //   · otherwise a modern hit-tier holo capped at $60.
     const roll = Math.random();
     let chase = null;
     if (roll < VAULT_ANCIENT_MEW_ODDS) {
       chase = cards.find((c) => c.id === "miscp-001");
-    } else if (roll < VAULT_ANCIENT_MEW_ODDS + 0.15) {
+    } else if (roll < VAULT_ANCIENT_MEW_ODDS + 0.10) {
       const iconPool = cards.filter((c) => VAULT_ICON_IDS.includes(c.id) && !used.has(c.id));
       chase = iconPool.length ? rand(iconPool) : null;
-    } else if (roll < VAULT_ANCIENT_MEW_ODDS + 0.16) {
-      const npPool = (bySet.np || []).filter((c) => !used.has(c.id));
+    } else if (roll < VAULT_ANCIENT_MEW_ODDS + 0.1125) {
+      const jackpotPool = cards.filter((c) => !used.has(c.id) && !icons.has(c.id) && vaultValue(c) > VAULT_JACKPOT_MIN);
+      chase = jackpotPool.length ? rand(jackpotPool) : null;
+    } else if (roll < VAULT_ANCIENT_MEW_ODDS + 0.1225) {
+      const npPool = (bySet.np || []).filter((c) => !used.has(c.id) && vaultValue(c) <= VAULT_JACKPOT_MIN);
       chase = npPool.length ? rand(npPool) : null;
     }
     if (chase && !used.has(chase.id)) {
@@ -372,7 +444,7 @@ function drawPack(set, cards) {
       pulls.push({ card: chase, finish: chase.variants && chase.variants.holo ? "holo" : "normal" });
     } else {
       // Modern chase fallback is hit-tier only (ex/V/GX… holos), never bulk.
-      pulls.push(...drawFrom({ svp: 55, swshp: 30, smp: 15 }, (c) => holoOnly(c) && hitName(c)));
+      pulls.push(...drawFrom({ svp: 55, swshp: 30, smp: 15 }, (c) => holoOnly(c) && hitName(c) && vaultValue(c) <= VAULT_MODERN_CAP));
       pulls[4].finish = "holo";
     }
     pulls[4].chase = true;
@@ -1234,7 +1306,7 @@ async function loadBestHits(set) {
   const token = ++hitsToken;
   const rail = $("#hits-rail");
   $("#best-hits-sub").textContent = set.id === "promovault"
-    ? "Ancient Mew hides in ~1 of 20 Promo Vault packs · top promo chases"
+    ? "Ancient Mew ~1 of 20 packs · jackpot promos ~1 of 80 · top promo chases"
     : `Top 5 chase cards in ${set.name}`;
   rail.innerHTML = `<div class="rail-skeleton">${"<div class=\"skeleton\"></div>".repeat(5)}</div>`;
   try {
@@ -1248,7 +1320,11 @@ async function loadBestHits(set) {
       const featured = cards.filter((c) => VAULT_VALUES[c.id] != null);
       const modern = cards.filter((c) => ["smp", "mep", "swshp", "svp"].includes(c.setId) &&
         c.variants && c.variants.holo && VAULT_VALUES[c.id] == null);
-      candidates = [...featured, ...sample(modern, 24)];
+      // Jackpot tier is real and pullable (rare chase slot), so the rail
+      // shows the true top chases, not just sampled modern holos.
+      const jackpots = cards.filter((c) => vaultValue(c) > VAULT_JACKPOT_MIN)
+        .sort((a, b) => vaultValue(b) - vaultValue(a)).slice(0, 12);
+      candidates = [...featured, ...jackpots, ...sample(modern, 16)];
     } else {
       candidates = [...cards].sort((a, b) => tier(b.rarity) - tier(a.rarity)).slice(0, 36);
     }
@@ -2230,7 +2306,7 @@ async function init() {
   updateStatsChip();
   $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 167 boosters…</p></div>`;
   try {
-    const res = await fetch("data/sets.json?v=20261213-fix7");
+    const res = await fetch("data/sets.json?v=20261213-fix8");
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();
   } catch (err) {

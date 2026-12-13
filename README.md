@@ -31,7 +31,10 @@ Adventure player.
   "promo"): 3 regular promos + 1 holo promo + 1 chase slot drawn from every Black Star promo era
   (Wizards through Mega Evolution, 1,367 cards). The movie-theater **Ancient Mew** is the chase at
   ~1 in 20 packs, with Surfing/Birthday/Flying Pikachu and other WOTC icons in the same slot.
-  Adventure price $15, **limit 1 purchase per day** in Adventure (free play unlimited). TCGdex has no prices for vintage promos, so iconic unpriced cards carry a
+  Adventure price $15, **limit 1 purchase per day** in Adventure (free play unlimited). Odds are
+  value-gated (baked price snapshot in `app.js`): early slots cap at $10, the regular modern chase
+  caps at $60, and jackpot promos over $100 (Paradise Resort-class) appear only in a ~1.25%
+  chase tier — simulated mean pack value ~$23, median ~$12. TCGdex has no prices for vintage promos, so iconic unpriced cards carry a
   "vault estimate" for display/selling; the rest use the rarity floor.
 - **Best Hits** — the selected set's top 5 chase cards by market price (fronts, prices, owned status),
   plus your own top 5 pulls in the binder.
