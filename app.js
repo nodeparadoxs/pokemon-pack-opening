@@ -1,13 +1,35 @@
 "use strict";
 /* Pokémon Pack Opening — public standalone version.
    Data: TCGdex (https://tcgdex.dev) GraphQL for set/card lists, REST for pricing.
-   Binder persists per-visitor in localStorage. No build step, no backend. */
+   Binder persists per-visitor in localStorage. No build step; the only
+   backend is the optional leaderboard function in api/leaderboard.js. */
 
 const GQL = "https://api.tcgdex.net/v2/graphql";
 const REST = "https://api.tcgdex.net/v2/en";
 const LS_KEY = "ppo-collection-v1";
 const LS_PRICE = "ppo-prices-v1";
 const LS_ADV = "ppo-adventure-v1";
+const LS_PLAYER = "ppo-player-v1";
+
+/* ---- Christmas giveaway / leaderboard config ----
+   EDIT HERE: prize cards and the final deadline wording live in this one spot.
+   Until the owner finalizes them, the copy below stays a teaser and does not
+   promise specific cards. */
+const LEADERBOARD_CONFIG = {
+  eventName: "Christmas Giveaway",
+  headline: "Top verified player takes home real cards",
+  prizeText: "The owner is putting up some of his own real cards for the top verified Adventure player this Christmas. Exact prize cards are still being picked — check back soon.",
+  deadlineText: "Standings lock on Christmas night, Dec 25 at 11:59pm ET.",
+  // Dec 25, 11:59pm Eastern (EST = UTC-5). Year is filled in at runtime.
+  deadlineMonth: 11, deadlineDay: 25, deadlineHourUTC: 4, deadlineMinuteUTC: 59,
+  rules: [
+    "Rankings are by Adventure net worth (balance + collection value). Best single pull is shown as a second board.",
+    "To be prize-eligible, your entry must include your Showcase Binder link — that's how the top run gets verified — and a contact we can actually reach.",
+    "The winner is the top <b>verified</b> player when standings lock. Scores that can't be verified, or that look tampered with, can be removed.",
+    "US winners get the prize cards shipped to them. Winners outside the US get the equivalent value via Cash App instead.",
+    "Adventure dollars are in-game only. The giveaway prize is a gift from the owner, not a cash-out of in-game balance.",
+  ],
+};
 const PRICE_TTL = 24 * 60 * 60 * 1000;
 
 const ERAS = [
@@ -384,7 +406,7 @@ function ownedInSet(setId) {
 function updateStatsChip() {
   $("#stats-chip").textContent = `${collection.totalPacks} pack${collection.totalPacks === 1 ? "" : "s"} · ${money(collectionValue())}`;
   const seg = $("#seg-balance");
-  if (seg) seg.textContent = "· " + money0(adventure.balance);
+  if (seg) seg.textContent = "· " + money(adventure.balance);
   const dot = $("#spin-dot");
   if (dot) dot.hidden = !canSpinToday();
 }
@@ -393,7 +415,7 @@ function updateBinderProgress() {
   const owned = ownedInSet(currentSet.id);
   const pct = currentSet.total ? Math.round((owned / currentSet.total) * 100) : 0;
   $("#binder-progress").innerHTML = playMode === "adventure"
-    ? `<span class="adv-price">${money0(packPrice(currentSet))} / pack</span><br>balance ${money0(adventure.balance)}`
+    ? `<span class="adv-price">${money0(packPrice(currentSet))} / pack</span><br>balance ${money(adventure.balance)}`
     : `<b>${owned}/${currentSet.total}</b><br>binder · ${pct}%`;
 }
 
@@ -468,7 +490,7 @@ function showPack(set) {
   $("#stage-hint").textContent = playMode === "adventure"
     ? (adventure.balance >= packPrice(set)
         ? `Adventure pack — ${money0(packPrice(set))} from your balance when you rip. Swipe to tear, any direction.`
-        : `You need ${money0(packPrice(set) - adventure.balance)} more for this pack. Spin the daily wheel or sell some hits.`)
+        : `You need ${money(packPrice(set) - adventure.balance)} more for this pack. Spin the daily wheel or sell some hits.`)
     : "Swipe across the top of the pack to tear it open — any direction works.";
   const variantPicker = set.id === "base1" ? `
     <div class="variant-picker" role="group" aria-label="Wrapper art">
@@ -558,7 +580,7 @@ async function startRip(dirX, dirY) {
       const packEl0 = $("#pack");
       if (packEl0) { packEl0.classList.remove("shake"); void packEl0.offsetWidth; packEl0.classList.add("shake"); }
       buzz([30, 40, 30]);
-      toast(`Need ${money0(packState.price - adventure.balance)} more — spin the wheel or sell some cards.`);
+      toast(`Need ${money(packState.price - adventure.balance)} more — spin the wheel or sell some cards.`);
       return;
     }
     adventure.balance -= packState.price;
@@ -761,7 +783,7 @@ function chaseThumb(set, size = "low") {
 function renderSelector() {
   const sets = filteredSets($("#set-search").value, $("#era-filter").value);
   $("#selector-note").textContent = playMode === "adventure"
-    ? `Adventure prices · balance ${money0(adventure.balance)}` : "";
+    ? `Adventure prices · balance ${money(adventure.balance)}` : "";
   $("#booster-scroll").innerHTML = sets.length ? sets.map((s) => {
     const price = packPrice(s);
     const locked = playMode === "adventure" && adventure.balance < price;
@@ -786,7 +808,7 @@ function renderSelectorStates() {
     const owned = ownedInSet(set.id);
     if (playMode === "adventure") {
       const price = packPrice(set);
-      el.textContent = adventure.balance >= price ? "In budget" : `Need ${money0(price - adventure.balance)} more`;
+      el.textContent = adventure.balance >= price ? "In budget" : `Need ${money(price - adventure.balance)} more`;
     } else {
       el.textContent = owned ? `${owned}/${set.total} in binder` : "";
     }
@@ -934,21 +956,23 @@ function renderBinderStats() {
 /* ---------------- adventure mode ----------------
    In-game dollars only. Daily wheel -> buy packs -> sell pulls at market. */
 const PACK_PRICE_OVERRIDES = {
-  base1: 400, base2: 220, base3: 200, base4: 160, base5: 180,
-  gym1: 170, gym2: 190, neo1: 240, neo2: 160, neo3: 180, neo4: 260,
-  lc: 220, ecard1: 200, ecard2: 260, ecard3: 340,
-  ex1: 150, ex3: 160, ex7: 180, ex10: 150,
-  dp1: 90, hgss1: 110, col1: 90, bw1: 70, xy12: 45, xy6: 60,
-  sm115: 55, "sm3.5": 35, "sm7.5": 30, sm9: 40, sm10: 35,
-  swsh7: 60, swsh6: 35, swsh11: 30, swsh12: 25, "swsh12.5": 28,
-  cel25: 45, "swsh4.5": 30, "swsh3.5": 22,
-  "sv03.5": 18, "sv08.5": 20, sv08: 12, sv10: 14, "sv04.5": 12,
-  me01: 8, me02: 9, "30th": 25,
+  base1: 200, base2: 110, base3: 100, base4: 85, base5: 95,
+  gym1: 90, gym2: 100, neo1: 130, neo2: 85, neo3: 95, neo4: 140,
+  lc: 115, ecard1: 105, ecard2: 135, ecard3: 175,
+  ex1: 75, ex3: 80, ex7: 80, ex10: 75,
+  dp1: 50, hgss1: 50, col1: 45, bw1: 35, xy12: 25, xy6: 30,
+  sm115: 15, "sm3.5": 12, "sm7.5": 10, sm9: 14, sm10: 12,
+  swsh7: 28, swsh6: 18, swsh11: 15, swsh12: 13, "swsh12.5": 14,
+  cel25: 12, "swsh4.5": 15, "swsh3.5": 11,
+  "sv03.5": 10, "sv08.5": 12, sv08: 7, sv10: 8, "sv04.5": 7,
+  me01: 5, me02: 6, "30th": 15,
 };
+/* Prices sit close to expected pack value (~1.2-1.6x typical EV), so a good
+   pull moves you up the ladder and the daily wheel is a boost, not the engine. */
 const ERA_PACK_PRICE = {
-  base: 190, gym: 175, neo: 190, lc: 220, ecard: 240, ex: 120, pop: 25,
-  dp: 75, pl: 80, hgss: 90, col: 90, bw: 55, mc: 8, xy: 42, sm: 28,
-  swsh: 18, sv: 7, tcgp: 3, me: 8,
+  base: 100, gym: 95, neo: 100, lc: 115, ecard: 125, ex: 60, pop: 12,
+  dp: 40, pl: 42, hgss: 45, col: 45, bw: 28, mc: 4, xy: 22, sm: 14,
+  swsh: 10, sv: 5, tcgp: 2, me: 5,
 };
 function packPrice(set) {
   if (!set) return 0;
@@ -956,10 +980,10 @@ function packPrice(set) {
   let base = ERA_PACK_PRICE[set.serie] ?? 10;
   // gentle age curve inside an era: older printings cost a bit more
   const year = parseInt((set.release || "2025").slice(0, 4), 10);
-  if (set.serie === "swsh") base = year <= 2020 ? 24 : year === 2021 ? 20 : year === 2022 ? 16 : 14;
-  if (set.serie === "sv") base = year <= 2023 ? 8 : 6;
-  if (set.serie === "sm") base = year <= 2017 ? 34 : year === 2018 ? 28 : 24;
-  if (set.serie === "ex") base = year <= 2004 ? 135 : year === 2005 ? 120 : 105;
+  if (set.serie === "swsh") base = year <= 2020 ? 14 : year === 2021 ? 12 : year === 2022 ? 10 : 9;
+  if (set.serie === "sv") base = year <= 2023 ? 6 : 5;
+  if (set.serie === "sm") base = year <= 2017 ? 18 : year === 2018 ? 15 : 13;
+  if (set.serie === "ex") base = year <= 2004 ? 70 : year === 2005 ? 62 : 55;
   return base;
 }
 function sellValue(price, rarity) {
@@ -1053,12 +1077,12 @@ function animateBalance(from, to) {
   const el = $("#adv-balance");
   if (!el) return;
   el.classList.remove("tick"); void el.offsetWidth; el.classList.add("tick");
-  if (REDUCED_MOTION || from === to) { el.textContent = money0(to); return; }
+  if (REDUCED_MOTION || from === to) { el.textContent = money(to); return; }
   const t0 = performance.now(), dur = 900;
   const step = (t) => {
     const k = Math.min(1, (t - t0) / dur);
     const eased = 1 - Math.pow(1 - k, 3);
-    el.textContent = money0(from + (to - from) * eased);
+    el.textContent = money(from + (to - from) * eased);
     if (k < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -1066,6 +1090,8 @@ function animateBalance(from, to) {
 function spinWheel() {
   if (wheelSpinning || !canSpinToday()) return;
   wheelSpinning = true;
+  const spinBtn = $("#wheel-spin");
+  if (spinBtn) { spinBtn.classList.add("pressed"); spinBtn.disabled = true; spinBtn.textContent = "···"; }
   adventure.lastSpin = localDateKey();
   adventure.spins = (adventure.spins || 0) + 1;
   saveAdventure(); updateStatsChip();
@@ -1105,13 +1131,13 @@ function spinWheel() {
     saveAdventure(); updateStatsChip();
     renderAdventure(false);
     animateBalance(before, adventure.balance);
-    status.innerHTML = `You won <b>${money0(prize.value)}</b> — balance ${money0(adventure.balance)}.`;
+    status.innerHTML = `You won <b>${money0(prize.value)}</b> — balance ${money(adventure.balance)}.`;
     buzz(prize.value >= 250 ? [30, 60, 30, 60, 60] : [16, 40, 24]);
     crinkle(0.9, 0.22);
     if (prize.value >= 100) confetti();
     toast(`Wheel prize: +${money0(prize.value)} Adventure dollars`);
     renderWheel();
-    status.innerHTML = `You won <b>${money0(prize.value)}</b> — balance ${money0(adventure.balance)}. Next spin in <b data-countdown>${fmtCountdown(msUntilMidnight())}</b>`;
+    status.innerHTML = `You won <b>${money0(prize.value)}</b> — balance ${money(adventure.balance)}. Next spin in <b data-countdown>${fmtCountdown(msUntilMidnight())}</b>`;
   };
   requestAnimationFrame(frame);
 }
@@ -1120,6 +1146,7 @@ setInterval(() => {
   document.querySelectorAll("[data-countdown]").forEach((el) => {
     el.textContent = fmtCountdown(msUntilMidnight());
   });
+  updateXmasCountdown();
   if (canSpinToday()) {
     const dot = $("#spin-dot"); if (dot) dot.hidden = false;
     const btn = $("#wheel-spin");
@@ -1131,14 +1158,14 @@ setInterval(() => {
 function renderAdventure(scrollWheel) {
   const bal = $("#adv-balance");
   if (!bal) return;
-  if (!wheelSpinning) bal.textContent = money0(adventure.balance);
-  $("#adv-networth").textContent = `Net worth ${money0(adventureNetWorth())} · collection ${money(adventureCollectionValue())}`;
+  if (!wheelSpinning) bal.textContent = money(adventure.balance);
+  $("#adv-networth").textContent = `Net worth ${money(adventureNetWorth())} · collection ${money(adventureCollectionValue())}`;
   $("#adv-rank").textContent = advRank();
   $("#adv-onboard").hidden = !!adventure.onboarded;
   const stats = [
-    [money0(adventure.balance), "BALANCE"],
+    [money(adventure.balance), "BALANCE"],
     [adventure.packsOpened, "PACKS OPENED"],
-    [money0(adventure.totalSpent), "TOTAL SPENT"],
+    [money(adventure.totalSpent), "TOTAL SPENT"],
     [money(adventure.totalSold), "TOTAL SOLD"],
     [adventure.cards.length, "CARDS HELD"],
     [adventure.bestPull ? money(adventure.bestPull.price) : "—",
@@ -1178,20 +1205,17 @@ function renderShop() {
     const locked = adventure.balance < price;
     return `
     <button class="shop-card${locked ? " locked" : ""}" data-shop-set="${esc(s.id)}"
-      aria-label="${esc(s.name)} pack, ${money0(price)}${locked ? `, need ${money0(price - adventure.balance)} more` : ""}">
+      aria-label="${esc(s.name)} pack, ${money0(price)}${locked ? `, need ${money(price - adventure.balance)} more` : ""}">
       <div class="mini-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
       <div class="bname">${esc(s.name)}</div>
       <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${packSize(s)} cards</div>
       <span class="shop-price">${money0(price)}</span>
-      ${locked ? `<span class="shop-need">Need ${money0(price - adventure.balance)} more</span>` : ""}
+      ${locked ? `<span class="shop-need">Need ${money(price - adventure.balance)} more</span>` : ""}
     </button>`;
   }).join("") : `<div class="empty-state">No packs match that search.</div>`;
   grid.querySelectorAll("[data-shop-set]").forEach((el) =>
     el.addEventListener("click", () => {
-      playMode = "adventure";
-      $("#mode-free").classList.remove("active");
-      $("#mode-adv").classList.add("active");
-      $("#mode-note").innerHTML = `Packs cost Adventure dollars. Balance <b>${money0(adventure.balance)}</b> — sell hits to climb.`;
+      setPlayMode("adventure", false);
       selectSet(el.dataset.shopSet);
       renderSelector();
       switchView("rip");
@@ -1404,6 +1428,230 @@ function checkSharedHash() {
   return false;
 }
 
+
+/* ---------------- leaderboard + Christmas giveaway ---------------- */
+let lbBoard = "networth"; // "networth" | "bestpull"
+let lbState = { configured: null, entries: [], yourRank: null, loading: false };
+
+function playerIdentity() {
+  let p = loadJSON(LS_PLAYER, null);
+  if (!p || !p.id) {
+    const rand = (typeof crypto !== "undefined" && crypto.randomUUID)
+      ? crypto.randomUUID().replace(/-/g, "")
+      : Math.random().toString(36).slice(2) + Date.now().toString(36);
+    p = { id: "p_" + rand.slice(0, 32), nickname: "", bestNetWorth: 0, submitted: false };
+    try { localStorage.setItem(LS_PLAYER, JSON.stringify(p)); } catch { /* in-memory only */ }
+  }
+  return p;
+}
+function savePlayer(p) {
+  try { localStorage.setItem(LS_PLAYER, JSON.stringify(p)); } catch { /* ignore */ }
+}
+function notePersonalBest() {
+  const p = playerIdentity();
+  const nw = adventureNetWorth();
+  if (nw > (p.bestNetWorth || 0)) { p.bestNetWorth = nw; savePlayer(p); }
+  return p;
+}
+
+function xmasDeadline(now = new Date()) {
+  const c = LEADERBOARD_CONFIG;
+  // Dec 25 11:59pm ET. In December ET is EST (UTC-5), so 04:59 UTC on Dec 26.
+  let year = now.getUTCFullYear();
+  let target = new Date(Date.UTC(year, c.deadlineMonth, c.deadlineDay + 1, c.deadlineHourUTC, c.deadlineMinuteUTC));
+  // After Christmas week, roll to next year's event so the banner never looks stale.
+  if (now > target && now.getUTCMonth() === 0) {
+    target = new Date(Date.UTC(year, c.deadlineMonth, c.deadlineDay + 1, c.deadlineHourUTC, c.deadlineMinuteUTC));
+  }
+  return target;
+}
+function updateXmasCountdown() {
+  const el = typeof document !== "undefined" && document.querySelector("#xmas-countdown");
+  if (!el) return;
+  const ms = xmasDeadline() - Date.now();
+  const label = document.querySelector("#xmas-countdown-label");
+  if (ms <= 0) {
+    el.textContent = "Standings locked";
+    if (label) label.textContent = "winner being verified";
+    return;
+  }
+  const d = Math.floor(ms / 86400000);
+  const h = Math.floor((ms % 86400000) / 3600000);
+  const m = Math.floor((ms % 3600000) / 60000);
+  const sec = Math.floor((ms % 60000) / 1000);
+  el.textContent = d > 0 ? `${d}d ${h}h ${String(m).padStart(2, "0")}m`
+    : `${h}h ${String(m).padStart(2, "0")}m ${String(sec).padStart(2, "0")}s`;
+  if (label) label.textContent = "until standings lock · Dec 25, 11:59pm ET";
+}
+
+function renderLeaderboardStatic() {
+  const c = LEADERBOARD_CONFIG;
+  $("#xmas-eyebrow").textContent = c.eventName;
+  $("#xmas-title").textContent = c.headline;
+  $("#xmas-body").textContent = `${c.prizeText} ${c.deadlineText}`;
+  $("#lb-rules-body").innerHTML =
+    `<ul class="lb-rules-list">${c.rules.map((r) => `<li>${r}</li>`).join("")}</ul>`;
+  updateXmasCountdown();
+}
+
+function renderLeaderboardStats() {
+  const p = notePersonalBest();
+  const nw = adventureNetWorth();
+  const bp = adventure.bestPull;
+  const stats = [
+    [money(nw), "YOUR NET WORTH"],
+    [money(p.bestNetWorth || nw), "PERSONAL BEST"],
+    [bp ? money(bp.price) : "—", "BEST PULL" + (bp ? " · " + bp.name.toUpperCase() : "")],
+    [adventure.packsOpened, "PACKS OPENED"],
+  ];
+  $("#lb-your-stats").innerHTML = stats.map(([v, l]) =>
+    `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+  const nick = $("#lb-nickname");
+  if (nick && !nick.value && p.nickname) nick.value = p.nickname;
+  $("#lb-your-rank").textContent = lbState.yourRank
+    ? `You're #${lbState.yourRank} on the ${lbBoard === "bestpull" ? "best pull" : "net worth"} board`
+    : (p.submitted ? "Score posted — resubmit to update" : "Not posted yet");
+}
+
+function lbSkeleton() {
+  return `<div class="lb-rows">${'<div class="skeleton lb-skeleton"></div>'.repeat(6)}</div>`;
+}
+
+function renderLeaderboardList() {
+  const list = $("#lb-list");
+  if (!list) return;
+  $("#lb-board-title").textContent = lbBoard === "bestpull" ? "Biggest Single Pulls" : "Top Adventurers";
+  if (lbState.loading) { list.innerHTML = lbSkeleton(); return; }
+  if (lbState.configured === false) {
+    list.innerHTML = `<div class="lb-warming">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7"/></svg>
+      <h4>Leaderboard warming up</h4>
+      <p>The board is built and ready — storage just needs to be switched on. Keep climbing in Adventure; your personal best above is saved in this browser and ready to post the moment it opens.</p>
+    </div>`;
+    return;
+  }
+  if (!lbState.entries.length) {
+    list.innerHTML = `<div class="empty-state">No entries yet — the top spot is wide open.<br>Post your Adventure score and claim it.</div>`;
+    return;
+  }
+  const me = playerIdentity();
+  list.innerHTML = `<div class="lb-rows">` + lbState.entries.map((e, i) => {
+    const isYou = lbState.yourRank === e.rank && me.submitted;
+    const medal = e.rank <= 3 ? ` medal-${e.rank}` : "";
+    const headline = lbBoard === "bestpull" ? money(e.bestPullValue) : money(e.netWorth);
+    const sub = lbBoard === "bestpull"
+      ? `${esc(e.bestPullName || "Best pull")} · net worth ${money(e.netWorth)}`
+      : `${e.bestPullName ? `Best pull ${esc(e.bestPullName)} ${money(e.bestPullValue)} · ` : ""}${e.packsOpened} packs`;
+    return `<div class="lb-row${medal}${isYou ? " you" : ""}" style="animation-delay:${Math.min(i, 20) * 35}ms">
+      <span class="lb-rank">${e.rank}</span>
+      <span class="lb-who"><b>${esc(e.nickname)}${isYou ? ' <em class="lb-you-tag">you</em>' : ""}</b><small>${sub}</small></span>
+      ${e.showcase ? `<a class="lb-showcase-link" href="${esc(e.showcase)}" target="_blank" rel="noopener" aria-label="View ${esc(e.nickname)}'s showcase binder" title="Showcase binder (verification)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg></a>` : ""}
+      <span class="lb-score">${headline}</span>
+    </div>`;
+  }).join("") + `</div>`;
+}
+
+async function fetchLeaderboard() {
+  lbState.loading = true;
+  renderLeaderboardList();
+  try {
+    const me = playerIdentity().id;
+    const res = await fetch(`/api/leaderboard?board=${lbBoard}&me=${encodeURIComponent(me)}`,
+      { headers: { Accept: "application/json" } });
+    const data = await res.json();
+    lbState.configured = !!data.configured;
+    lbState.entries = Array.isArray(data.entries) ? data.entries : [];
+    lbState.yourRank = data.yourRank ?? null;
+  } catch {
+    lbState.configured = false;
+    lbState.entries = [];
+    lbState.yourRank = null;
+  }
+  lbState.loading = false;
+  renderLeaderboardList();
+  renderLeaderboardStats();
+  updateLeaderboardFormState();
+}
+
+function updateLeaderboardFormState() {
+  const btn = $("#lb-submit");
+  const note = $("#lb-form-note");
+  if (!btn) return;
+  if (lbState.configured === false) {
+    btn.disabled = true;
+    btn.textContent = "Posting opens soon";
+    note.textContent = "The board is warming up — your nickname and personal best are saved here so you can post in one tap when it opens. Contact info is only for prize delivery and is never displayed.";
+  } else {
+    btn.disabled = false;
+    btn.textContent = playerIdentity().submitted ? "Update my score" : "Post my score";
+    note.textContent = "Your highest net worth is kept — resubmitting updates your entry. Contact info is only used to deliver a prize and is never displayed.";
+  }
+}
+
+function setLeaderboardBoard(board) {
+  lbBoard = board;
+  $("#lb-board-networth").classList.toggle("active", board === "networth");
+  $("#lb-board-bestpull").classList.toggle("active", board === "bestpull");
+  $("#lb-board-networth").setAttribute("aria-pressed", board === "networth" ? "true" : "false");
+  $("#lb-board-bestpull").setAttribute("aria-pressed", board === "bestpull" ? "true" : "false");
+  fetchLeaderboard();
+}
+
+function renderLeaderboard() {
+  renderLeaderboardStatic();
+  renderLeaderboardStats();
+  fetchLeaderboard();
+}
+
+async function submitLeaderboard(ev) {
+  ev.preventDefault();
+  const p = playerIdentity();
+  const nickname = $("#lb-nickname").value.trim();
+  const contact = $("#lb-contact").value.trim();
+  if (nickname.length < 2 || nickname.length > 20) {
+    toast("Nickname needs to be 2–20 characters.");
+    $("#lb-nickname").focus();
+    return;
+  }
+  const includeShowcase = $("#lb-include-showcase").checked;
+  const showcase = includeShowcase && top32Cards().length ? showcaseShareUrl() : "";
+  if (includeShowcase && !showcase) {
+    toast("Rip a few packs first — a showcase link is needed for prize eligibility.");
+  }
+  const btn = $("#lb-submit");
+  btn.disabled = true;
+  btn.textContent = "Posting…";
+  try {
+    const res = await fetch("/api/leaderboard", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        playerId: p.id,
+        nickname,
+        contact,
+        showcase,
+        netWorth: Math.round(adventureNetWorth() * 100) / 100,
+        balance: Math.round(adventure.balance * 100) / 100,
+        bestPullValue: adventure.bestPull ? adventure.bestPull.price : 0,
+        bestPullName: adventure.bestPull ? adventure.bestPull.name : "",
+        packsOpened: adventure.packsOpened,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Posting failed — try again shortly.");
+    p.nickname = nickname;
+    p.submitted = true;
+    savePlayer(p);
+    lbState.yourRank = data.rank;
+    toast(data.rank ? `Posted — you're #${data.rank} on the leaderboard.` : "Score posted.");
+    await fetchLeaderboard();
+  } catch (err) {
+    toast(err.message || "Posting failed — try again shortly.");
+  } finally {
+    updateLeaderboardFormState();
+  }
+}
+
 /* ---------------- views & init ---------------- */
 function switchView(name) {
   document.querySelectorAll(".tab").forEach((t) => {
@@ -1415,15 +1663,18 @@ function switchView(name) {
   if (name === "binder") renderBinder();
   if (name === "adventure") renderAdventure(true);
   if (name === "showcase" && !showcaseShared) renderShowcase();
+  if (name === "leaderboard") renderLeaderboard();
   window.scrollTo({ top: 0, behavior: REDUCED_MOTION ? "auto" : "smooth" });
 }
 function setPlayMode(mode, goRip = true) {
   playMode = mode;
   $("#mode-free").classList.toggle("active", mode === "free");
   $("#mode-adv").classList.toggle("active", mode === "adventure");
+  $("#mode-free").setAttribute("aria-pressed", mode === "free" ? "true" : "false");
+  $("#mode-adv").setAttribute("aria-pressed", mode === "adventure" ? "true" : "false");
   $("#mode-note").innerHTML = mode === "adventure"
-    ? `Packs cost Adventure dollars. Balance <b>${money0(adventure.balance)}</b> — sell hits to climb.`
-    : "Unlimited rips, every set. Pulls go to your binder.";
+    ? `<b class="mode-pill adv">ADVENTURE</b> Packs are paid from your balance — <b>${money(adventure.balance)}</b>. Sell hits to climb. Wheel, shop &amp; collection live on the Adventure tab.`
+    : `<b class="mode-pill free">FREE PLAY</b> Unlimited rips, every set — no balance, pulls go to your binder.`;
   updateStatsChip();
   if (currentSet) { updateBinderProgress(); showPack(currentSet); }
   renderSelector();
@@ -1444,7 +1695,16 @@ async function init() {
   $("#binder-set").addEventListener("change", renderBinder);
   $("#mode-free").addEventListener("click", () => setPlayMode("free"));
   $("#mode-adv").addEventListener("click", () => setPlayMode("adventure"));
-  $("#wheel-spin").addEventListener("click", spinWheel);
+  const spinBtn = $("#wheel-spin");
+  // pointerdown fires on first tap even if a click gets swallowed by the
+  // view-transition animation; spinWheel's own guard prevents double spins.
+  spinBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); spinWheel(); });
+  spinBtn.addEventListener("click", spinWheel);
+  $("#adv-go-rip").addEventListener("click", () => setPlayMode("adventure"));
+  $("#adv-go-leaderboard").addEventListener("click", () => switchView("leaderboard"));
+  $("#lb-form").addEventListener("submit", submitLeaderboard);
+  $("#lb-board-networth").addEventListener("click", () => setLeaderboardBoard("networth"));
+  $("#lb-board-bestpull").addEventListener("click", () => setLeaderboardBoard("bestpull"));
   $("#wheel-odds-btn").addEventListener("click", () => {
     const o = $("#wheel-odds");
     o.hidden = !o.hidden;
@@ -1522,7 +1782,7 @@ async function init() {
       resetSpin() { adventure.lastSpin = null; saveAdventure(); renderAdventure(false); },
       setBalance(n) { adventure.balance = n; saveAdventure(); renderAdventure(false); updateStatsChip(); },
       spinWheel, packPrice, top32Cards, encodeShowcase, decodeShowcase, showcaseShareUrl,
-      sellAdventureCards, setPlayMode, switchView,
+      sellAdventureCards, setPlayMode, switchView, renderLeaderboard, playerIdentity,
     };
   }
 }
@@ -1532,5 +1792,6 @@ if (typeof document !== "undefined" && document.querySelector("#pack-area")) {
 /* Exported for local logic tests under Node; unused in the browser. */
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { tier, bucket, packSize, drawPack, weightedPick, sample,
-    packPrice, WHEEL_PRIZES, wheelSegments, sellValue, encodeShowcase, decodeShowcase };
+    packPrice, WHEEL_PRIZES, wheelSegments, sellValue, encodeShowcase, decodeShowcase,
+    LEADERBOARD_CONFIG, xmasDeadline };
 }

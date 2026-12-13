@@ -24,6 +24,7 @@
     <button class="tab" data-view="boosters" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
     <button class="tab" data-view="binder" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h13a1 1 0 0 1 1 1v17H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg><span>Binder</span></button>
     <button class="tab" data-view="showcase" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
+    <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span>Leaderboard</span></button>
   </nav>
   <div class="stats-chip" id="stats-chip" title="Your free-play collection">0 packs · $0</div>
 </header>
@@ -33,10 +34,10 @@
   <section id="view-rip" class="view active">
     <div class="mode-bar">
       <div class="segmented" role="group" aria-label="Play mode">
-        <button id="mode-free" class="seg active">Free play</button>
-        <button id="mode-adv" class="seg">Adventure <span class="seg-balance" id="seg-balance"></span></button>
+        <button id="mode-free" class="seg active" aria-pressed="true">Free play</button>
+        <button id="mode-adv" class="seg" aria-pressed="false">Adventure <span class="seg-balance" id="seg-balance"></span></button>
       </div>
-      <p class="mode-note" id="mode-note">Unlimited rips, every set. Pulls go to your binder.</p>
+      <p class="mode-note" id="mode-note"><b class="mode-pill free">FREE PLAY</b> Unlimited rips, every set — no balance, pulls go to your binder.</p>
     </div>
 
     <div class="stage-wrap">
@@ -88,6 +89,11 @@
         <p class="eyebrow">Adventure mode</p>
         <h2>Spin. Rip. Sell. Climb.</h2>
         <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, sell your hits at market price, and work your way up to vintage. No real money, ever.</p>
+        <p class="adv-hub-note">This tab is your Adventure hub — wheel, shop, and collection. Ripping happens on the Rip tab in Adventure mode, where packs are paid from this balance.</p>
+        <div class="adv-hero-actions">
+          <button class="btn small" id="adv-go-rip">Rip packs in Adventure mode</button>
+          <button class="btn secondary small" id="adv-go-leaderboard">Post to leaderboard</button>
+        </div>
       </div>
       <div class="wallet" aria-live="polite">
         <span class="wallet-label">Balance</span>
@@ -131,7 +137,7 @@
     <section class="panel">
       <div class="section-head">
         <h3>Pack shop</h3>
-        <span>Prices in Adventure dollars. Vintage costs real grind.</span>
+        <span>Priced close to pack value — good pulls move you up the ladder.</span>
       </div>
       <div class="selector-controls">
         <input type="search" id="shop-search" placeholder="Search the shop…" aria-label="Search pack shop">
@@ -228,6 +234,68 @@
       <button class="btn secondary small" id="showcase-next" aria-label="Next binder page">Next →</button>
     </div>
     <p class="hint" id="showcase-hint"></p>
+  </section>
+
+  <!-- LEADERBOARD VIEW -->
+  <section id="view-leaderboard" class="view">
+    <div class="section-head big">
+      <h2>Leaderboard</h2>
+      <span>Adventure net worth — balance plus collection value.</span>
+    </div>
+
+    <div class="xmas-banner" id="xmas-banner">
+      <svg class="xmas-tree" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l4.5 6h-2.6L18 13h-3.4L19 18H5l4.4-5H6l4.1-5H7.5L12 2z"/><path d="M11 18h2v4h-2z"/></svg>
+      <div class="xmas-text">
+        <p class="eyebrow" id="xmas-eyebrow">Christmas giveaway</p>
+        <h3 id="xmas-title">Top verified player takes home real cards</h3>
+        <p id="xmas-body"></p>
+      </div>
+      <div class="xmas-countdown" aria-live="off">
+        <span id="xmas-countdown">—</span>
+        <small id="xmas-countdown-label">until Christmas night</small>
+      </div>
+    </div>
+
+    <div class="lb-grid">
+      <section class="panel lb-submit-panel">
+        <div class="section-head"><h3>Your entry</h3><span id="lb-your-rank"></span></div>
+        <div class="lb-your-stats" id="lb-your-stats"></div>
+        <form id="lb-form" novalidate>
+          <label class="lb-field">
+            <span>Nickname</span>
+            <input type="text" id="lb-nickname" maxlength="20" autocomplete="nickname"
+              placeholder="2–20 characters" aria-label="Leaderboard nickname">
+          </label>
+          <label class="lb-field">
+            <span>Contact for prize delivery <em>(optional, never shown publicly)</em></span>
+            <input type="text" id="lb-contact" maxlength="80" autocomplete="email"
+              placeholder="email or @handle" aria-label="Contact for prize delivery">
+          </label>
+          <label class="lb-check">
+            <input type="checkbox" id="lb-include-showcase" checked>
+            <span>Attach my Showcase Binder link <em>(required to be prize-eligible)</em></span>
+          </label>
+          <button class="btn" id="lb-submit" type="submit">Post my score</button>
+          <p class="lb-form-note" id="lb-form-note">Your highest net worth is kept — resubmitting updates your entry. Contact info is only used to deliver a prize and is never displayed.</p>
+        </form>
+      </section>
+
+      <section class="panel lb-board-panel">
+        <div class="section-head">
+          <h3 id="lb-board-title">Top Adventurers</h3>
+          <div class="segmented small" role="group" aria-label="Leaderboard board">
+            <button id="lb-board-networth" class="seg active" aria-pressed="true">Net worth</button>
+            <button id="lb-board-bestpull" class="seg" aria-pressed="false">Best pull</button>
+          </div>
+        </div>
+        <div id="lb-list" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <section class="panel lb-rules">
+      <div class="section-head"><h3>Giveaway rules &amp; verification</h3></div>
+      <div id="lb-rules-body"></div>
+    </section>
   </section>
 </main>
 

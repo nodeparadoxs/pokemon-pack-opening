@@ -5,11 +5,13 @@ A fan-made booster pack opening simulator. Rip packs from **Base Set (1999) thro
 flip your cards one by one with the hit saved for last, and build a binder.
 
 **Every visitor gets their own binder**: pulls, duplicates, completion %, collection value, and best pulls
-are saved in the visitor's browser via `localStorage`. No account, no backend, no tracking.
+are saved in the visitor's browser via `localStorage`. No account, no tracking. The one optional
+backend is the leaderboard (a Vercel serverless function + Upstash Redis, see below).
 
 Two ways to play: **Free play** (unlimited rips of every set) and **Adventure mode** (a daily-wheel
 economy: spin, buy packs, sell hits, climb to vintage). Plus a **Showcase Binder** — your 32 best
-cards on one shareable link.
+cards on one shareable link — and a **Leaderboard** with a Christmas giveaway for the top verified
+Adventure player.
 
 ## Features
 
@@ -33,10 +35,14 @@ cards on one shareable link.
   or cashed out):
   - **Daily wheel**: one free spin per calendar day. Prizes $25 (34%), $35 (20%), $50 (18%),
     $75 (12%), $100 (7%), $150 (4%), $250 (3%), $500 jackpot (2%).
-  - **Pack shop**: packs are priced by era so there's a ladder to climb — TCG Pocket $3, modern
-    Scarlet & Violet / Mega Evolution $6–9, Sword & Shield $14–24, Sun & Moon $24–34, XY ~$42,
-    Black & White ~$55, Diamond & Pearl / Platinum / HGSS $75–90, EX $105–135, WOTC $160–400
-    (Base Set at the top, $400). Iconic sets carry curated premiums (Skyridge $340, Neo Destiny $260,
+  - **Pack shop**: packs are priced close to expected pack value (~1.2–1.6× typical EV), so a
+    good pull actually moves you up the ladder and the daily wheel is a boost rather than the whole
+    engine — TCG Pocket $2, modern Scarlet & Violet / Mega Evolution $5–6, Sword & Shield $9–14,
+    Sun & Moon $13–18, XY ~$22, Black & White ~$28, Diamond & Pearl / Platinum / HGSS $40–45,
+    EX $55–70, WOTC $85–200 (Base Set at the top, $200, Skyridge just under at $175). Iconic sets
+    carry curated premiums (Neo Destiny $140, Evolving Skies $28, Hidden Fates $15, 151 $10,
+    Prismatic Evolutions $12, Celebrations $12…). Packs you can't afford are locked with a
+    "need $X more" label. A typical $25–75 wheel spin buys a satisfying session of modern packs.
     Evolving Skies $60, Hidden Fates $55, 151 $18, Prismatic Evolutions $20, Celebrations $45…).
     Packs you can't afford are locked with a "need $X more" label.
   - **Selling**: Adventure pulls sell at 100% of TCGplayer market price — individually, duplicates-only,
@@ -48,6 +54,15 @@ cards on one shareable link.
   with rank, set, and price. **Share** copies (or native-shares) a link that encodes the 32 cards in
   the URL hash; anyone opening it sees that exact binder read-only, without touching their own
   collection.
+- **Leaderboard + Christmas giveaway** — Adventure players post their net worth (balance + collection
+  value) to a top-50 board, with a second board for best single pull. Entries carry a nickname,
+  best pull, packs opened, and an optional Showcase link (required for prize eligibility — it's the
+  verification artifact); an optional contact for prize delivery is stored server-side only and is
+  never returned by the public API. Resubmitting keeps your highest net worth. The Christmas banner
+  counts down to standings lock on Dec 25, 11:59pm ET; prize copy/rules live in one config spot
+  (`LEADERBOARD_CONFIG` in `app.js`). US winners get prize cards shipped; winners outside the US
+  get the equivalent via Cash App. Scores are client-reported, so the API sanity-checks values
+  (caps, per-pack plausibility, rate limits) and the prize goes to the top *verified* player.
 
 ## How pack composition is approximated
 
@@ -95,6 +110,22 @@ python3 -m http.server 8000
 
 (Any static server works; opening `index.html` via `file://` won't, because the catalog is fetched.)
 
+## Leaderboard storage setup (owner, one time)
+
+The leaderboard API (`api/leaderboard.js`) needs an Upstash Redis database. Until it's connected,
+the site shows a friendly "Leaderboard warming up" state and no entries can be posted — nothing
+breaks. To switch it on:
+
+1. In the Vercel dashboard, open the **pokemon-pack-opening** project → **Storage** (or
+   **Marketplace**) → **Upstash Redis** → create a database (free tier is plenty).
+2. **Connect it to the project.** Vercel injects `KV_REST_API_URL` and `KV_REST_API_TOKEN`
+   environment variables automatically (the API also accepts `UPSTASH_REDIS_REST_URL` /
+   `UPSTASH_REDIS_REST_TOKEN`).
+3. **Redeploy** (Deployments → ⋯ → Redeploy, or push any commit) so the function picks up the
+   env vars.
+
+That's it — the board starts accepting entries immediately. No secrets are stored in this repo.
+
 ## Deploy on Vercel
 
 1. Go to [vercel.com/new](https://vercel.com/new) (or **Add New → Project** in your Vercel dashboard).
@@ -102,6 +133,6 @@ python3 -m http.server 8000
 3. Leave every setting at its default — no framework preset, no build command, no output directory.
 4. Click **Deploy**.
 
-Vercel serves the static files as-is. The production URL will be based on the project name,
+Vercel serves the static files as-is, plus `api/leaderboard.js` as a serverless function. The production URL will be based on the project name,
 e.g. `https://pokemon-pack-opening.vercel.app` (exact subdomain depends on availability).
 Every future push to `main` redeploys automatically.
