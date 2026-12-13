@@ -1,7 +1,7 @@
 # Pokémon Pack Opening
 
 A fan-made booster pack opening simulator. Rip packs from **Base Set (1999) through Mega Evolution** —
-166 booster sets, ~21,800 cards, including TCG Pocket, POP, and McDonald's packs — swipe to tear the foil,
+167 booster sets, ~21,800 cards, including TCG Pocket, POP, and McDonald's packs — swipe to tear the foil,
 flip your cards one by one with the hit saved for last, and build a binder.
 
 **Every visitor gets their own binder**: pulls, duplicates, completion %, collection value, and best pulls
@@ -26,7 +26,13 @@ Adventure player.
   and a full-pack summary grid.
 - **Bottom booster selector** — horizontally scrolling, each booster shown by its chase-card front,
   with search and era filter.
-- **Boosters page** — bigger pack thumbnails for all 166 sets.
+- **Boosters page** — bigger pack thumbnails for all 167 sets.
+- **Promo Vault** — a fantasy 5-card promo pack (gold/black wrapper, first in the selector, or search
+  "promo"): 3 regular promos + 1 holo promo + 1 chase slot drawn from every Black Star promo era
+  (Wizards through Mega Evolution, 1,367 cards). The movie-theater **Ancient Mew** is the chase at
+  ~1 in 20 packs, with Surfing/Birthday/Flying Pikachu and other WOTC icons in the same slot.
+  Adventure price $40. TCGdex has no prices for vintage promos, so iconic unpriced cards carry a
+  "vault estimate" for display/selling; the rest use the rarity floor.
 - **Best Hits** — the selected set's top 5 chase cards by market price (fronts, prices, owned status),
   plus your own top 5 pulls in the binder.
 - **Per-set binder** — owned/missing slots, duplicate counts, completion %, collection value, packs opened,
@@ -91,7 +97,7 @@ are excluded. Hit-slot odds are weighted approximations, not official pull rates
 Card/set data, scans, and pricing come from **[TCGdex](https://tcgdex.dev)**:
 
 - The booster catalog (`data/sets.json`) is baked at build time from the TCGdex GraphQL API
-  (166 sets with logo, release date, era, card count, and chase card).
+  (167 sets with logo, release date, era, card count, and chase card).
 - Each set's card list is fetched live from TCGdex GraphQL when you select/rip it.
 - Prices are TCGplayer market prices via the TCGdex REST API, fetched per pull and cached in the
   browser for 24 hours. TCG Pocket cards are digital and have no market price; a few modern cards

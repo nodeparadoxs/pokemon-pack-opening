@@ -40,7 +40,7 @@ const ERAS = [
   ["pl", "Platinum"], ["hgss", "HeartGold & SoulSilver"], ["col", "Call of Legends"],
   ["bw", "Black & White"], ["mc", "McDonald's"], ["xy", "XY"], ["sm", "Sun & Moon"],
   ["swsh", "Sword & Shield"], ["sv", "Scarlet & Violet"], ["tcgp", "TCG Pocket"],
-  ["me", "Mega Evolution"],
+  ["me", "Mega Evolution"], ["promo", "Promos"],
 ];
 const ERA_NAME = Object.fromEntries(ERAS);
 const FOIL = {
@@ -50,7 +50,7 @@ const FOIL = {
   hgss: ["#e8b13c", "#6e4a00"], col: ["#5c6cff", "#1a2060"], bw: ["#4a4a55", "#0c0c12"],
   mc: ["#ffc72c", "#a31212"], xy: ["#2ea6ff", "#0a3a6e"], sm: ["#ff8a3c", "#6e2a00"],
   swsh: ["#c93cff", "#3c0a5e"], sv: ["#ff4b6e", "#5e0a24"], tcgp: ["#7ae7ff", "#1a4a6e"],
-  me: ["#37d67a", "#0a4a28"],
+  me: ["#37d67a", "#0a4a28"], promo: ["#f5c518", "#0c0c12"],
 };
 
 /* ---------------- state ---------------- */
@@ -245,8 +245,34 @@ const SPECIAL_PACKS = {
   "cel25": "celebrations", "pop1": "pop", "pop2": "pop", "pop3": "pop", "pop4": "pop", "pop5": "pop",
   "pop6": "pop", "pop7": "pop", "pop8": "pop", "pop9": "pop",
   "det1": 4, "dv1": 5, "dc1": 7, "g1": 4, "si1": 3,
+  "promovault": "vault",
 };
+/* ---- Promo Vault ----
+   Fantasy pack: every Black Star promo era in one 5-card pack, with the
+   movie-theater Ancient Mew actually pullable (~1 in 20 packs). The pool
+   is the promo sets listed as `subs` on the promovault catalog entry.
+   TCGdex has no market prices for WOTC/DP/BW/XY promos (or Ancient Mew),
+   so the iconic unpriced cards carry a "vault estimate" used for display
+   and Adventure selling; everything else unpriced uses the rarity floor. */
+const PROMO_SET_NAMES = {
+  miscp: "Movie Promo", basep: "Wizards Black Star", np: "Nintendo Black Star",
+  dpp: "DP Black Star", bwp: "BW Black Star", xyp: "XY Black Star",
+  smp: "SM Black Star", swshp: "SWSH Black Star", svp: "SV Black Star",
+  mep: "Mega Evolution Promo",
+};
+const PROMO_SET_ORDER = ["miscp", "basep", "np", "dpp", "bwp", "xyp", "smp", "swshp", "svp", "mep"];
+const VAULT_VALUES = { // estimated raw market value where TCGdex has no price
+  "miscp-001": 75,  // Ancient Mew (movie theater promo)
+  "basep-24": 70,   // Birthday Pikachu (___________'s Pikachu)
+  "basep-28": 40,   // Surfing Pikachu
+  "basep-9": 30,    // Mew (holo)
+  "basep-25": 25,   // Flying Pikachu
+  "basep-15": 15,   // Cool Porygon
+};
+const VAULT_ICON_IDS = Object.keys(VAULT_VALUES).filter((id) => id !== "miscp-001");
+const VAULT_ANCIENT_MEW_ODDS = 0.05; // ~1 in 20 packs, chase slot only
 function packSize(set) {
+  if (set.id === "promovault") return 5;
   if (set.serie === "tcgp") return 5;
   if (set.serie === "pop") return 2;
   if (set.serie === "mc") return 4;
@@ -275,7 +301,51 @@ function drawPack(set, cards) {
   let pulls = [];
   const wotc = ["base", "gym", "neo", "lc"].includes(set.serie);
 
-  if (set.serie === "tcgp") {
+  if (set.id === "promovault") {
+    // 5 cards: 3 regular promos, 1 holo promo, 1 chase slot (last).
+    // Slots draw a promo era by weight first, then a card from that era,
+    // so no single era (or its pricing quirks) dominates the pack.
+    const bySet = {};
+    for (const c of cards) (bySet[c.setId] = bySet[c.setId] || []).push(c);
+    const icons = new Set([...VAULT_ICON_IDS, "miscp-001"]);
+    const drawFrom = (weights, filter) => {
+      const entries = Object.entries(weights)
+        .map(([sid, w]) => [w, (bySet[sid] || []).filter((c) => !used.has(c.id) && !icons.has(c.id) && (!filter || filter(c)))])
+        .filter(([, pool]) => pool.length);
+      if (!entries.length) return take(cards.filter((c) => !icons.has(c.id)), 1);
+      const pool = weightedPick(entries);
+      return take(pool, 1);
+    };
+    const holoOnly = (c) => c.variants && c.variants.holo;
+    pulls = [
+      ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }),
+      ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }),
+      ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }),
+      ...drawFrom({ svp: 65, swshp: 30, mep: 5 }, holoOnly),
+    ];
+    pulls[3].finish = "holo";
+    // Chase slot: Ancient Mew ~1/20, WOTC icons ~3/20, a rare Nintendo
+    // promo 1/100, otherwise a holo promo from the modern eras.
+    const roll = Math.random();
+    let chase = null;
+    if (roll < VAULT_ANCIENT_MEW_ODDS) {
+      chase = cards.find((c) => c.id === "miscp-001");
+    } else if (roll < VAULT_ANCIENT_MEW_ODDS + 0.15) {
+      const iconPool = cards.filter((c) => VAULT_ICON_IDS.includes(c.id) && !used.has(c.id));
+      chase = iconPool.length ? rand(iconPool) : null;
+    } else if (roll < VAULT_ANCIENT_MEW_ODDS + 0.16) {
+      const npPool = (bySet.np || []).filter((c) => !used.has(c.id));
+      chase = npPool.length ? rand(npPool) : null;
+    }
+    if (chase && !used.has(chase.id)) {
+      used.add(chase.id);
+      pulls.push({ card: chase, finish: chase.variants && chase.variants.holo ? "holo" : "normal" });
+    } else {
+      pulls.push(...drawFrom({ svp: 55, swshp: 30, smp: 15 }, holoOnly));
+      pulls[4].finish = "holo";
+    }
+    return pulls; // already ordered: chase last, no tier sort
+  } else if (set.serie === "tcgp") {
     // 5 cards: 3 one-diamond, 1 two-diamond, 1 weighted top slot
     pulls = [
       ...take(fallback("common"), 3),
@@ -399,6 +469,7 @@ async function pricePulls(pulls) {
     while (i < pulls.length) {
       const p = pulls[i++];
       p.price = await fetchPrice(p.card, p.finish, p.firstEdition);
+      if (p.price == null && VAULT_VALUES[p.card.id] != null) p.price = VAULT_VALUES[p.card.id];
     }
   });
   await Promise.all(workers);
@@ -606,11 +677,13 @@ function showPack(set) {
         <div class="tear-guide" id="tear-guide"></div>
       </div>
     </div>`;
-  $("#stage-hint").textContent = playMode === "adventure"
+  const vaultNote = set.id === "promovault"
+    ? " 5 promos from every era — Ancient Mew hides in ~1 of 20 packs." : "";
+  $("#stage-hint").textContent = (playMode === "adventure"
     ? (adventure.balance >= packPrice(set)
         ? `Adventure pack — ${money0(packPrice(set))} from your balance when you rip. Swipe to tear, any direction.`
         : `You need ${money(packPrice(set) - adventure.balance)} more for this pack. Spin the daily wheel or sell some hits.`)
-    : "Swipe across the top of the pack to tear it open — any direction works.";
+    : "Swipe across the top of the pack to tear it open — any direction works.") + vaultNote;
   const variantPicker = set.id === "base1" ? `
     <div class="variant-picker" role="group" aria-label="Wrapper art">
       <span>Wrapper art</span>
@@ -812,7 +885,7 @@ function showReveal() {
       }
       $("#reveal-info").innerHTML = `
         <div class="rname">${esc(p.card.name)}${finishBadges(p)}</div>
-        <div class="rmeta">${esc(set.name)} · #${esc(p.card.localId)} · ${esc(p.card.rarity)}</div>
+        <div class="rmeta">${esc(set.id === "promovault" ? (PROMO_SET_NAMES[p.card.setId] || "Promo") : set.name)} · #${esc(p.card.localId)} · ${esc(p.card.rarity)}</div>
         ${p.price != null ? `<div class="rprice">${money(p.price)}</div>` : (set.serie === "tcgp" ? `<div class="rmeta">Digital card — no market price</div>` : "")}`;
       $("#stage-actions").innerHTML = index < pulls.length - 1
         ? `<button class="btn" id="next-card">Next card →</button><button class="btn secondary" id="reveal-all">Reveal all</button>`
@@ -879,7 +952,7 @@ function showSummary() {
           <div class="pull-tile" style="animation-delay:${i * 45}ms">
             <div class="thumb">${cardFrontHTML(p.card, "low")}${p.finish !== "normal" ? `<div class="holo-shine"></div>` : ""}</div>
             <div class="pname">${esc(p.card.name)}${p.isNew ? `<span class="badge new">NEW</span>` : ""}</div>
-            <div class="prarity">#${esc(p.card.localId)} · ${esc(p.card.rarity)}${p.firstEdition ? " · 1st Ed" : ""}${p.finish === "holo" ? " · Holo" : p.finish === "reverse" ? " · Reverse" : ""}</div>
+            <div class="prarity">${set.id === "promovault" ? esc(PROMO_SET_NAMES[p.card.setId] || "Promo") + " · " : ""}#${esc(p.card.localId)} · ${esc(p.card.rarity)}${p.firstEdition ? " · 1st Ed" : ""}${p.finish === "holo" ? " · Holo" : p.finish === "reverse" ? " · Reverse" : ""}</div>
             ${p.price != null ? `<div class="pprice">${money(p.price)}</div>` : ""}
           </div>`).join("")}
       </div>
@@ -1052,7 +1125,9 @@ async function selectSet(id, opts = {}) {
   if (!set) return;
   currentSet = set;
   $("#set-name").textContent = set.name;
-  $("#set-meta").textContent = `${ERA_NAME[set.serie] || set.serie} · ${(set.release || "").slice(0, 4)} · ${set.total} cards · ${packSize(set)} per pack`;
+  $("#set-meta").textContent = set.id === "promovault"
+    ? `Promos · every era · ${set.total.toLocaleString()} cards · ${packSize(set)} per pack`
+    : `${ERA_NAME[set.serie] || set.serie} · ${(set.release || "").slice(0, 4)} · ${set.total} cards · ${packSize(set)} per pack`;
   const logo = $("#set-logo");
   if (set.logo) { logo.src = set.logo + ".webp"; logo.alt = set.name + " logo"; logo.hidden = false; logo.onerror = () => { logo.hidden = true; }; }
   else logo.hidden = true;
@@ -1071,21 +1146,40 @@ let hitsToken = 0;
 async function loadBestHits(set) {
   const token = ++hitsToken;
   const rail = $("#hits-rail");
-  $("#best-hits-sub").textContent = `Top 5 chase cards in ${set.name}`;
+  $("#best-hits-sub").textContent = set.id === "promovault"
+    ? "Ancient Mew hides in ~1 of 20 Promo Vault packs · top promo chases"
+    : `Top 5 chase cards in ${set.name}`;
   rail.innerHTML = `<div class="rail-skeleton">${"<div class=\"skeleton\"></div>".repeat(5)}</div>`;
   try {
     const cards = await fetchCardsForSet(set);
     if (token !== hitsToken) return;
-    const candidates = [...cards].sort((a, b) => tier(b.rarity) - tier(a.rarity)).slice(0, 36);
+    let candidates;
+    if (set.id === "promovault") {
+      // Ancient Mew + WOTC icons are guaranteed candidates; the rest of
+      // the rail is priced from modern holo promos so real chase values
+      // (Armored Mewtwo, Pikachu promos…) can outrank the estimates.
+      const featured = cards.filter((c) => VAULT_VALUES[c.id] != null);
+      const modern = cards.filter((c) => ["smp", "mep", "swshp", "svp"].includes(c.setId) &&
+        c.variants && c.variants.holo && VAULT_VALUES[c.id] == null);
+      candidates = [...featured, ...sample(modern, 24)];
+    } else {
+      candidates = [...cards].sort((a, b) => tier(b.rarity) - tier(a.rarity)).slice(0, 36);
+    }
     let ranked;
     if (set.serie === "tcgp") {
       ranked = candidates.slice(0, 5).map((card) => ({ card, price: null }));
     } else {
-      const priced = await Promise.all(candidates.map(async (card) => ({
-        card, price: await fetchPrice(card, card.variants && card.variants.holo ? "holo" : "normal", false),
-      })));
+      const priced = await Promise.all(candidates.map(async (card) => {
+        let price = await fetchPrice(card, card.variants && card.variants.holo ? "holo" : "normal", false);
+        if (price == null && VAULT_VALUES[card.id] != null) price = VAULT_VALUES[card.id];
+        return { card, price };
+      }));
       if (token !== hitsToken) return;
       ranked = priced.sort((a, b) => (b.price || 0) - (a.price || 0) || tier(b.card.rarity) - tier(a.card.rarity)).slice(0, 5);
+      if (set.id === "promovault" && !ranked.some((r) => r.card.id === "miscp-001")) {
+        const mew = priced.find((r) => r.card.id === "miscp-001");
+        if (mew) ranked = [...ranked.slice(0, 4), mew];
+      }
     }
     rail.innerHTML = ranked.map(({ card, price }, i) => {
       const owned = collection.owned[card.id] ||
@@ -1093,7 +1187,7 @@ async function loadBestHits(set) {
       return `<div class="hit-tile">
         <div class="thumb"><span class="rank">#${i + 1}</span>${cardFrontHTML(card, "low")}</div>
         <div class="pname">${esc(card.name)}</div>
-        <div class="prarity">#${esc(card.localId)} · ${esc(card.rarity)}</div>
+        <div class="prarity">${set.id === "promovault" ? esc(PROMO_SET_NAMES[card.setId] || "Promo") + " · " : ""}#${esc(card.localId)} · ${esc(card.rarity)}</div>
         ${price != null ? `<div class="pprice">${money(price)}</div>` : ""}
         <div class="powned${owned ? " owned" : ""}">${owned ? `In your collection ×${owned.count}` : "Not pulled yet"}</div>
       </div>`;
@@ -1138,8 +1232,13 @@ async function renderBinder() {
     const cards = await fetchCardsForSet(set);
     if (token !== binderToken) return;
     const filter = $("#binder-filter").value;
-    const sorted = [...cards].sort((a, b) =>
-      String(a.localId).localeCompare(String(b.localId), undefined, { numeric: true }));
+    const sorted = [...cards].sort((a, b) => {
+      if (set.id === "promovault") {
+        const d = PROMO_SET_ORDER.indexOf(a.setId) - PROMO_SET_ORDER.indexOf(b.setId);
+        if (d) return d;
+      }
+      return String(a.localId).localeCompare(String(b.localId), undefined, { numeric: true });
+    });
     const tiles = sorted.filter((c) => {
       const owned = !!collection.owned[c.id];
       return filter === "all" || (filter === "owned" && owned) || (filter === "missing" && !owned);
@@ -1148,7 +1247,7 @@ async function renderBinder() {
       return `<div class="binder-tile${owned ? "" : " missing"}">
         <div class="thumb">${owned ? cardFrontHTML(c, "low") : cardBackHTML(set)}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}</div>
         <div class="pname">${esc(c.name)}</div>
-        <div class="pmeta">#${esc(c.localId)} · ${esc(c.rarity)}${owned && owned.price != null ? ` · ${money(owned.price)}` : ""}</div>
+        <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned && owned.price != null ? ` · ${money(owned.price)}` : ""}</div>
       </div>`;
     });
     grid.innerHTML = tiles.length ? tiles.join("") : `<p class="muted">Nothing here yet for this filter.</p>`;
@@ -1182,13 +1281,14 @@ const PACK_PRICE_OVERRIDES = {
   cel25: 12, "swsh4.5": 15, "swsh3.5": 11,
   "sv03.5": 10, "sv08.5": 12, sv08: 7, sv10: 8, "sv04.5": 7,
   me01: 5, me02: 6, "30th": 15,
+  promovault: 40,
 };
 /* Prices sit close to expected pack value (~1.2-1.6x typical EV), so a good
    pull moves you up the ladder and the daily wheel is a boost, not the engine. */
 const ERA_PACK_PRICE = {
   base: 100, gym: 95, neo: 100, lc: 115, ecard: 125, ex: 60, pop: 12,
   dp: 40, pl: 42, hgss: 45, col: 45, bw: 28, mc: 4, xy: 22, sm: 14,
-  swsh: 10, sv: 5, tcgp: 2, me: 5,
+  swsh: 10, sv: 5, tcgp: 2, me: 5, promo: 40,
 };
 function packPrice(set) {
   if (!set) return 0;
@@ -2015,9 +2115,9 @@ async function init() {
     toast("Collection reset. Fresh binder, fresh luck.");
   });
   updateStatsChip();
-  $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 166 boosters…</p></div>`;
+  $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 167 boosters…</p></div>`;
   try {
-    const res = await fetch("data/sets.json?v=20261213-fix4");
+    const res = await fetch("data/sets.json?v=20261213-fix5");
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();
   } catch (err) {
@@ -2059,6 +2159,9 @@ async function init() {
       get pendingPack() { return pendingPack; },
       get packState() { return packState; },
       selectSet, startRip, showReveal, showSummary, resumePendingPack,
+      drawPack, fetchCardsForSet, renderSelector, renderShop, renderBinder,
+      get SETS() { return SETS; },
+      get currentSet() { return currentSet; },
     };
   }
 }
@@ -2069,5 +2172,5 @@ if (typeof document !== "undefined" && document.querySelector("#pack-area")) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { tier, bucket, packSize, drawPack, weightedPick, sample,
     packPrice, WHEEL_PRIZES, wheelSegments, sellValue, encodeShowcase, decodeShowcase,
-    LEADERBOARD_CONFIG, xmasDeadline };
+    LEADERBOARD_CONFIG, xmasDeadline, VAULT_VALUES, VAULT_ANCIENT_MEW_ODDS };
 }
