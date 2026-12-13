@@ -180,8 +180,19 @@ function toast(msg) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { t.hidden = true; }, 3200);
 }
+/* TCGdex has no scan for a few promos; TCGplayer's product CDN does.
+   Direct .jpg URLs must not get the TCGdex /low.webp|/high.webp suffix. */
+const IMAGE_OVERRIDES = {
+  "miscp-001": "https://tcgplayer-cdn.tcgplayer.com/product/108589_in_1000x1000.jpg", // Ancient Mew
+  "swshp-SWSH301": "https://tcgplayer-cdn.tcgplayer.com/product/505996_in_1000x1000.jpg", // Lugia V
+};
+function sizedImage(image, size = "high") {
+  if (!image) return null;
+  return /\.(?:jpe?g|png|webp)(?:\?.*)?$/i.test(image) ? image : `${image}/${size}.webp`;
+}
 function imgUrl(card, size = "high") {
-  return card && card.image ? `${card.image}/${size}.webp` : null;
+  if (!card) return null;
+  return sizedImage(IMAGE_OVERRIDES[card.id] || card.image, size);
 }
 function cardFrontHTML(card, size = "high") {
   const u = imgUrl(card, size);
@@ -308,20 +319,26 @@ function drawPack(set, cards) {
     const bySet = {};
     for (const c of cards) (bySet[c.setId] = bySet[c.setId] || []).push(c);
     const icons = new Set([...VAULT_ICON_IDS, "miscp-001"]);
+    // Promo rarity is flat ("Promo") in TCGdex, so hit-tier is read off the
+    // card name: ex / V / VMAX / VSTAR / GX / BREAK / LV.X suffixes.
+    const hitName = (c) => /( ex| V| VMAX| VSTAR| GX| BREAK| LV\.X)$/.test(c.name || "");
     const drawFrom = (weights, filter) => {
       const entries = Object.entries(weights)
         .map(([sid, w]) => [w, (bySet[sid] || []).filter((c) => !used.has(c.id) && !icons.has(c.id) && (!filter || filter(c)))])
         .filter(([, pool]) => pool.length);
-      if (!entries.length) return take(cards.filter((c) => !icons.has(c.id)), 1);
+      if (!entries.length) return take(cards.filter((c) => !icons.has(c.id) && !hitName(c)), 1);
       const pool = weightedPick(entries);
       return take(pool, 1);
     };
     const holoOnly = (c) => c.variants && c.variants.holo;
+    const notHit = (c) => !hitName(c);
+    const holoNotHit = (c) => holoOnly(c) && !hitName(c);
+    // Early slots never draw hit-tier names, so the chase slot is the climax.
     pulls = [
-      ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }),
-      ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }),
-      ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }),
-      ...drawFrom({ svp: 65, swshp: 30, mep: 5 }, holoOnly),
+      ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }, notHit),
+      ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }, notHit),
+      ...drawFrom({ basep: 18, xyp: 18, bwp: 10, dpp: 8, svp: 30, swshp: 16 }, notHit),
+      ...drawFrom({ svp: 65, swshp: 30, mep: 5 }, holoNotHit),
     ];
     pulls[3].finish = "holo";
     // Chase slot: Ancient Mew ~1/20, WOTC icons ~3/20, a rare Nintendo
@@ -341,10 +358,12 @@ function drawPack(set, cards) {
       used.add(chase.id);
       pulls.push({ card: chase, finish: chase.variants && chase.variants.holo ? "holo" : "normal" });
     } else {
-      pulls.push(...drawFrom({ svp: 55, swshp: 30, smp: 15 }, holoOnly));
+      // Modern chase fallback is hit-tier only (ex/V/GX… holos), never bulk.
+      pulls.push(...drawFrom({ svp: 55, swshp: 30, smp: 15 }, (c) => holoOnly(c) && hitName(c)));
       pulls[4].finish = "holo";
     }
-    return pulls; // already ordered: chase last, no tier sort
+    pulls[4].chase = true;
+    return pulls; // chase last; startRip re-orders by value after pricing
   } else if (set.serie === "tcgp") {
     // 5 cards: 3 one-diamond, 1 two-diamond, 1 weighted top slot
     pulls = [
@@ -420,7 +439,7 @@ async function fetchCardsForSet(set) {
     const data = await gql(`{ cards(filters:{id:"${id}-"}, pagination:{page:1, itemsPerPage:500}) {
       id name rarity localId image variants { holo normal reverse firstEdition } set { id } } }`);
     for (const c of data.cards || []) {
-      if (c.set && c.set.id === id) all.push({ ...c, setId: id });
+      if (c.set && c.set.id === id) all.push({ ...c, setId: id, image: IMAGE_OVERRIDES[c.id] || c.image });
     }
   }
   if (!all.length) throw new Error("No cards returned for " + set.name);
@@ -509,8 +528,9 @@ function recordAdventurePulls(set, pulls, packId) {
     adventure.cards.push({ uid: p.uid, id: p.card.id, setId: set.id, name: p.card.name,
       image: p.card.image, localId: p.card.localId, rarity: p.card.rarity,
       price: p.price ?? null, finish: p.finish, firstEdition: !!p.firstEdition, ts: Date.now() });
-    if (p.price != null && (!adventure.bestPull || p.price > adventure.bestPull.price)) {
-      adventure.bestPull = { name: p.card.name, price: p.price, setId: set.id };
+    const eff = cardValue(p.price, p.card.rarity, set.serie);
+    if (eff > 0 && (!adventure.bestPull || eff > adventure.bestPull.price)) {
+      adventure.bestPull = { name: p.card.name, price: eff, setId: set.id };
     }
   });
   if (!packId || !adventure.countedPacks.includes(packId)) {
@@ -579,7 +599,10 @@ function applyPendingPayment() {
   return true;
 }
 function collectionValue() {
-  return Object.values(collection.owned).reduce((a, o) => a + (o.price || 0) * o.count, 0);
+  return Object.values(collection.owned).reduce((a, o) => {
+    const set = SETS.find((s) => s.id === o.setId);
+    return a + cardValue(o.price, o.rarity, set && set.serie) * o.count;
+  }, 0);
 }
 function ownedInSet(setId) {
   return Object.entries(collection.owned).filter(([, o]) => o.setId === setId).length;
@@ -619,13 +642,14 @@ function packArt(set) {
     const v = BASE_VARIANTS.find((x) => x.key === baseVariant) || BASE_VARIANTS[0];
     return { image: v.image, name: v.name, foil: v.foil };
   }
-  return { image: set.chase && set.chase.image, name: set.chase && set.chase.name, foil: null };
+  const chase = set.chase || {};
+  return { image: IMAGE_OVERRIDES[chase.id] || chase.image, name: chase.name, foil: null };
 }
 function packHTML(set, mini = false) {
   const art = packArt(set);
   const logo = set.logo ? `<img class="pack-logo" draggable="false" src="${esc(set.logo)}.webp" alt="${esc(set.name)} logo" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()">` : "";
   const artImg = art.image
-    ? `<div class="pack-art"><img draggable="false" src="${esc(art.image)}/${mini ? "low" : "high"}.webp" alt="${esc(art.name || set.name)} artwork" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()"></div>` : "";
+    ? `<div class="pack-art"><img draggable="false" src="${esc(sizedImage(art.image, mini ? "low" : "high"))}" alt="${esc(art.name || set.name)} artwork" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()"></div>` : "";
   const symbol = set.symbol ? `<img class="pack-symbol" draggable="false" src="${esc(set.symbol)}.webp" alt="" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()">` : "";
   return `
     ${artImg}
@@ -723,7 +747,7 @@ function attachTilt(packEl) {
 function updateStageBackdrop(set) {
   const stage = $("#stage");
   const art = packArt(set);
-  if (stage && art.image) stage.style.setProperty("--stage-art", `url("${art.image}/high.webp")`);
+  if (stage && art.image) stage.style.setProperty("--stage-art", `url("${sizedImage(art.image, "high")}")`);
 }
 function attachTear(packEl) {
   let dragging = false, last = null, dist = 0, dirX = 1, dirY = 0, lastTick = 0;
@@ -804,6 +828,11 @@ async function startRip(dirX, dirY) {
   }
   const pulls = drawPack(set, cards);
   await pricePulls(pulls);
+  if (set.id === "promovault") {
+    // Reveal climbs by value so the last card (THE HIT) is the best pull;
+    // the chase-slot draw is hit-tier, so it normally lands last on merit.
+    pulls.sort((a, b) => cardValue(a.price, a.card.rarity) - cardValue(b.price, b.card.rarity));
+  }
   if (token !== ripToken) return; // user navigated away mid-load; nothing charged
   if (mode === "adventure" && adventure.balance < price) {
     // Balance changed while loading (e.g. another purchase): don't charge.
@@ -881,12 +910,12 @@ function showReveal() {
       flipEl.classList.add("flipped");
       if (!silent) {
         crinkle(0.25, 0.05); buzz(isHit ? [20, 40, 30] : 8);
-        if (isHit && (tier(p.card.rarity) >= 78 || (p.price || 0) >= 20)) confetti();
+        if (isHit && (tier(p.card.rarity) >= 78 || cardValue(p.price, p.card.rarity, set.serie) >= 20)) confetti();
       }
       $("#reveal-info").innerHTML = `
         <div class="rname">${esc(p.card.name)}${finishBadges(p)}</div>
         <div class="rmeta">${esc(set.id === "promovault" ? (PROMO_SET_NAMES[p.card.setId] || "Promo") : set.name)} · #${esc(p.card.localId)} · ${esc(p.card.rarity)}</div>
-        ${p.price != null ? `<div class="rprice">${money(p.price)}</div>` : (set.serie === "tcgp" ? `<div class="rmeta">Digital card — no market price</div>` : "")}`;
+        ${p.price != null ? `<div class="rprice">${money(p.price)}</div>` : (set.serie === "tcgp" ? `<div class="rmeta">Digital card — no market price</div>` : `<div class="rprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}`;
       $("#stage-actions").innerHTML = index < pulls.length - 1
         ? `<button class="btn" id="next-card">Next card →</button><button class="btn secondary" id="reveal-all">Reveal all</button>`
         : `<button class="btn" id="see-summary">See pack summary</button>`;
@@ -939,21 +968,21 @@ function showSummary() {
   const area = $("#summary-area");
   area.hidden = false;
   const { set, pulls } = packState;
-  const total = pulls.reduce((a, p) => a + (p.price || 0), 0);
-  const best = pulls.reduce((a, p) => ((p.price || 0) > (a.price || 0) ? p : a), pulls[0]);
+  const total = pulls.reduce((a, p) => a + cardValue(p.price, p.card.rarity, set.serie), 0);
+  const best = pulls.reduce((a, p) => (cardValue(p.price, p.card.rarity, set.serie) > cardValue(a.price, a.card.rarity, set.serie) ? p : a), pulls[0]);
   const adv = packState.mode === "adventure";
   const sellTotal = pulls.reduce((a, p) => a + sellValue(p.price, p.card.rarity), 0);
   area.innerHTML = `
     <div class="summary">
       <h3>${esc(set.name)} pack</h3>
-      <div class="pack-total">${total > 0 ? `Pack value ${money(total)}` : "Pack ripped!"}${best && best.price ? ` · Best pull: ${esc(best.card.name)} ${money(best.price)}` : ""}${adv ? `<br><span class="spent">Paid ${money0(packState.price)} · sell all pulls for ${money(sellTotal)}</span>` : ""}</div>
+      <div class="pack-total">${total > 0 ? `Pack value ${money(total)}` : "Pack ripped!"}${best && cardValue(best.price, best.card.rarity, set.serie) > 0 ? ` · Best pull: ${esc(best.card.name)} ${money(cardValue(best.price, best.card.rarity, set.serie))}` : ""}${adv ? `<br><span class="spent">Paid ${money0(packState.price)} · sell all pulls for ${money(sellTotal)}</span>` : ""}</div>
       <div class="summary-grid">
         ${pulls.map((p, i) => `
           <div class="pull-tile" style="animation-delay:${i * 45}ms">
             <div class="thumb">${cardFrontHTML(p.card, "low")}${p.finish !== "normal" ? `<div class="holo-shine"></div>` : ""}</div>
             <div class="pname">${esc(p.card.name)}${p.isNew ? `<span class="badge new">NEW</span>` : ""}</div>
             <div class="prarity">${set.id === "promovault" ? esc(PROMO_SET_NAMES[p.card.setId] || "Promo") + " · " : ""}#${esc(p.card.localId)} · ${esc(p.card.rarity)}${p.firstEdition ? " · 1st Ed" : ""}${p.finish === "holo" ? " · Holo" : p.finish === "reverse" ? " · Reverse" : ""}</div>
-            ${p.price != null ? `<div class="pprice">${money(p.price)}</div>` : ""}
+            ${p.price != null ? `<div class="pprice">${money(p.price)}</div>` : (set.serie === "tcgp" ? "" : `<div class="pprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}
           </div>`).join("")}
       </div>
     </div>`;
@@ -1023,8 +1052,9 @@ function filteredSets(query, era) {
     (!q || s.name.toLowerCase().includes(q) || s.id.toLowerCase() === q));
 }
 function chaseThumb(set, size = "low") {
-  if (set.chase && set.chase.image) {
-    return `<img class="cardface" draggable="false" src="${esc(set.chase.image)}/${size}.webp" alt="${esc(set.chase.name)}" loading="lazy" onerror="this.outerHTML=window.__placeholder('${esc(set.chase.name).replace(/'/g, "\\'")}','')">`;
+  const chaseImg = set.chase && (IMAGE_OVERRIDES[set.chase.id] || set.chase.image);
+  if (chaseImg) {
+    return `<img class="cardface" draggable="false" src="${esc(sizedImage(chaseImg, size))}" alt="${esc(set.chase.name)}" loading="lazy" onerror="this.outerHTML=window.__placeholder('${esc(set.chase.name).replace(/'/g, "\\'")}','')">`;
   }
   return placeholderHTML(set.chase ? set.chase.name : set.name, "");
 }
@@ -1200,8 +1230,9 @@ async function loadBestHits(set) {
 function renderOwnHits() {
   const rail = $("#own-hits");
   if (!rail) return;
-  const best = [...collection.pulls].filter((p) => p.price != null)
-    .sort((a, b) => b.price - a.price).slice(0, 5);
+  const pullVal = (p) => { const st = SETS.find((s) => s.id === p.setId); return cardValue(p.price, p.rarity, st && st.serie); };
+  const best = [...collection.pulls].filter((p) => pullVal(p) > 0)
+    .sort((a, b) => pullVal(b) - pullVal(a)).slice(0, 5);
   if (!best.length) {
     rail.innerHTML = `<p class="muted">${collection.totalPacks ? "No priced pulls yet — Pocket cards don't carry market prices." : "Rip a pack to start your collection."}</p>`;
     return;
@@ -1212,7 +1243,7 @@ function renderOwnHits() {
       <div class="thumb"><span class="rank">#${i + 1}</span>${cardFrontHTML(p, "low")}</div>
       <div class="pname">${esc(p.name)}${p.firstEdition ? `<span class="badge first">1ST ED</span>` : ""}</div>
       <div class="prarity">${esc(set ? set.name : p.setId)} · #${esc(p.localId)}</div>
-      <div class="pprice">${money(p.price)}</div>
+      <div class="pprice">${money(pullVal(p))}${p.price == null ? " est." : ""}</div>
     </div>`;
   }).join("");
 }
@@ -1247,7 +1278,7 @@ async function renderBinder() {
       return `<div class="binder-tile${owned ? "" : " missing"}">
         <div class="thumb">${owned ? cardFrontHTML(c, "low") : cardBackHTML(set)}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}</div>
         <div class="pname">${esc(c.name)}</div>
-        <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned && owned.price != null ? ` · ${money(owned.price)}` : ""}</div>
+        <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned ? ` · ${money(cardValue(owned.price, c.rarity, set.serie))}${owned.price == null && set.serie !== "tcgp" ? " est." : ""}` : ""}</div>
       </div>`;
     });
     grid.innerHTML = tiles.length ? tiles.join("") : `<p class="muted">Nothing here yet for this filter.</p>`;
@@ -1259,13 +1290,14 @@ async function renderBinder() {
 function renderBinderStats() {
   const unique = Object.keys(collection.owned).length;
   const totalCards = Object.values(collection.owned).reduce((a, o) => a + o.count, 0);
-  const best = collection.pulls.reduce((a, p) => ((p.price || 0) > (a && a.price || 0) ? p : a), null);
+  const bestVal = (p) => { const st = p && SETS.find((s) => s.id === p.setId); return p ? cardValue(p.price, p.rarity, st && st.serie) : 0; };
+  const best = collection.pulls.reduce((a, p) => (bestVal(p) > bestVal(a) ? p : a), null);
   $("#binder-stats").innerHTML = `
     <div class="stat"><b>${collection.totalPacks}</b><span>PACKS RIPPED</span></div>
     <div class="stat"><b>${unique}</b><span>UNIQUE CARDS</span></div>
     <div class="stat"><b>${totalCards}</b><span>TOTAL PULLS</span></div>
     <div class="stat"><b>${money(collectionValue())}</b><span>COLLECTION VALUE</span></div>
-    <div class="stat"><b>${best && best.price ? money(best.price) : "—"}</b><span>BEST PULL${best ? " · " + esc(best.name).toUpperCase() : ""}</span></div>`;
+    <div class="stat"><b>${best && bestVal(best) > 0 ? money(bestVal(best)) : "—"}</b><span>BEST PULL${best ? " · " + esc(best.name).toUpperCase() : ""}</span></div>`;
 }
 
 /* ---------------- adventure mode ----------------
@@ -1281,14 +1313,14 @@ const PACK_PRICE_OVERRIDES = {
   cel25: 12, "swsh4.5": 15, "swsh3.5": 11,
   "sv03.5": 10, "sv08.5": 12, sv08: 7, sv10: 8, "sv04.5": 7,
   me01: 5, me02: 6, "30th": 15,
-  promovault: 40,
+  promovault: 15,
 };
 /* Prices sit close to expected pack value (~1.2-1.6x typical EV), so a good
    pull moves you up the ladder and the daily wheel is a boost, not the engine. */
 const ERA_PACK_PRICE = {
   base: 100, gym: 95, neo: 100, lc: 115, ecard: 125, ex: 60, pop: 12,
   dp: 40, pl: 42, hgss: 45, col: 45, bw: 28, mc: 4, xy: 22, sm: 14,
-  swsh: 10, sv: 5, tcgp: 2, me: 5, promo: 40,
+  swsh: 10, sv: 5, tcgp: 2, me: 5, promo: 15,
 };
 function packPrice(set) {
   if (!set) return 0;
@@ -1311,6 +1343,13 @@ function sellValue(price, rarity) {
   if (t >= 70) return 1;
   if (t >= 40) return 0.25;
   return 0.10;
+}
+/* Effective in-game value: market price, or the rarity floor when TCGdex
+   has no listing — an unpriced promo is never worth $0. TCG Pocket cards
+   are digital-only and stay priceless in free-play displays. */
+function cardValue(price, rarity, serie) {
+  if (price == null && serie === "tcgp") return 0;
+  return sellValue(price, rarity);
 }
 function adventureCollectionValue() {
   return adventure.cards.reduce((a, c) => a + sellValue(c.price, c.rarity), 0);
@@ -1638,7 +1677,7 @@ async function fetchCardDetail(id) {
     const res = await fetch(`${REST}/cards/${encodeURIComponent(id)}`);
     if (!res.ok) return null;
     const d = await res.json();
-    return { id: d.id, name: d.name, image: d.image, localId: d.localId,
+    return { id: d.id, name: d.name, image: IMAGE_OVERRIDES[d.id] || d.image, localId: d.localId,
              rarity: d.rarity, setId: d.set && d.set.id };
   } catch { return null; }
 }
@@ -1663,7 +1702,7 @@ function renderShowcasePage() {
       <div class="thumb"><span class="rank">#${rank}</span>${cardFrontHTML(c, "low")}</div>
       <div class="pname">${esc(c.name || c.id)}</div>
       <div class="pmeta">${esc(set ? set.name : (c.setId || ""))}${c.localId ? " · #" + esc(c.localId) : ""}${c.source ? " · " + esc(c.source) : ""}</div>
-      ${c.price != null ? `<div class="pprice">${money(c.price)}</div>` : ""}
+      ${c.price != null ? `<div class="pprice">${money(c.price)}</div>` : (c.rarity ? `<div class="pprice">${money(cardValue(c.price, c.rarity))} est.</div>` : "")}
     </div>`);
   }
   pageEl.style.setProperty("--page-dir", showcasePageDir + "px");
@@ -1688,7 +1727,7 @@ function renderShowcase() {
   $("#showcase-title").textContent = "Showcase Binder";
   $("#showcase-sub").textContent = "Your 32 best cards across free play and Adventure.";
   $("#showcase-banner").hidden = true;
-  const total = showcaseCards.reduce((a, c) => a + (c.price || 0), 0);
+  const total = showcaseCards.reduce((a, c) => a + cardValue(c.price, c.rarity), 0);
   $("#showcase-total").innerHTML = showcaseCards.length
     ? `Top ${showcaseCards.length} · ${money(total)} <span>combined market value</span>`
     : `No cards yet`;
@@ -1727,7 +1766,7 @@ async function loadSharedShowcase(code) {
     return d ? { ...d, price: e.price } : { id: e.id, name: e.id, price: e.price, setId: e.id.split("-")[0] };
   }));
   showcaseCards = detailed;
-  const total = detailed.reduce((a, c) => a + (c.price || 0), 0);
+  const total = detailed.reduce((a, c) => a + cardValue(c.price, c.rarity), 0);
   $("#showcase-total").innerHTML = `Top ${detailed.length} · ${money(total)} <span>combined market value</span>`;
   $("#showcase-hint").textContent = "Prices are from when this binder was shared.";
   renderShowcasePage();
@@ -2117,7 +2156,7 @@ async function init() {
   updateStatsChip();
   $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 167 boosters…</p></div>`;
   try {
-    const res = await fetch("data/sets.json?v=20261213-fix5");
+    const res = await fetch("data/sets.json?v=20261213-fix6");
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();
   } catch (err) {
@@ -2154,7 +2193,7 @@ async function init() {
       get collection() { return collection; },
       resetSpin() { adventure.lastSpin = null; saveAdventure(); renderAdventure(false); },
       setBalance(n) { adventure.balance = n; saveAdventure(); renderAdventure(false); updateStatsChip(); },
-      spinWheel, packPrice, top32Cards, encodeShowcase, decodeShowcase, showcaseShareUrl,
+      spinWheel, packPrice, sellValue, cardValue, top32Cards, encodeShowcase, decodeShowcase, showcaseShareUrl,
       sellAdventureCards, setPlayMode, switchView, renderLeaderboard, playerIdentity,
       get pendingPack() { return pendingPack; },
       get packState() { return packState; },
