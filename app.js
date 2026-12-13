@@ -92,11 +92,20 @@ function placeholderHTML(name, localId) {
   return `<div class="cardface-placeholder"><b>${esc(name)}</b><span>#${esc(localId || "?")} · no scan available</span></div>`;
 }
 window.__placeholder = placeholderHTML;
+const CARD_BACK_URL = "https://tcg.pokemon.com/assets/img/global/tcg-card-back-2x.jpg";
+function cardBackRender(pocket) {
+  return `<div class="cardback${pocket ? " pocket" : ""}" aria-label="Card back">
+    <div class="cb-swirl"></div>
+    <div class="cb-text">Pokémon</div><div class="cb-ball"></div>
+    <div class="cb-sub">${pocket ? "TRADING CARD GAME<br>POCKET" : "TRADING CARD GAME"}</div></div>`;
+}
+window.__cardBackRender = cardBackRender;
 function cardBackHTML(set) {
   const pocket = set && set.serie === "tcgp";
-  return `<div class="cardback${pocket ? " pocket" : ""}" aria-label="Card back">
-    <div class="cb-text">Pokémon</div><div class="cb-ball"></div>
-    <div class="cb-sub">${pocket ? "TCG POCKET" : "TRADING CARD GAME"}</div></div>`;
+  if (pocket) return cardBackRender(true);
+  // Real English card back, hotlinked from the official TCG site; faithful render as fallback.
+  return `<div class="cardback-imgwrap"><img class="cardback-img" src="${CARD_BACK_URL}" alt="Pokémon card back" loading="lazy"
+    onerror="this.parentElement.outerHTML=window.__cardBackRender(false)"></div>`;
 }
 
 /* ---------------- rarity ---------------- */
@@ -355,21 +364,49 @@ function foilVars(set) {
   const [a, b] = FOIL[set.serie] || FOIL.base;
   return `--foil1:${a};--foil2:${b}`;
 }
+/* Base Set wrapper art variants, like the real 1999 print run. */
+const BASE_VARIANTS = [
+  { key: "charizard", name: "Charizard", image: "https://assets.tcgdex.net/en/base/base1/4", foil: ["#ff7a2e", "#7a1e00"] },
+  { key: "blastoise", name: "Blastoise", image: "https://assets.tcgdex.net/en/base/base1/2", foil: ["#2ea6ff", "#0a2a6e"] },
+  { key: "venusaur", name: "Venusaur", image: "https://assets.tcgdex.net/en/base/base1/15", foil: ["#37d67a", "#0a4a28"] },
+];
+let baseVariant = (() => {
+  try { return localStorage.getItem("ppo-base-variant") || "charizard"; } catch { return "charizard"; }
+})();
+function packArt(set) {
+  if (set.id === "base1") {
+    const v = BASE_VARIANTS.find((x) => x.key === baseVariant) || BASE_VARIANTS[0];
+    return { image: v.image, name: v.name, foil: v.foil };
+  }
+  return { image: set.chase && set.chase.image, name: set.chase && set.chase.name, foil: null };
+}
 function packHTML(set, mini = false) {
-  const chase = set.chase;
+  const art = packArt(set);
   const logo = set.logo ? `<img class="pack-logo" src="${esc(set.logo)}.webp" alt="${esc(set.name)} logo" onerror="this.remove()">` : "";
-  const chaseImg = chase && chase.image
-    ? `<img class="pack-chase" src="${esc(chase.image)}/high.webp" alt="${esc(chase.name)}" onerror="this.remove()">` : "";
+  const artImg = art.image
+    ? `<div class="pack-art"><img src="${esc(art.image)}/high.webp" alt="${esc(art.name || set.name)} artwork" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()"></div>` : "";
+  const symbol = set.symbol ? `<img class="pack-symbol" src="${esc(set.symbol)}.webp" alt="" onerror="this.remove()">` : "";
   return `
+    ${artImg}
+    <div class="pack-tint"></div>
+    <div class="pack-sheen"></div>
     <div class="crinkle top"></div>
     <div class="pack-inner">
-      <div class="pack-tcg"><span class="y">Pokémon</span> TRADING CARD GAME</div>
+      <div class="pack-tcg"><span class="tcg-logo">Pokémon</span><span class="tcg-sub">TRADING CARD GAME</span></div>
       ${logo}
       ${set.logo ? "" : `<div class="pack-setname">${esc(set.name)}</div>`}
-      ${chaseImg}
-      <div class="pack-meta">${packSize(set)} CARDS · ${esc((set.release || "").slice(0, 4))}</div>
+      <div class="pack-bottom">
+        <span class="pack-age">6+</span>
+        <span class="pack-meta">${packSize(set)} ADDITIONAL GAME CARDS</span>
+        ${symbol}
+      </div>
     </div>
     <div class="crinkle bottom"></div>`;
+}
+function packStyle(set) {
+  const art = packArt(set);
+  if (art.foil) return `--foil1:${art.foil[0]};--foil2:${art.foil[1]}`;
+  return foilVars(set);
 }
 function showPack(set) {
   packState = { set, phase: "sealed", pulls: [], index: 0 };
@@ -380,7 +417,8 @@ function showPack(set) {
   area.hidden = false;
   area.innerHTML = `
     <div class="pack-scene" id="pack-scene">
-      <div class="pack untouched" id="pack" style="${foilVars(set)}" role="button" aria-label="Swipe to rip the ${esc(set.name)} pack" tabindex="0">
+      <div class="pack-shadow"></div>
+      <div class="pack untouched" id="pack" style="${packStyle(set)}" role="button" aria-label="Swipe to rip the ${esc(set.name)} pack" tabindex="0">
         <div class="pack-peek">${cardBackHTML(set)}</div>
         <div class="pack-body">${packHTML(set)}</div>
         <div class="pack-flap">${packHTML(set)}</div>
@@ -388,9 +426,44 @@ function showPack(set) {
       </div>
     </div>`;
   $("#stage-hint").textContent = "Swipe across the top of the pack to tear it open — any direction works.";
-  $("#stage-actions").innerHTML = `<button class="btn" id="rip-btn">RIP IT OPEN</button>`;
+  const variantPicker = set.id === "base1" ? `
+    <div class="variant-picker" role="group" aria-label="Wrapper art">
+      <span>Wrapper art</span>
+      ${BASE_VARIANTS.map((v) => `<button class="variant-chip${v.key === baseVariant ? " active" : ""}" data-variant="${v.key}">${v.name}</button>`).join("")}
+    </div>` : "";
+  $("#stage-actions").innerHTML = `${variantPicker}<button class="btn rip-btn" id="rip-btn">RIP IT OPEN</button>`;
   $("#rip-btn").addEventListener("click", () => startRip(1, -0.25));
+  document.querySelectorAll(".variant-chip").forEach((el) => el.addEventListener("click", () => {
+    baseVariant = el.dataset.variant;
+    try { localStorage.setItem("ppo-base-variant", baseVariant); } catch { /* ignore */ }
+    showPack(set);
+    updateStageBackdrop(set);
+  }));
   attachTear($("#pack"));
+  attachTilt($("#pack"));
+}
+function attachTilt(packEl) {
+  const scene = $("#pack-scene");
+  if (!scene || !packEl) return;
+  scene.addEventListener("pointermove", (e) => {
+    if (!packState || packState.phase !== "sealed") return;
+    const r = packEl.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width;
+    const py = (e.clientY - r.top) / r.height;
+    packEl.style.setProperty("--mx", (px * 100).toFixed(1) + "%");
+    packEl.style.setProperty("--my", (py * 100).toFixed(1) + "%");
+    packEl.style.setProperty("--ry", ((px - 0.5) * 14).toFixed(2) + "deg");
+    packEl.style.setProperty("--rx", ((0.5 - py) * 10).toFixed(2) + "deg");
+  });
+  scene.addEventListener("pointerleave", () => {
+    packEl.style.setProperty("--ry", "0deg");
+    packEl.style.setProperty("--rx", "0deg");
+  });
+}
+function updateStageBackdrop(set) {
+  const stage = $("#stage");
+  const art = packArt(set);
+  if (stage && art.image) stage.style.setProperty("--stage-art", `url("${art.image}/high.webp")`);
 }
 function attachTear(packEl) {
   let dragging = false, last = null, dist = 0, dirX = 1, dirY = 0, lastTick = 0;
@@ -532,6 +605,11 @@ function showReveal() {
   };
   flipEl.addEventListener("click", advance);
   flipEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); advance(); } });
+  flipEl.addEventListener("pointermove", (e) => {
+    const r = flipEl.getBoundingClientRect();
+    flipEl.style.setProperty("--mx", (((e.clientX - r.left) / r.width) * 100).toFixed(1) + "%");
+    flipEl.style.setProperty("--my", (((e.clientY - r.top) / r.height) * 100).toFixed(1) + "%");
+  });
   flipEl.addEventListener("pointerdown", (e) => { startX = e.clientX; });
   flipEl.addEventListener("pointerup", (e) => {
     if (startX != null && Math.abs(e.clientX - startX) > 55 && flipped) advance();
@@ -630,10 +708,7 @@ function renderBoosters() {
     const owned = ownedInSet(s.id);
     return `
     <button class="booster-card" data-set="${esc(s.id)}">
-      <div class="mini-pack" style="${foilVars(s)}">
-        ${s.logo ? `<img class="logo" src="${esc(s.logo)}.webp" alt="" loading="lazy" onerror="this.remove()">` : `<div class="mp-name">${esc(s.name)}</div>`}
-        ${s.chase && s.chase.image ? `<img class="chase" src="${esc(s.chase.image)}/low.webp" alt="${esc(s.chase.name)}" loading="lazy" onerror="this.remove()">` : ""}
-      </div>
+      <div class="mini-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
       <div class="bname">${esc(s.name)}</div>
       <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${s.total} cards</div>
       <div class="bprog">${owned ? `${owned}/${s.total} in binder` : `Chase: ${esc(s.chase ? s.chase.name : "—")}`}</div>
@@ -653,6 +728,7 @@ async function selectSet(id) {
   else logo.hidden = true;
   updateBinderProgress();
   renderSelectorStates();
+  updateStageBackdrop(set);
   showPack(set);
   loadBestHits(set);
   const binderSel = $("#binder-set");

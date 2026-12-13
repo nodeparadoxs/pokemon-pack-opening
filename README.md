@@ -9,7 +9,9 @@ are saved in the visitor's browser via `localStorage`. No account, no backend, n
 
 ## Features
 
-- **Swipe-to-rip pack stage** — foil wrapper with the set's real logo and chase-card art; the tear follows
+- **Swipe-to-rip pack stage** — a full-foil booster on a dark game stage: full-bleed chase artwork,
+  silver crimped seals, the set's real logo, pointer-reactive foil sheen and tilt, and (for Base Set)
+  your choice of Charizard, Blastoise, or Venusaur wrapper art, like the 1999 print run. The tear follows
   your finger in any direction (right-to-left and angled swipes included), with a jagged tear edge,
   WebAudio crinkle sounds, haptic ticks (`navigator.vibrate`), and the flap flying off the way you swiped.
   A "RIP IT OPEN" button is there as a fallback.
