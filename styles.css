@@ -148,8 +148,8 @@ main{max-width:1080px;margin:0 auto;padding:1.25rem 1rem 3rem}
 .stage{
   position:relative;border:1px solid var(--line);border-radius:var(--r-xl);overflow:hidden;
   background:radial-gradient(640px 420px at 50% 24%,#232c55 0%,#121830 56%,#0a0e20 100%);
-  min-height:560px;display:flex;align-items:center;justify-content:center;
-  padding:1.5rem .8rem 1.7rem;box-shadow:var(--shadow-2);
+  min-height:600px;display:flex;align-items:center;justify-content:center;
+  padding:2.6rem .8rem 1.9rem;box-shadow:var(--shadow-2);
 }
 .stage-backdrop{
   position:absolute;inset:-40px;background-image:var(--stage-art,none);
@@ -222,6 +222,10 @@ main{max-width:1080px;margin:0 auto;padding:1.25rem 1rem 3rem}
   clip-path:polygon(0 0,100% 0,100% 12.2%,94% 13.4%,87% 12.3%,80% 13.6%,73% 12.4%,66% 13.5%,59% 12.3%,52% 13.6%,45% 12.4%,38% 13.5%,31% 12.3%,24% 13.6%,17% 12.4%,10% 13.5%,4% 12.3%,0 13.4%);
 }
 .pack-body{
+  /* Above .pack-peek (z-index:1) so the peek card back stays hidden behind
+     the wrapper until the tear slides it up past the top edge. Without an
+     explicit z-index here, the peek painted over the whole pack. */
+  z-index:2;
   clip-path:polygon(0 12.9%,4% 11.8%,10% 13%,17% 11.9%,24% 13.1%,31% 11.8%,38% 13%,45% 11.9%,52% 13.1%,59% 11.8%,66% 13%,73% 11.9%,80% 13.1%,87% 11.8%,94% 12.9%,100% 11.7%,100% 100%,0 100%);
 }
 .pack.untouched .pack-body{clip-path:none}
@@ -280,8 +284,9 @@ main{max-width:1080px;margin:0 auto;padding:1.25rem 1rem 3rem}
   position:absolute;left:50%;top:5%;width:76%;aspect-ratio:.716;z-index:1;
   transform:translate(-50%,16%) rotate(1deg);border-radius:10px;overflow:hidden;
   box-shadow:0 10px 26px rgba(0,0,0,.6);transition:transform .6s var(--spring);
+  pointer-events:none;
 }
-.pack-scene.torn .pack-peek{transform:translate(-50%,-36%) rotate(-2.5deg)}
+.pack-scene.torn .pack-peek{transform:translate(-50%,-30%) rotate(-2.5deg)}
 .tear-guide{
   position:absolute;left:3%;right:3%;top:12.7%;height:3px;z-index:6;pointer-events:none;
   background:repeating-linear-gradient(90deg,rgba(255,255,255,.9) 0 8px,transparent 8px 15px);
@@ -299,7 +304,7 @@ main{max-width:1080px;margin:0 auto;padding:1.25rem 1rem 3rem}
 
 /* ---------- card backs & fronts ---------- */
 .cardback-imgwrap{width:100%;height:100%;border-radius:10px;overflow:hidden;background:#1d49c9}
-.cardback-img{width:100%;height:100%;object-fit:cover;display:block}
+.cardback-img{width:100%;height:100%;object-fit:contain;display:block}
 .cardback{
   width:100%;height:100%;border-radius:10px;position:relative;overflow:hidden;
   background:
@@ -706,7 +711,7 @@ footer{max-width:1080px;margin:0 auto;padding:0 1rem 2.4rem;color:var(--faint);f
   footer{padding-bottom:6.5rem}
   .brand p{display:none}
   .stats-chip{display:none}
-  .stage{min-height:540px;padding:1.1rem .5rem 1.3rem;border-radius:var(--r-lg)}
+  .stage{min-height:580px;padding:2.4rem .5rem 1.5rem;border-radius:var(--r-lg)}
   .hits-rail{grid-auto-columns:140px}
   .boosters-grid,.shop-grid{grid-template-columns:repeat(auto-fill,minmax(146px,1fr))}
   .booster-scroll{grid-auto-columns:128px}

@@ -75,8 +75,8 @@
     <section class="selector">
       <div class="section-head"><h3>Choose a booster</h3><span id="selector-note"></span></div>
       <div class="selector-controls">
-        <input type="search" id="set-search" placeholder="Search boosters… (e.g. Evolving Skies)" aria-label="Search boosters">
-        <select id="era-filter" aria-label="Filter by era"></select>
+        <input type="search" id="set-search" autocomplete="off" placeholder="Search boosters… (e.g. Evolving Skies)" aria-label="Search boosters">
+        <select id="era-filter" autocomplete="off" aria-label="Filter by era"></select>
       </div>
       <div class="booster-scroll" id="booster-scroll" aria-label="Choose a booster"></div>
     </section>
@@ -137,12 +137,12 @@
     <section class="panel">
       <div class="section-head">
         <h3>Pack shop</h3>
-        <span>Priced close to pack value — good pulls move you up the ladder.</span>
+        <span id="shop-note">Priced close to pack value — good pulls move you up the ladder.</span>
       </div>
       <div class="selector-controls">
-        <input type="search" id="shop-search" placeholder="Search the shop…" aria-label="Search pack shop">
-        <select id="shop-era" aria-label="Filter shop by era"></select>
-        <select id="shop-sort" aria-label="Sort shop">
+        <input type="search" id="shop-search" autocomplete="off" placeholder="Search the shop…" aria-label="Search pack shop">
+        <select id="shop-era" autocomplete="off" aria-label="Filter shop by era"></select>
+        <select id="shop-sort" autocomplete="off" aria-label="Sort shop">
           <option value="price-asc">Cheapest first</option>
           <option value="price-desc">Most expensive first</option>
           <option value="newest">Newest first</option>
@@ -173,8 +173,8 @@
       <span id="boosters-count"></span>
     </div>
     <div class="selector-controls">
-      <input type="search" id="boosters-search" placeholder="Search boosters…" aria-label="Search boosters">
-      <select id="boosters-era" aria-label="Filter by era"></select>
+      <input type="search" id="boosters-search" autocomplete="off" placeholder="Search boosters…" aria-label="Search boosters">
+      <select id="boosters-era" autocomplete="off" aria-label="Filter by era"></select>
     </div>
     <div class="boosters-grid" id="boosters-grid"></div>
   </section>
@@ -193,8 +193,8 @@
     </section>
 
     <div class="selector-controls">
-      <select id="binder-set" aria-label="Binder set"></select>
-      <select id="binder-filter" aria-label="Binder filter">
+      <select id="binder-set" autocomplete="off" aria-label="Binder set"></select>
+      <select id="binder-filter" autocomplete="off" aria-label="Binder filter">
         <option value="all">All cards</option>
         <option value="owned">Owned</option>
         <option value="missing">Missing</option>

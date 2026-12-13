@@ -10,6 +10,8 @@ const LS_KEY = "ppo-collection-v1";
 const LS_PRICE = "ppo-prices-v1";
 const LS_ADV = "ppo-adventure-v1";
 const LS_PLAYER = "ppo-player-v1";
+const LS_PENDING = "ppo-pending-pack-v1";
+const LS_UI = "ppo-ui-v1";
 
 /* ---- Christmas giveaway / leaderboard config ----
    EDIT HERE: prize cards and the final deadline wording live in this one spot.
@@ -57,9 +59,11 @@ let currentSet = null;
 let cardsCache = new Map(); // setId -> cards[]
 let collection = loadCollection();
 let priceCache = loadJSON(LS_PRICE, {});
-let packState = null; // {set, pulls, index, phase, mode, price}
+let packState = null; // {set, pulls, index, phase, mode, price, id, flipped}
 let playMode = "free"; // "free" | "adventure"
 let adventure = loadAdventure();
+let pendingPack = loadPendingPack(); // interrupted pack, resumed on load
+let ripToken = 0; // invalidates in-flight rips when the stage resets
 
 function loadJSON(key, fallback) {
   try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
@@ -67,23 +71,83 @@ function loadJSON(key, fallback) {
 }
 function loadCollection() {
   const c = loadJSON(LS_KEY, null);
-  if (c && c.owned) return c;
-  return { owned: {}, packsBySet: {}, totalPacks: 0, pulls: [] };
+  if (c && c.owned) {
+    if (!Array.isArray(c.countedPacks)) c.countedPacks = [];
+    return c;
+  }
+  return { owned: {}, packsBySet: {}, totalPacks: 0, pulls: [], countedPacks: [] };
 }
 function saveCollection() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(collection)); } catch { /* full/blocked: keep playing in-memory */ }
 }
 function loadAdventure() {
   const a = loadJSON(LS_ADV, null);
-  if (a && typeof a.balance === "number" && Array.isArray(a.cards)) return a;
+  if (a && typeof a.balance === "number" && Array.isArray(a.cards)) {
+    if (!Array.isArray(a.countedPacks)) a.countedPacks = [];
+    if (!("pendingPaidId" in a)) a.pendingPaidId = null;
+    return a;
+  }
   return { balance: 0, lastSpin: null, packsOpened: 0, totalSpent: 0, totalSold: 0,
-           bestPull: null, cards: [], onboarded: false, spins: 0 };
+           bestPull: null, cards: [], onboarded: false, spins: 0,
+           countedPacks: [], pendingPaidId: null };
 }
 function saveAdventure() {
   try { localStorage.setItem(LS_ADV, JSON.stringify(adventure)); } catch { /* keep playing in-memory */ }
 }
 function savePrices() {
   try { localStorage.setItem(LS_PRICE, JSON.stringify(priceCache)); } catch { /* ignore */ }
+}
+
+/* ---- interrupted-pack recovery ----
+   A pack is persisted to localStorage the moment it is committed (paid +
+   drawn), before the reveal starts. Closing/reloading mid-rip or mid-flip
+   resumes the same pack; crediting is idempotent via deterministic pull
+   uids + countedPacks, so a pack can never be lost or double-credited. */
+function loadPendingPack() {
+  const p = loadJSON(LS_PENDING, null);
+  if (p && p.id && p.setId && Array.isArray(p.pulls) && p.pulls.length) return p;
+  return null;
+}
+function savePendingPack() {
+  try {
+    if (pendingPack) localStorage.setItem(LS_PENDING, JSON.stringify(pendingPack));
+    else localStorage.removeItem(LS_PENDING);
+  } catch { /* storage full/blocked: in-memory state still plays */ }
+}
+function clearPendingPack() {
+  pendingPack = null;
+  savePendingPack();
+}
+function serializePulls(pulls) {
+  return pulls.map((p) => ({
+    uid: p.uid || null,
+    card: { id: p.card.id, name: p.card.name, image: p.card.image,
+            localId: p.card.localId, rarity: p.card.rarity, setId: p.card.setId },
+    finish: p.finish, firstEdition: !!p.firstEdition,
+    price: p.price ?? null, isNew: !!p.isNew,
+  }));
+}
+function syncPendingProgress() {
+  if (!pendingPack || !packState || packState.id !== pendingPack.id) return;
+  pendingPack.index = packState.index;
+  pendingPack.phase = packState.phase === "summary" ? "summary" : "reveal";
+  pendingPack.flipped = !!packState.flipped;
+  savePendingPack();
+}
+/* Remember mode + selected set so a reload lands where the player left
+   off instead of always resetting to Base Set free play. */
+function saveUI() {
+  try {
+    localStorage.setItem(LS_UI, JSON.stringify({
+      mode: playMode, setId: currentSet ? currentSet.id : null,
+    }));
+  } catch { /* ignore */ }
+}
+function clearFilters(searchSel, eraSel, rerender) {
+  const s = $(searchSel), e = $(eraSel);
+  if (s) s.value = "";
+  if (e) e.value = "all";
+  rerender();
 }
 
 /* ---------------- helpers ---------------- */
@@ -361,41 +425,87 @@ function crinkle(intensity = 0.5, dur = 0.09) {
 const buzz = (pattern) => { try { navigator.vibrate && navigator.vibrate(pattern); } catch { /* ignore */ } };
 
 /* ---------------- collection ---------------- */
-function recordAdventurePulls(set, pulls) {
+function recordAdventurePulls(set, pulls, packId) {
   const known = new Set(adventure.cards.map((c) => c.id));
+  const haveUid = new Set(adventure.cards.map((c) => c.uid));
   const isNew = new Set();
-  for (const p of pulls) {
-    if (!known.has(p.card.id)) isNew.add(p.card.id);
-    p.uid = "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  pulls.forEach((p, i) => {
+    if (!known.has(p.card.id) || p.isNew) isNew.add(p.card.id);
+    if (!p.uid) p.uid = packId ? `${packId}:${i}`
+      : "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    if (haveUid.has(p.uid)) return; // already credited (resume after interrupt)
+    haveUid.add(p.uid);
     adventure.cards.push({ uid: p.uid, id: p.card.id, setId: set.id, name: p.card.name,
       image: p.card.image, localId: p.card.localId, rarity: p.card.rarity,
       price: p.price ?? null, finish: p.finish, firstEdition: !!p.firstEdition, ts: Date.now() });
     if (p.price != null && (!adventure.bestPull || p.price > adventure.bestPull.price)) {
       adventure.bestPull = { name: p.card.name, price: p.price, setId: set.id };
     }
+  });
+  if (!packId || !adventure.countedPacks.includes(packId)) {
+    adventure.packsOpened += 1;
+    if (packId) adventure.countedPacks = [...adventure.countedPacks, packId].slice(-200);
   }
-  adventure.packsOpened += 1;
   saveAdventure();
   return isNew;
 }
-function recordPulls(set, pulls) {
-  if (packState && packState.mode === "adventure") return recordAdventurePulls(set, pulls);
+function recordPulls(set, pulls, mode, packId) {
+  const m = mode || (packState && packState.mode) || "free";
+  if (m === "adventure") return recordAdventurePulls(set, pulls, packId);
   const isNew = new Set();
+  const alreadyCounted = !!(packId && collection.countedPacks.includes(packId));
   for (const p of pulls) {
     const id = p.card.id;
     if (!collection.owned[id]) {
       isNew.add(id);
       collection.owned[id] = { count: 0, name: p.card.name, image: p.card.image, localId: p.card.localId, rarity: p.card.rarity, setId: set.id, price: p.price ?? null };
-    }
+    } else if (p.isNew) isNew.add(id);
+    if (alreadyCounted) continue; // resume after interrupt: already credited once
     collection.owned[id].count += 1;
     if (p.price != null) collection.owned[id].price = p.price;
     collection.pulls.push({ id, name: p.card.name, image: p.card.image, localId: p.card.localId, rarity: p.card.rarity, setId: set.id, price: p.price ?? null, finish: p.finish, firstEdition: !!p.firstEdition, ts: Date.now() });
   }
-  collection.pulls = collection.pulls.slice(-600);
-  collection.packsBySet[set.id] = (collection.packsBySet[set.id] || 0) + 1;
-  collection.totalPacks += 1;
+  if (!alreadyCounted) {
+    collection.pulls = collection.pulls.slice(-600);
+    collection.packsBySet[set.id] = (collection.packsBySet[set.id] || 0) + 1;
+    collection.totalPacks += 1;
+    if (packId) collection.countedPacks = [...collection.countedPacks, packId].slice(-200);
+  }
   saveCollection();
   return isNew;
+}
+/* Commit a drawn pack: persist pending first, then pay (Adventure), then
+   credit — each step idempotent, so a close/reload at any point recovers
+   exactly once on next load via resumePendingPack(). */
+function commitPack(set, pulls, mode, price) {
+  const id = "pk" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  pulls.forEach((p, i) => { p.uid = `${id}:${i}`; });
+  pendingPack = { v: 1, id, setId: set.id, mode, price, index: 0, phase: "reveal",
+                  flipped: false, paid: false, credited: false,
+                  pulls: serializePulls(pulls), ts: Date.now() };
+  savePendingPack();
+  applyPendingPayment();
+  const isNew = recordPulls(set, pulls, mode, id);
+  pulls.forEach((p) => { p.isNew = isNew.has(p.card.id); });
+  pendingPack.pulls = serializePulls(pulls);
+  pendingPack.credited = true;
+  savePendingPack();
+  return { id, isNew };
+}
+function applyPendingPayment() {
+  if (!pendingPack || pendingPack.mode !== "adventure") return true;
+  if (adventure.pendingPaidId === pendingPack.id) {
+    pendingPack.paid = true;
+    return true;
+  }
+  if (adventure.balance < pendingPack.price) return false;
+  adventure.balance -= pendingPack.price;
+  adventure.totalSpent += pendingPack.price;
+  adventure.pendingPaidId = pendingPack.id;
+  saveAdventure();
+  pendingPack.paid = true;
+  savePendingPack();
+  return true;
 }
 function collectionValue() {
   return Object.values(collection.owned).reduce((a, o) => a + (o.price || 0) * o.count, 0);
@@ -469,11 +579,19 @@ function packStyle(set) {
   return foilVars(set);
 }
 function showPack(set) {
+  // A fresh sealed pack means any previous pack is finished or abandoned.
+  // Its cards were already credited at commit time, so clearing the
+  // pending record here can never lose a paid pack.
+  clearPendingPack();
+  ripToken++;
   packState = { set, phase: "sealed", pulls: [], index: 0, mode: playMode,
-                price: playMode === "adventure" ? packPrice(set) : 0, paid: false };
-  $("#reveal-area").hidden = true;
-  $("#summary-area").hidden = true;
+                price: playMode === "adventure" ? packPrice(set) : 0, paid: false, id: null, flipped: false };
+  const revealArea = $("#reveal-area");
+  revealArea.hidden = true; revealArea.innerHTML = "";
+  const summaryArea = $("#summary-area");
+  summaryArea.hidden = true; summaryArea.innerHTML = "";
   $("#stage-msg").hidden = true;
+  document.querySelectorAll("#stage .confetti").forEach((el) => el.remove());
   const area = $("#pack-area");
   area.hidden = false;
   area.innerHTML = `
@@ -575,19 +693,19 @@ function attachTear(packEl) {
 async function startRip(dirX, dirY) {
   if (!packState || packState.phase !== "sealed") return;
   const set = packState.set;
-  if (packState.mode === "adventure" && !packState.paid) {
-    if (adventure.balance < packState.price) {
-      const packEl0 = $("#pack");
-      if (packEl0) { packEl0.classList.remove("shake"); void packEl0.offsetWidth; packEl0.classList.add("shake"); }
-      buzz([30, 40, 30]);
-      toast(`Need ${money(packState.price - adventure.balance)} more — spin the wheel or sell some cards.`);
-      return;
-    }
-    adventure.balance -= packState.price;
-    adventure.totalSpent += packState.price;
-    packState.paid = true;
-    saveAdventure(); updateStatsChip(); renderAdventure(false);
+  const mode = packState.mode;
+  const price = packState.price;
+  if (mode === "adventure" && adventure.balance < price) {
+    const packEl0 = $("#pack");
+    if (packEl0) { packEl0.classList.remove("shake"); void packEl0.offsetWidth; packEl0.classList.add("shake"); }
+    buzz([30, 40, 30]);
+    toast(`Need ${money(price - adventure.balance)} more — spin the wheel or sell some cards.`);
+    return;
   }
+  // Money moves only at commitPack(), after the cards are drawn, priced,
+  // and persisted as a pending pack. Closing the page while cards load
+  // therefore costs nothing, and closing after commit resumes the pack.
+  const token = ++ripToken;
   packState.phase = "ripping";
   const scene = $("#pack-scene");
   const packEl = $("#pack");
@@ -605,26 +723,31 @@ async function startRip(dirX, dirY) {
   try {
     cards = await fetchCardsForSet(set);
   } catch (err) {
-    if (packState.mode === "adventure" && packState.paid) {
-      adventure.balance += packState.price;
-      adventure.totalSpent -= packState.price;
-      packState.paid = false;
-      saveAdventure(); updateStatsChip(); renderAdventure(false);
-      toast("Pack refunded — cards failed to load.");
-    }
+    if (token !== ripToken) return; // stage reset meanwhile; nothing was charged
     packState.phase = "sealed";
     showStageError(set, err);
     return;
   }
   const pulls = drawPack(set, cards);
   await pricePulls(pulls);
-  const isNew = recordPulls(set, pulls);
-  pulls.forEach((p) => { p.isNew = isNew.has(p.card.id); });
+  if (token !== ripToken) return; // user navigated away mid-load; nothing charged
+  if (mode === "adventure" && adventure.balance < price) {
+    // Balance changed while loading (e.g. another purchase): don't charge.
+    packState.phase = "sealed";
+    showPack(set);
+    toast(`Need ${money(price - adventure.balance)} more — spin the wheel or sell some cards.`);
+    return;
+  }
+  const { id } = commitPack(set, pulls, mode, price);
+  packState.id = id;
+  packState.paid = true;
   packState.pulls = pulls;
   packState.index = 0;
+  packState.flipped = false;
   packState.phase = "reveal";
+  syncPendingProgress();
   updateStatsChip(); updateBinderProgress(); renderSelectorStates(); renderOwnHits(); renderAdventure(false);
-  setTimeout(() => showReveal(), 620);
+  setTimeout(() => { if (token === ripToken) showReveal(); }, 620);
 }
 function showStageError(set, err) {
   $("#pack-area").hidden = true;
@@ -649,9 +772,13 @@ function finishBadges(p) {
 }
 function showReveal() {
   $("#pack-area").hidden = true;
-  $("#summary-area").hidden = true;
+  const summaryArea = $("#summary-area");
+  summaryArea.hidden = true; summaryArea.innerHTML = "";
+  document.querySelectorAll("#stage .confetti").forEach((el) => el.remove());
   const area = $("#reveal-area");
   area.hidden = false;
+  packState.phase = "reveal";
+  syncPendingProgress();
   const { set, pulls, index } = packState;
   const p = pulls[index];
   const isHit = index === pulls.length - 1;
@@ -671,12 +798,17 @@ function showReveal() {
   $("#reveal-all").addEventListener("click", showSummary);
   const flipEl = $("#flip-card");
   let flipped = false, startX = null;
-  const advance = () => {
+  const goNext = () => { packState.index++; packState.flipped = false; showReveal(); };
+  const advance = (silent = false) => {
     if (!flipped) {
       flipped = true;
+      packState.flipped = true;
+      syncPendingProgress();
       flipEl.classList.add("flipped");
-      crinkle(0.25, 0.05); buzz(isHit ? [20, 40, 30] : 8);
-      if (isHit && (tier(p.card.rarity) >= 78 || (p.price || 0) >= 20)) confetti();
+      if (!silent) {
+        crinkle(0.25, 0.05); buzz(isHit ? [20, 40, 30] : 8);
+        if (isHit && (tier(p.card.rarity) >= 78 || (p.price || 0) >= 20)) confetti();
+      }
       $("#reveal-info").innerHTML = `
         <div class="rname">${esc(p.card.name)}${finishBadges(p)}</div>
         <div class="rmeta">${esc(set.name)} · #${esc(p.card.localId)} · ${esc(p.card.rarity)}</div>
@@ -684,14 +816,16 @@ function showReveal() {
       $("#stage-actions").innerHTML = index < pulls.length - 1
         ? `<button class="btn" id="next-card">Next card →</button><button class="btn secondary" id="reveal-all">Reveal all</button>`
         : `<button class="btn" id="see-summary">See pack summary</button>`;
-      const next = $("#next-card"); if (next) next.addEventListener("click", () => { packState.index++; showReveal(); });
+      const next = $("#next-card"); if (next) next.addEventListener("click", goNext);
       const all = $("#reveal-all"); if (all) all.addEventListener("click", showSummary);
       const sum = $("#see-summary"); if (sum) sum.addEventListener("click", showSummary);
     } else if (index < pulls.length - 1) {
-      packState.index++; showReveal();
+      goNext();
     } else showSummary();
   };
-  flipEl.addEventListener("click", advance);
+  // Resuming an interrupted pack: restore this card already flipped.
+  if (packState.flipped) advance(true);
+  flipEl.addEventListener("click", () => advance());
   flipEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); advance(); } });
   flipEl.addEventListener("pointermove", (e) => {
     const r = flipEl.getBoundingClientRect();
@@ -723,8 +857,11 @@ function confetti() {
 function showSummary() {
   if (!packState) return;
   packState.phase = "summary";
+  packState.flipped = true;
+  syncPendingProgress();
   $("#pack-area").hidden = true;
-  $("#reveal-area").hidden = true;
+  const revealArea = $("#reveal-area");
+  revealArea.hidden = true; revealArea.innerHTML = "";
   const area = $("#summary-area");
   area.hidden = false;
   const { set, pulls } = packState;
@@ -763,8 +900,45 @@ function showSummary() {
     const uids = new Set(pulls.map((p) => p.uid).filter(Boolean));
     const before = adventure.cards.length;
     sellAdventureCards(adventure.cards.filter((c) => uids.has(c.uid)));
-    if (adventure.cards.length < before) { sp.disabled = true; sp.textContent = "Sold"; }
+    if (adventure.cards.length < before) {
+      sp.disabled = true; sp.textContent = "Sold";
+      clearPendingPack(); // pack fully resolved; nothing left to resume
+    }
   });
+}
+
+/* Resume a pack that was interrupted by closing/reloading mid-rip or
+   mid-reveal. Payment and crediting are completed idempotently first, so
+   the pack is never lost and never double-counted. Returns true if a
+   pack was resumed. */
+async function resumePendingPack() {
+  if (!pendingPack) return false;
+  const set = SETS.find((s) => s.id === pendingPack.setId);
+  if (!set) { clearPendingPack(); return false; }
+  if (pendingPack.mode === "adventure" && !applyPendingPayment()) {
+    // Never paid and no longer affordable: nothing was taken, nothing lost.
+    clearPendingPack();
+    toast("That interrupted pack was never charged, so it was cancelled.");
+    return false;
+  }
+  const pulls = pendingPack.pulls.map((p) => ({ ...p, card: { ...p.card } }));
+  const isNew = recordPulls(set, pulls, pendingPack.mode, pendingPack.id);
+  pulls.forEach((p) => { if (isNew.has(p.card.id)) p.isNew = true; });
+  pendingPack.pulls = serializePulls(pulls);
+  pendingPack.credited = true;
+  savePendingPack();
+  playMode = pendingPack.mode === "adventure" ? "adventure" : "free";
+  applyPlayModeUI();
+  await selectSet(set.id, { resume: true });
+  packState = { set, pulls, index: Math.min(Math.max(0, pendingPack.index || 0), pulls.length - 1),
+                phase: pendingPack.phase === "summary" ? "summary" : "reveal",
+                mode: playMode, price: pendingPack.price || 0, paid: true,
+                id: pendingPack.id, flipped: !!pendingPack.flipped };
+  updateStatsChip(); updateBinderProgress(); renderSelector(); renderOwnHits(); renderAdventure(false);
+  switchView("rip");
+  if (packState.phase === "summary") showSummary(); else showReveal();
+  toast(`Welcome back — resuming your ${set.name} pack. Your cards are safe.`);
+  return true;
 }
 
 /* ---------------- set selection ---------------- */
@@ -781,9 +955,15 @@ function chaseThumb(set, size = "low") {
   return placeholderHTML(set.chase ? set.chase.name : set.name, "");
 }
 function renderSelector() {
-  const sets = filteredSets($("#set-search").value, $("#era-filter").value);
-  $("#selector-note").textContent = playMode === "adventure"
-    ? `Adventure prices · balance ${money(adventure.balance)}` : "";
+  const query = $("#set-search").value, era = $("#era-filter").value;
+  const sets = filteredSets(query, era);
+  const filtered = !!(query.trim() || (era && era !== "all"));
+  $("#selector-note").innerHTML =
+    `${sets.length} of ${SETS.length} boosters` +
+    (playMode === "adventure" ? ` · Adventure prices · balance ${money(adventure.balance)}` : "") +
+    (filtered ? ` · <button class="link-btn" id="clear-selector-filters">Clear filters</button>` : "");
+  const clearBtn = $("#clear-selector-filters");
+  if (clearBtn) clearBtn.addEventListener("click", () => clearFilters("#set-search", "#era-filter", renderSelector));
   $("#booster-scroll").innerHTML = sets.length ? sets.map((s) => {
     const price = packPrice(s);
     const locked = playMode === "adventure" && adventure.balance < price;
@@ -796,10 +976,18 @@ function renderSelector() {
       <div class="bprog" data-prog="${esc(s.id)}"></div>
     </button>`;
   }).join("")
-    : `<p class="muted">No boosters match that search.</p>`;
+    : `<div class="empty-state">No boosters match that search.<br>
+       <button class="btn secondary small" id="clear-selector-filters-empty">Show all ${SETS.length} boosters</button></div>`;
+  const clearEmpty = $("#clear-selector-filters-empty");
+  if (clearEmpty) clearEmpty.addEventListener("click", () => clearFilters("#set-search", "#era-filter", renderSelector));
   document.querySelectorAll(".booster-chip").forEach((el) =>
     el.addEventListener("click", () => selectSet(el.dataset.set)));
   renderSelectorStates();
+  const activeChip = document.querySelector(".booster-chip.active");
+  if (activeChip && activeChip.scrollIntoView) {
+    const scroller = $("#booster-scroll");
+    if (scroller) scroller.scrollLeft = Math.max(0, activeChip.offsetLeft - scroller.clientWidth / 2 + activeChip.clientWidth / 2);
+  }
 }
 function renderSelectorStates() {
   document.querySelectorAll("[data-prog]").forEach((el) => {
@@ -817,8 +1005,13 @@ function renderSelectorStates() {
     el.classList.toggle("active", !!currentSet && el.dataset.set === currentSet.id));
 }
 function renderBoosters() {
-  const sets = filteredSets($("#boosters-search").value, $("#boosters-era").value);
-  $("#boosters-count").textContent = `${sets.length} of ${SETS.length} boosters`;
+  const query = $("#boosters-search").value, era = $("#boosters-era").value;
+  const sets = filteredSets(query, era);
+  const filtered = !!(query.trim() || (era && era !== "all"));
+  $("#boosters-count").innerHTML = `${sets.length} of ${SETS.length} boosters` +
+    (filtered ? ` · <button class="link-btn" id="clear-boosters-filters">Clear filters</button>` : "");
+  const clearBtn = $("#clear-boosters-filters");
+  if (clearBtn) clearBtn.addEventListener("click", () => clearFilters("#boosters-search", "#boosters-era", renderBoosters));
   $("#boosters-grid").innerHTML = sets.map((s) => {
     const owned = ownedInSet(s.id);
     return `
@@ -828,11 +1021,14 @@ function renderBoosters() {
       <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${s.total} cards</div>
       <div class="bprog">${owned ? `${owned}/${s.total} in binder` : `Chase: ${esc(s.chase ? s.chase.name : "—")}`}</div>
     </button>`;
-  }).join("") || `<p class="muted">No boosters match that search.</p>`;
+  }).join("") || `<div class="empty-state">No boosters match that search.<br>
+    <button class="btn secondary small" id="clear-boosters-filters-empty">Show all ${SETS.length} boosters</button></div>`;
+  const clearEmpty = $("#clear-boosters-filters-empty");
+  if (clearEmpty) clearEmpty.addEventListener("click", () => clearFilters("#boosters-search", "#boosters-era", renderBoosters));
   document.querySelectorAll(".booster-card").forEach((el) =>
     el.addEventListener("click", () => { selectSet(el.dataset.set); switchView("rip"); window.scrollTo({ top: 0, behavior: "smooth" }); }));
 }
-async function selectSet(id) {
+async function selectSet(id, opts = {}) {
   const set = SETS.find((s) => s.id === id);
   if (!set) return;
   currentSet = set;
@@ -844,10 +1040,11 @@ async function selectSet(id) {
   updateBinderProgress();
   renderSelectorStates();
   updateStageBackdrop(set);
-  showPack(set);
+  if (!opts.resume) showPack(set);
   loadBestHits(set);
   const binderSel = $("#binder-set");
   if (binderSel && binderSel.value !== set.id) { binderSel.value = set.id; renderBinder(); }
+  saveUI();
 }
 
 /* ---------------- best hits ---------------- */
@@ -1193,7 +1390,16 @@ function renderAdventure(scrollWheel) {
 function renderShop() {
   const grid = $("#shop-grid");
   if (!grid || !SETS.length) return;
-  let sets = filteredSets($("#shop-search").value, $("#shop-era").value);
+  const query = $("#shop-search").value, era = $("#shop-era").value;
+  let sets = filteredSets(query, era);
+  const filtered = !!(query.trim() || (era && era !== "all"));
+  const note = $("#shop-note");
+  if (note) {
+    note.innerHTML = `${sets.length} of ${SETS.length} packs · priced close to pack value` +
+      (filtered ? ` · <button class="link-btn" id="clear-shop-filters">Clear filters</button>` : "");
+    const clearBtn = $("#clear-shop-filters");
+    if (clearBtn) clearBtn.addEventListener("click", () => clearFilters("#shop-search", "#shop-era", renderShop));
+  }
   const sort = $("#shop-sort").value;
   sets = [...sets].sort((a, b) =>
     sort === "price-desc" ? packPrice(b) - packPrice(a)
@@ -1212,7 +1418,10 @@ function renderShop() {
       <span class="shop-price">${money0(price)}</span>
       ${locked ? `<span class="shop-need">Need ${money(price - adventure.balance)} more</span>` : ""}
     </button>`;
-  }).join("") : `<div class="empty-state">No packs match that search.</div>`;
+  }).join("") : `<div class="empty-state">No packs match that search.<br>
+    <button class="btn secondary small" id="clear-shop-filters-empty">Show all ${SETS.length} packs</button></div>`;
+  const clearEmpty = $("#clear-shop-filters-empty");
+  if (clearEmpty) clearEmpty.addEventListener("click", () => clearFilters("#shop-search", "#shop-era", renderShop));
   grid.querySelectorAll("[data-shop-set]").forEach((el) =>
     el.addEventListener("click", () => {
       setPlayMode("adventure", false);
@@ -1666,8 +1875,8 @@ function switchView(name) {
   if (name === "leaderboard") renderLeaderboard();
   window.scrollTo({ top: 0, behavior: REDUCED_MOTION ? "auto" : "smooth" });
 }
-function setPlayMode(mode, goRip = true) {
-  playMode = mode;
+function applyPlayModeUI() {
+  const mode = playMode;
   $("#mode-free").classList.toggle("active", mode === "free");
   $("#mode-adv").classList.toggle("active", mode === "adventure");
   $("#mode-free").setAttribute("aria-pressed", mode === "free" ? "true" : "false");
@@ -1676,6 +1885,11 @@ function setPlayMode(mode, goRip = true) {
     ? `<b class="mode-pill adv">ADVENTURE</b> Packs are paid from your balance — <b>${money(adventure.balance)}</b>. Sell hits to climb. Wheel, shop &amp; collection live on the Adventure tab.`
     : `<b class="mode-pill free">FREE PLAY</b> Unlimited rips, every set — no balance, pulls go to your binder.`;
   updateStatsChip();
+}
+function setPlayMode(mode, goRip = true) {
+  playMode = mode;
+  applyPlayModeUI();
+  saveUI();
   if (currentSet) { updateBinderProgress(); showPack(currentSet); }
   renderSelector();
   if (goRip) switchView("rip");
@@ -1748,12 +1962,14 @@ async function init() {
     collection.pulls = collection.pulls.filter((p) => p.setId !== setId);
     collection.totalPacks -= collection.packsBySet[setId] || 0;
     delete collection.packsBySet[setId];
+    if (pendingPack && pendingPack.setId === setId && pendingPack.mode === "free") clearPendingPack();
     saveCollection(); updateStatsChip(); updateBinderProgress(); renderBinder(); renderSelectorStates();
     toast(`${set.name} binder reset.`);
   });
   $("#reset-all").addEventListener("click", () => {
     if (!confirm("Reset your whole collection? Every pack and pull in this browser will be cleared.")) return;
-    collection = { owned: {}, packsBySet: {}, totalPacks: 0, pulls: [] };
+    collection = { owned: {}, packsBySet: {}, totalPacks: 0, pulls: [], countedPacks: [] };
+    if (pendingPack && pendingPack.mode === "free") clearPendingPack();
     saveCollection(); updateStatsChip(); updateBinderProgress(); renderBinder(); renderSelectorStates();
     toast("Collection reset. Fresh binder, fresh luck.");
   });
@@ -1770,10 +1986,26 @@ async function init() {
   }
   $("#brand-sub").textContent = `${SETS.length} boosters · Base Set → Mega Evolution`;
   $("#binder-set").innerHTML = SETS.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc((s.release || "").slice(0, 4))})</option>`).join("");
+  // Safari can restore stale form values on reload — a leftover era filter
+  // silently narrowed the selector to Base-era packs only. Always start
+  // unfiltered; filters are a deliberate in-session choice.
+  for (const sel of ["#set-search", "#shop-search", "#boosters-search"]) $(sel).value = "";
+  for (const sel of ["#era-filter", "#shop-era", "#boosters-era"]) $(sel).value = "all";
+  $("#shop-sort").value = "price-asc";
+  const savedUI = loadJSON(LS_UI, null);
+  if (savedUI && (savedUI.mode === "adventure" || savedUI.mode === "free")) {
+    playMode = savedUI.mode;
+    applyPlayModeUI();
+  }
   renderSelector();
   renderBoosters();
   renderAdventure(false);
-  await selectSet("base1");
+  const resumed = await resumePendingPack();
+  if (!resumed) {
+    const lastSet = savedUI && SETS.some((s) => s.id === savedUI.setId) ? savedUI.setId : "base1";
+    await selectSet(lastSet);
+    renderSelector();
+  }
   checkSharedHash();
   if (new URLSearchParams(location.search).has("test")) {
     window.__ppoTest = {
@@ -1783,6 +2015,9 @@ async function init() {
       setBalance(n) { adventure.balance = n; saveAdventure(); renderAdventure(false); updateStatsChip(); },
       spinWheel, packPrice, top32Cards, encodeShowcase, decodeShowcase, showcaseShareUrl,
       sellAdventureCards, setPlayMode, switchView, renderLeaderboard, playerIdentity,
+      get pendingPack() { return pendingPack; },
+      get packState() { return packState; },
+      selectSet, startRip, showReveal, showSummary, resumePendingPack,
     };
   }
 }

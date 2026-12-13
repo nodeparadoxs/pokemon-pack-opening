@@ -43,13 +43,15 @@ Adventure player.
     carry curated premiums (Neo Destiny $140, Evolving Skies $28, Hidden Fates $15, 151 $10,
     Prismatic Evolutions $12, Celebrations $12…). Packs you can't afford are locked with a
     "need $X more" label. A typical $25–75 wheel spin buys a satisfying session of modern packs.
-    Evolving Skies $60, Hidden Fates $55, 151 $18, Prismatic Evolutions $20, Celebrations $45…).
-    Packs you can't afford are locked with a "need $X more" label.
   - **Selling**: Adventure pulls sell at 100% of TCGplayer market price — individually, duplicates-only,
     bulk (under $5), or everything. Cards with no market listing in the data source sell at a
     rarity-based floor ($0.10 common → $15 secret-tier), labeled "est. floor" in the UI.
   - Stats: balance, net worth, packs opened, spent, sold, best pull, and a broke-state rescue
     pointing at the next daily spin.
+  - **Interrupted-pack recovery**: a pack is persisted the moment it is paid for and drawn.
+    Closing or reloading mid-rip/mid-reveal resumes the same pack at the same card on next
+    load; payment and crediting are idempotent, so a pack is never lost or double-counted.
+    Money only moves once the cards are drawn — closing while a pack loads costs nothing.
 - **Showcase Binder** — your 32 best cards across free play and Adventure, four binder pages of eight
   with rank, set, and price. **Share** copies (or native-shares) a link that encodes the 32 cards in
   the URL hash; anyone opening it sees that exact binder read-only, without touching their own
