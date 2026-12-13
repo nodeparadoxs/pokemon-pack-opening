@@ -552,13 +552,14 @@ function packArt(set) {
 }
 function packHTML(set, mini = false) {
   const art = packArt(set);
-  const logo = set.logo ? `<img class="pack-logo" src="${esc(set.logo)}.webp" alt="${esc(set.name)} logo" onerror="this.remove()">` : "";
+  const logo = set.logo ? `<img class="pack-logo" draggable="false" src="${esc(set.logo)}.webp" alt="${esc(set.name)} logo" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()">` : "";
   const artImg = art.image
-    ? `<div class="pack-art"><img src="${esc(art.image)}/high.webp" alt="${esc(art.name || set.name)} artwork" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()"></div>` : "";
-  const symbol = set.symbol ? `<img class="pack-symbol" src="${esc(set.symbol)}.webp" alt="" onerror="this.remove()">` : "";
+    ? `<div class="pack-art"><img draggable="false" src="${esc(art.image)}/${mini ? "low" : "high"}.webp" alt="${esc(art.name || set.name)} artwork" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()"></div>` : "";
+  const symbol = set.symbol ? `<img class="pack-symbol" draggable="false" src="${esc(set.symbol)}.webp" alt="" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()">` : "";
   return `
     ${artImg}
     <div class="pack-tint"></div>
+    <div class="pack-band"></div>
     <div class="pack-sheen"></div>
     <div class="crinkle top"></div>
     <div class="pack-inner">
@@ -954,8 +955,20 @@ function chaseThumb(set, size = "low") {
   }
   return placeholderHTML(set.chase ? set.chase.name : set.name, "");
 }
+/* Jump chips mirror the era dropdown: the chip matching the current
+   filter is highlighted, whichever control set it. "Newest" is an action,
+   not a filter, so it never stays highlighted. */
+function syncEraChips() {
+  const era = $("#era-filter").value;
+  document.querySelectorAll("[data-jump]").forEach((b) => {
+    const on = b.dataset.jump === era;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+}
 function renderSelector() {
   const query = $("#set-search").value, era = $("#era-filter").value;
+  syncEraChips();
   const sets = filteredSets(query, era);
   const filtered = !!(query.trim() || (era && era !== "all"));
   $("#selector-note").innerHTML =
@@ -970,7 +983,7 @@ function renderSelector() {
     return `
     <button class="booster-chip${currentSet && s.id === currentSet.id ? " active" : ""}${locked ? " locked" : ""}" data-set="${esc(s.id)}" title="${esc(s.name)}">
       ${playMode === "adventure" ? `<span class="chip-price${locked ? " locked" : ""}">${money0(price)}</span>` : ""}
-      <div class="thumb">${chaseThumb(s)}</div>
+      <div class="mini-pack chip-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
       <div class="bname">${esc(s.name)}</div>
       <div class="byear">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)}</div>
       <div class="bprog" data-prog="${esc(s.id)}"></div>
@@ -981,7 +994,13 @@ function renderSelector() {
   const clearEmpty = $("#clear-selector-filters-empty");
   if (clearEmpty) clearEmpty.addEventListener("click", () => clearFilters("#set-search", "#era-filter", renderSelector));
   document.querySelectorAll(".booster-chip").forEach((el) =>
-    el.addEventListener("click", () => selectSet(el.dataset.set)));
+    el.addEventListener("click", () => {
+      selectSet(el.dataset.set);
+      // Selector sits below the stage — bring the updated pack into view
+      // so the tap visibly changes the stage, price, and Best Hits.
+      const wrap = document.querySelector(".stage-wrap");
+      if (wrap) wrap.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
+    }));
   renderSelectorStates();
   const activeChip = document.querySelector(".booster-chip.active");
   if (activeChip && activeChip.scrollIntoView) {
@@ -1033,7 +1052,7 @@ async function selectSet(id, opts = {}) {
   if (!set) return;
   currentSet = set;
   $("#set-name").textContent = set.name;
-  $("#set-meta").textContent = `${ERA_NAME[set.serie] || set.serie} · ${set.release || ""} · ${set.total} cards · ${packSize(set)} per pack`;
+  $("#set-meta").textContent = `${ERA_NAME[set.serie] || set.serie} · ${(set.release || "").slice(0, 4)} · ${set.total} cards · ${packSize(set)} per pack`;
   const logo = $("#set-logo");
   if (set.logo) { logo.src = set.logo + ".webp"; logo.alt = set.name + " logo"; logo.hidden = false; logo.onerror = () => { logo.hidden = true; }; }
   else logo.hidden = true;
@@ -1905,7 +1924,7 @@ async function init() {
   $("#era-filter").addEventListener("change", renderSelector);
   document.querySelectorAll("[data-jump]").forEach((btn) => btn.addEventListener("click", () => {
     const jump = btn.dataset.jump;
-    document.querySelectorAll("[data-jump]").forEach((b) => b.classList.toggle("active", b === btn && jump !== "newest"));
+    /* Active state is synced from the era filter inside renderSelector. */
     if (jump === "newest") {
       $("#set-search").value = ""; $("#era-filter").value = "all";
       renderSelector();
@@ -1998,7 +2017,7 @@ async function init() {
   updateStatsChip();
   $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 166 boosters…</p></div>`;
   try {
-    const res = await fetch("data/sets.json?v=20261213-fix3");
+    const res = await fetch("data/sets.json?v=20261213-fix4");
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();
   } catch (err) {

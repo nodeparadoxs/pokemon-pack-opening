@@ -138,6 +138,8 @@ main{max-width:1080px;margin:0 auto;padding:1.25rem 1rem 3rem}
 .mode-note b{color:var(--accent)}
 
 /* ---------- stage ---------- */
+.stage-wrap{scroll-margin-top:76px}
+.set-title{min-width:0}
 .set-heading{display:flex;align-items:center;gap:.9rem;margin:.2rem 0 .8rem;min-height:52px}
 .set-heading img{height:52px;max-width:170px;object-fit:contain;filter:drop-shadow(0 2px 6px rgba(0,0,0,.6))}
 .set-heading h2{margin:0;font-size:1.45rem;line-height:1.1;font-weight:800;letter-spacing:-.01em}
@@ -231,7 +233,19 @@ main{max-width:1080px;margin:0 auto;padding:1.25rem 1rem 3rem}
 }
 .pack.untouched .pack-body{clip-path:none}
 .pack-art{position:absolute;inset:0;overflow:hidden}
-.pack-art img{position:absolute;width:158%;max-width:none;left:-29%;top:6%;filter:saturate(1.18) contrast(1.06)}
+/* Crop to the card's artwork window only (roughly x 8-92%, y 11-47% of the
+   card face) so no card frame, name, or HP text shows through the wrapper:
+   at 175% width the art window spans the pack, its top lands ~31% down. */
+.pack-art img{position:absolute;width:175%;max-width:none;left:-37.5%;top:14%;filter:saturate(1.18) contrast(1.06)}
+/* Opaque logo band under the top crimp, like a real booster: hides the top
+   of the card face and gives the Pokemon logo a clean foil field. */
+.pack-band{
+  position:absolute;left:0;right:0;top:6.4%;height:25%;z-index:1;pointer-events:none;
+  background:
+    linear-gradient(180deg,rgba(5,8,26,.82),rgba(5,8,26,.55) 72%,rgba(5,8,26,0)),
+    linear-gradient(165deg,color-mix(in srgb,var(--foil1,#2b5cff) 55%,#05081a),color-mix(in srgb,var(--foil2,#101c5e) 65%,#05081a));
+  border-bottom:1px solid rgba(255,203,5,.35);
+}
 .pack-tint{
   position:absolute;inset:0;pointer-events:none;
   background:
@@ -467,11 +481,12 @@ main{max-width:1080px;margin:0 auto;padding:1.25rem 1rem 3rem}
 .booster-chip.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent),var(--shadow-1)}
 .booster-chip.locked{opacity:.62}
 .booster-chip .thumb{aspect-ratio:.716;border-radius:9px;overflow:hidden;margin-bottom:.5rem;container-type:inline-size;box-shadow:var(--shadow-1)}
+.booster-chip .chip-pack{margin-bottom:.5rem;border-radius:9px}
 .booster-chip .bname{font-weight:700;font-size:.76rem;line-height:1.15;min-height:2em}
 .booster-chip .byear{color:var(--muted);font-size:.68rem}
 .booster-chip .bprog{color:var(--accent);font-size:.7rem;font-weight:800;font-variant-numeric:tabular-nums}
 .chip-price{
-  position:absolute;top:.7rem;right:.7rem;z-index:2;
+  position:absolute;top:.7rem;right:.7rem;z-index:8;
   background:rgba(8,11,22,.88);color:var(--accent);border:1px solid rgba(245,197,24,.4);
   font-size:.7rem;font-weight:800;border-radius:999px;padding:.16rem .5rem;
   font-variant-numeric:tabular-nums;
@@ -713,6 +728,16 @@ footer{max-width:1080px;margin:0 auto;padding:0 1rem 2.4rem;color:var(--faint);f
 }
 @media (max-width:640px){
   main{padding:1rem .8rem 6.5rem}
+  /* Set header: logo + title/meta on row one at full width (never squeezed
+     word-per-line between logo and buttons), price/balance + Change pack
+     on a clean second row. */
+  .set-heading{flex-wrap:wrap;gap:.45rem .8rem;min-height:0}
+  .set-heading img{height:38px;max-width:104px;flex:none}
+  .set-title{flex:1 1 190px;min-width:0}
+  .set-heading h2{font-size:1.3rem}
+  .set-heading p{font-size:.8rem}
+  .binder-progress{flex:1 1 auto;margin-left:0;text-align:left;align-self:center}
+  .change-pack{margin-left:auto;align-self:center}
   footer{padding-bottom:6.5rem}
   .brand p{display:none}
   .stats-chip{display:none}
@@ -849,7 +874,7 @@ footer{max-width:1080px;margin:0 auto;padding:0 1rem 2.4rem;color:var(--faint);f
 }
 
 /* chip images must not hijack touch scrolling (iOS image drag/callout) */
-.booster-chip img,.hit-tile img,.booster-card img{
+.booster-chip img,.hit-tile img,.booster-card img,.mini-pack img,.shop-card img{
   pointer-events:none;-webkit-user-drag:none;user-select:none;-webkit-user-select:none;
   -webkit-touch-callout:none;
 }
@@ -863,8 +888,10 @@ footer{max-width:1080px;margin:0 auto;padding:0 1rem 2.4rem;color:var(--faint);f
 .era-chip{flex:none;padding:.5rem .9rem;border-radius:999px;border:1px solid var(--line);
   background:var(--surface);color:var(--muted);font-weight:800;font-size:.82rem;min-height:40px;
   transition:all .18s var(--ease);-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
-.era-chip.active{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
-.era-chip.newest{color:var(--accent-ink);background:var(--accent);border-color:var(--accent)}
+.era-chip.active{border-color:var(--accent);color:var(--accent-ink);background:var(--accent)}
+/* Newest is an action, not the active filter — accent outline only, so it
+   never reads as selected while another era is filtering. */
+.era-chip.newest{color:var(--accent);border-color:rgba(245,197,24,.55)}
 
 .change-pack{flex:none;padding:.5rem .85rem;border-radius:999px;border:1px solid var(--line-strong);
   background:var(--surface);color:var(--accent);font-weight:800;font-size:.8rem;min-height:40px;
