@@ -7,7 +7,7 @@
 <meta name="description" content="Rip Pokémon booster packs from Base Set 1999 through Mega Evolution. Free play every set, or take on Adventure mode: spin the daily wheel, buy packs, sell your hits, and climb to vintage.">
 <meta name="theme-color" content="#0b0e16">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=20261213-fix2">
+<link rel="stylesheet" href="styles.css?v=20261213-fix3">
 </head>
 <body>
 <header class="topbar">
@@ -48,6 +48,7 @@
           <p id="set-meta"></p>
         </div>
         <div class="binder-progress" id="binder-progress" title="Binder completion for this set"></div>
+        <button class="change-pack" id="change-pack" type="button">Change pack &#8595;</button>
       </div>
 
       <div class="stage" id="stage">
@@ -64,22 +65,34 @@
       <p class="hint" id="stage-hint">Swipe across the top of the pack to tear it open — any direction works.</p>
     </div>
 
-    <section class="best-hits" id="best-hits">
-      <div class="section-head">
-        <h3>Best Hits</h3>
-        <span id="best-hits-sub">Top 5 chase cards in this set</span>
-      </div>
-      <div class="hits-rail" id="hits-rail"></div>
-    </section>
-
     <section class="selector">
-      <div class="section-head"><h3>Choose a booster</h3><span id="selector-note"></span></div>
+      <div class="section-head"><h3>Choose a booster</h3><span id="selector-note"></span><span class="scroll-hint" aria-hidden="true">Swipe for all 166 &#8594;</span></div>
       <div class="selector-controls">
         <input type="search" id="set-search" autocomplete="off" placeholder="Search boosters… (e.g. Evolving Skies)" aria-label="Search boosters">
         <select id="era-filter" autocomplete="off" aria-label="Filter by era"></select>
       </div>
+      <div class="era-jump" id="era-jump" aria-label="Jump to an era">
+        <button class="era-chip newest" data-jump="newest">Newest &#8594;</button>
+        <button class="era-chip" data-jump="sv">Scarlet &amp; Violet</button>
+        <button class="era-chip" data-jump="swsh">Sword &amp; Shield</button>
+        <button class="era-chip" data-jump="sm">Sun &amp; Moon</button>
+        <button class="era-chip" data-jump="xy">XY</button>
+        <button class="era-chip" data-jump="ex">EX</button>
+        <button class="era-chip" data-jump="neo">Neo</button>
+        <button class="era-chip" data-jump="tcgp">TCG Pocket</button>
+        <button class="era-chip" data-jump="all">All eras</button>
+      </div>
       <div class="booster-scroll" id="booster-scroll" aria-label="Choose a booster"></div>
     </section>
+
+    <section class="best-hits" id="best-hits">
+      <div class="section-head">
+        <h3>Best Hits</h3>
+        <span id="best-hits-sub">Top 5 chase cards in this set</span><span class="scroll-hint" aria-hidden="true">Swipe &#8594;</span>
+      </div>
+      <div class="hits-rail" id="hits-rail"></div>
+    </section>
+
   </section>
 
   <!-- ADVENTURE VIEW -->
@@ -307,6 +320,6 @@
 </footer>
 
 <div class="toast" id="toast" hidden></div>
-<script src="app.js?v=20261213-fix2"></script>
+<script src="app.js?v=20261213-fix3"></script>
 </body>
 </html>

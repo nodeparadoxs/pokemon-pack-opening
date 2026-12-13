@@ -185,7 +185,7 @@ function imgUrl(card, size = "high") {
 }
 function cardFrontHTML(card, size = "high") {
   const u = imgUrl(card, size);
-  if (u) return `<img class="cardface" src="${esc(u)}" alt="${esc(card.name)}" loading="lazy" onerror="this.outerHTML=window.__placeholder('${esc(card.name).replace(/'/g, "\\'")}','${esc(card.localId || "")}')">`;
+  if (u) return `<img class="cardface" draggable="false" src="${esc(u)}" alt="${esc(card.name)}" loading="lazy" onerror="this.outerHTML=window.__placeholder('${esc(card.name).replace(/'/g, "\\'")}','${esc(card.localId || "")}')">`;
   return placeholderHTML(card.name, card.localId);
 }
 function placeholderHTML(name, localId) {
@@ -950,7 +950,7 @@ function filteredSets(query, era) {
 }
 function chaseThumb(set, size = "low") {
   if (set.chase && set.chase.image) {
-    return `<img class="cardface" src="${esc(set.chase.image)}/${size}.webp" alt="${esc(set.chase.name)}" loading="lazy" onerror="this.outerHTML=window.__placeholder('${esc(set.chase.name).replace(/'/g, "\\'")}','')">`;
+    return `<img class="cardface" draggable="false" src="${esc(set.chase.image)}/${size}.webp" alt="${esc(set.chase.name)}" loading="lazy" onerror="this.outerHTML=window.__placeholder('${esc(set.chase.name).replace(/'/g, "\\'")}','')">`;
   }
   return placeholderHTML(set.chase ? set.chase.name : set.name, "");
 }
@@ -1903,10 +1903,32 @@ async function init() {
   fillEraSelect($("#era-filter")); fillEraSelect($("#boosters-era"));
   $("#set-search").addEventListener("input", renderSelector);
   $("#era-filter").addEventListener("change", renderSelector);
+  document.querySelectorAll("[data-jump]").forEach((btn) => btn.addEventListener("click", () => {
+    const jump = btn.dataset.jump;
+    document.querySelectorAll("[data-jump]").forEach((b) => b.classList.toggle("active", b === btn && jump !== "newest"));
+    if (jump === "newest") {
+      $("#set-search").value = ""; $("#era-filter").value = "all";
+      renderSelector();
+      const newest = SETS[SETS.length - 1];
+      if (newest) selectSet(newest.id);
+      const scroller = $("#booster-scroll");
+      if (scroller) scroller.scrollLeft = scroller.scrollWidth;
+      return;
+    }
+    $("#era-filter").value = jump;
+    renderSelector();
+    const scroller = $("#booster-scroll");
+    if (scroller) scroller.scrollLeft = 0;
+  }));
   $("#boosters-search").addEventListener("input", renderBoosters);
   $("#boosters-era").addEventListener("change", renderBoosters);
   $("#binder-filter").addEventListener("change", renderBinder);
   $("#binder-set").addEventListener("change", renderBinder);
+  const changePackBtn = $("#change-pack");
+  if (changePackBtn) changePackBtn.addEventListener("click", () => {
+    const sel = document.querySelector(".selector");
+    if (sel) sel.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
+  });
   $("#mode-free").addEventListener("click", () => setPlayMode("free"));
   $("#mode-adv").addEventListener("click", () => setPlayMode("adventure"));
   const spinBtn = $("#wheel-spin");
@@ -1976,7 +1998,7 @@ async function init() {
   updateStatsChip();
   $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 166 boosters…</p></div>`;
   try {
-    const res = await fetch("data/sets.json?v=20261213-fix2");
+    const res = await fetch("data/sets.json?v=20261213-fix3");
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();
   } catch (err) {
