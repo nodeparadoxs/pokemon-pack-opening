@@ -1976,7 +1976,7 @@ async function init() {
   updateStatsChip();
   $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 166 boosters…</p></div>`;
   try {
-    const res = await fetch("data/sets.json");
+    const res = await fetch("data/sets.json?v=20261213-fix2");
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();
   } catch (err) {
