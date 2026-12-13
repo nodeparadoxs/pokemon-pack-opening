@@ -85,14 +85,27 @@ function loadAdventure() {
   if (a && typeof a.balance === "number" && Array.isArray(a.cards)) {
     if (!Array.isArray(a.countedPacks)) a.countedPacks = [];
     if (!("pendingPaidId" in a)) a.pendingPaidId = null;
+    if (!("lastPromoVaultBuy" in a)) a.lastPromoVaultBuy = null;
     return a;
   }
   return { balance: 0, lastSpin: null, packsOpened: 0, totalSpent: 0, totalSold: 0,
            bestPull: null, cards: [], onboarded: false, spins: 0,
-           countedPacks: [], pendingPaidId: null };
+           countedPacks: [], pendingPaidId: null, lastPromoVaultBuy: null };
 }
 function saveAdventure() {
   try { localStorage.setItem(LS_ADV, JSON.stringify(adventure)); } catch { /* keep playing in-memory */ }
+}
+/* Promo Vault is deliberately generous value, so Adventure allows one
+   purchase per local calendar day (same date logic as the daily wheel).
+   Free play is unlimited. The buy date is stamped in applyPendingPayment,
+   in the same saveAdventure() as the money moving, so an interrupted pack
+   resumes without burning a second allowance and a load-time close before
+   payment burns nothing. */
+function promoVaultBoughtToday() {
+  return adventure.lastPromoVaultBuy === localDateKey();
+}
+function promoVaultDailyLocked(set) {
+  return !!set && set.id === "promovault" && playMode === "adventure" && promoVaultBoughtToday();
 }
 function savePrices() {
   try { localStorage.setItem(LS_PRICE, JSON.stringify(priceCache)); } catch { /* ignore */ }
@@ -573,6 +586,7 @@ function commitPack(set, pulls, mode, price) {
   pulls.forEach((p, i) => { p.uid = `${id}:${i}`; });
   pendingPack = { v: 1, id, setId: set.id, mode, price, index: 0, phase: "reveal",
                   flipped: false, paid: false, credited: false,
+                  buyDate: mode === "adventure" && set.id === "promovault" ? localDateKey() : null,
                   pulls: serializePulls(pulls), ts: Date.now() };
   savePendingPack();
   applyPendingPayment();
@@ -586,6 +600,12 @@ function commitPack(set, pulls, mode, price) {
 function applyPendingPayment() {
   if (!pendingPack || pendingPack.mode !== "adventure") return true;
   if (adventure.pendingPaidId === pendingPack.id) {
+    // Already paid (e.g. resume): never charge or burn the daily buy again.
+    if (pendingPack.setId === "promovault" && pendingPack.buyDate &&
+        adventure.lastPromoVaultBuy !== pendingPack.buyDate) {
+      adventure.lastPromoVaultBuy = pendingPack.buyDate;
+      saveAdventure();
+    }
     pendingPack.paid = true;
     return true;
   }
@@ -593,6 +613,9 @@ function applyPendingPayment() {
   adventure.balance -= pendingPack.price;
   adventure.totalSpent += pendingPack.price;
   adventure.pendingPaidId = pendingPack.id;
+  if (pendingPack.setId === "promovault") {
+    adventure.lastPromoVaultBuy = pendingPack.buyDate || localDateKey();
+  }
   saveAdventure();
   pendingPack.paid = true;
   savePendingPack();
@@ -690,23 +713,28 @@ function showPack(set) {
   document.querySelectorAll("#stage .confetti").forEach((el) => el.remove());
   const area = $("#pack-area");
   area.hidden = false;
+  const dailyLockedPack = promoVaultDailyLocked(set);
+  const packLocked = playMode === "adventure" && (adventure.balance < packPrice(set) || dailyLockedPack);
   area.innerHTML = `
     <div class="pack-scene" id="pack-scene">
       <div class="pack-shadow"></div>
-      <div class="pack untouched${playMode === "adventure" && adventure.balance < packPrice(set) ? " locked" : ""}" id="pack" style="${packStyle(set)}" role="button" aria-label="Swipe to rip the ${esc(set.name)} pack" tabindex="0">
-        ${playMode === "adventure" ? `<div class="pack-price-tag${adventure.balance < packPrice(set) ? " locked" : ""}">${money0(packPrice(set))}</div>` : ""}
+      <div class="pack untouched${packLocked ? " locked" : ""}" id="pack" style="${packStyle(set)}" role="button" aria-label="${dailyLockedPack ? "Promo Vault bought today, back tomorrow" : `Swipe to rip the ${esc(set.name)} pack`}" tabindex="0">
+        ${playMode === "adventure" ? `<div class="pack-price-tag${packLocked ? " locked" : ""}">${money0(packPrice(set))}${set.id === "promovault" ? " · 1/day" : ""}</div>` : ""}
         <div class="pack-peek">${cardBackHTML(set)}</div>
         <div class="pack-body">${packHTML(set)}</div>
         <div class="pack-flap">${packHTML(set)}</div>
         <div class="tear-guide" id="tear-guide"></div>
       </div>
     </div>`;
+  const dailyLocked = promoVaultDailyLocked(set);
   const vaultNote = set.id === "promovault"
-    ? " 5 promos from every era — Ancient Mew hides in ~1 of 20 packs." : "";
+    ? " 5 promos from every era — Ancient Mew hides in ~1 of 20 packs. Limit 1 per day in Adventure." : "";
   $("#stage-hint").textContent = (playMode === "adventure"
-    ? (adventure.balance >= packPrice(set)
-        ? `Adventure pack — ${money0(packPrice(set))} from your balance when you rip. Swipe to tear, any direction.`
-        : `You need ${money(packPrice(set) - adventure.balance)} more for this pack. Spin the daily wheel or sell some hits.`)
+    ? (adventure.balance < packPrice(set)
+        ? `You need ${money(packPrice(set) - adventure.balance)} more for this pack. Spin the daily wheel or sell some hits.`
+        : dailyLocked
+          ? "Promo Vault bought today — back tomorrow. Free play rips are unlimited."
+          : `Adventure pack — ${money0(packPrice(set))} from your balance when you rip. Swipe to tear, any direction.`)
     : "Swipe across the top of the pack to tear it open — any direction works.") + vaultNote;
   const variantPicker = set.id === "base1" ? `
     <div class="variant-picker" role="group" aria-label="Wrapper art">
@@ -714,7 +742,7 @@ function showPack(set) {
       ${BASE_VARIANTS.map((v) => `<button class="variant-chip${v.key === baseVariant ? " active" : ""}" data-variant="${v.key}">${v.name}</button>`).join("")}
     </div>` : "";
   const advLocked = playMode === "adventure" && adventure.balance < packPrice(set);
-  $("#stage-actions").innerHTML = `${variantPicker}<button class="btn rip-btn" id="rip-btn">${playMode === "adventure" ? `BUY & RIP · ${money0(packPrice(set))}` : "RIP IT OPEN"}</button>${advLocked ? `<button class="btn secondary" id="go-wheel">Daily wheel</button>` : ""}`;
+  $("#stage-actions").innerHTML = `${variantPicker}<button class="btn rip-btn" id="rip-btn"${dailyLocked ? " disabled" : ""}>${playMode === "adventure" ? (dailyLocked ? `Promo Vault bought today — back tomorrow · ${money0(packPrice(set))}` : `BUY & RIP · ${money0(packPrice(set))}`) : "RIP IT OPEN"}</button>${advLocked ? `<button class="btn secondary" id="go-wheel">Daily wheel</button>` : ""}`;
   const gw = $("#go-wheel"); if (gw) gw.addEventListener("click", () => switchView("adventure"));
   $("#rip-btn").addEventListener("click", () => startRip(1, -0.25));
   document.querySelectorAll(".variant-chip").forEach((el) => el.addEventListener("click", () => {
@@ -800,6 +828,14 @@ async function startRip(dirX, dirY) {
     toast(`Need ${money(price - adventure.balance)} more — spin the wheel or sell some cards.`);
     return;
   }
+  if (mode === "adventure" && set.id === "promovault" && promoVaultBoughtToday()) {
+    const packEl0 = $("#pack");
+    if (packEl0) { packEl0.classList.remove("shake"); void packEl0.offsetWidth; packEl0.classList.add("shake"); }
+    buzz([30, 40, 30]);
+    toast("Promo Vault bought today — back tomorrow. Limit 1 per day in Adventure; free play is unlimited.");
+    showPack(set);
+    return;
+  }
   // Money moves only at commitPack(), after the cards are drawn, priced,
   // and persisted as a pending pack. Closing the page while cards load
   // therefore costs nothing, and closing after commit resumes the pack.
@@ -839,6 +875,13 @@ async function startRip(dirX, dirY) {
     packState.phase = "sealed";
     showPack(set);
     toast(`Need ${money(price - adventure.balance)} more — spin the wheel or sell some cards.`);
+    return;
+  }
+  if (mode === "adventure" && set.id === "promovault" && promoVaultBoughtToday()) {
+    // Bought in another tab while cards loaded: don't charge or burn again.
+    packState.phase = "sealed";
+    showPack(set);
+    toast("Promo Vault bought today — back tomorrow. Limit 1 per day in Adventure; free play is unlimited.");
     return;
   }
   const { id } = commitPack(set, pulls, mode, price);
@@ -989,8 +1032,9 @@ function showSummary() {
   $("#stage-hint").textContent = adv
     ? "Pulls added to your Adventure collection — sell them any time from the Adventure tab."
     : "All pulls saved to your binder.";
+  const summaryDailyLocked = adv && set.id === "promovault" && promoVaultBoughtToday();
   $("#stage-actions").innerHTML = adv ? `
-    <button class="btn" id="rip-another">Buy another · ${money0(packPrice(set))}</button>
+    <button class="btn" id="rip-another"${summaryDailyLocked ? " disabled" : ""}>${summaryDailyLocked ? `Promo Vault bought today — back tomorrow · ${money0(packPrice(set))}` : `Buy another · ${money0(packPrice(set))}`}</button>
     <button class="btn secondary" id="sell-pulls">Sell all pulls · ${money(sellTotal)}</button>
     <button class="btn secondary" id="go-adv">Adventure</button>` : `
     <button class="btn" id="rip-another">Rip another ${esc(set.name)}</button>
@@ -1083,9 +1127,12 @@ function renderSelector() {
   $("#booster-scroll").innerHTML = sets.length ? sets.map((s) => {
     const price = packPrice(s);
     const locked = playMode === "adventure" && adventure.balance < price;
+    const daily = s.id === "promovault" && playMode === "adventure";
+    const bought = daily && promoVaultBoughtToday();
     return `
-    <button class="booster-chip${currentSet && s.id === currentSet.id ? " active" : ""}${locked ? " locked" : ""}" data-set="${esc(s.id)}" title="${esc(s.name)}">
-      ${playMode === "adventure" ? `<span class="chip-price${locked ? " locked" : ""}">${money0(price)}</span>` : ""}
+    <button class="booster-chip${currentSet && s.id === currentSet.id ? " active" : ""}${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-set="${esc(s.id)}" title="${esc(s.name)}${daily ? " — limit 1 per day in Adventure" : ""}${bought ? " — bought today, back tomorrow" : ""}">
+      ${playMode === "adventure" ? `<span class="chip-price${locked || bought ? " locked" : ""}">${money0(price)}</span>` : ""}
+      ${daily ? `<span class="chip-limit">1/day</span>` : ""}
       <div class="mini-pack chip-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
       <div class="bname">${esc(s.name)}</div>
       <div class="byear">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)}</div>
@@ -1118,13 +1165,23 @@ function renderSelectorStates() {
     const owned = ownedInSet(set.id);
     if (playMode === "adventure") {
       const price = packPrice(set);
-      el.textContent = adventure.balance >= price ? "In budget" : `Need ${money(price - adventure.balance)} more`;
+      if (set.id === "promovault" && adventure.balance >= price && promoVaultBoughtToday()) {
+        el.textContent = "Bought today · back tomorrow";
+      } else {
+        el.textContent = adventure.balance >= price ? "In budget" : `Need ${money(price - adventure.balance)} more`;
+      }
     } else {
       el.textContent = owned ? `${owned}/${set.total} in binder` : "";
     }
   });
-  document.querySelectorAll(".booster-chip").forEach((el) =>
-    el.classList.toggle("active", !!currentSet && el.dataset.set === currentSet.id));
+  document.querySelectorAll(".booster-chip").forEach((el) => {
+    el.classList.toggle("active", !!currentSet && el.dataset.set === currentSet.id);
+    if (el.dataset.set === "promovault" && playMode === "adventure") {
+      const bought = promoVaultBoughtToday();
+      el.classList.toggle("daily-locked", bought);
+      el.classList.toggle("locked", bought || adventure.balance < packPrice(SETS.find((x) => x.id === "promovault") || { id: "promovault" }));
+    }
+  });
 }
 function renderBoosters() {
   const query = $("#boosters-search").value, era = $("#boosters-era").value;
@@ -1141,7 +1198,7 @@ function renderBoosters() {
       <div class="mini-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
       <div class="bname">${esc(s.name)}</div>
       <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${s.total} cards</div>
-      <div class="bprog">${owned ? `${owned}/${s.total} in binder` : `Chase: ${esc(s.chase ? s.chase.name : "—")}`}</div>
+      <div class="bprog">${s.id === "promovault" ? `1/day in Adventure · Chase: ${esc(s.chase ? s.chase.name : "—")}` : owned ? `${owned}/${s.total} in binder` : `Chase: ${esc(s.chase ? s.chase.name : "—")}`}</div>
     </button>`;
   }).join("") || `<div class="empty-state">No boosters match that search.<br>
     <button class="btn secondary small" id="clear-boosters-filters-empty">Show all ${SETS.length} boosters</button></div>`;
@@ -1156,7 +1213,7 @@ async function selectSet(id, opts = {}) {
   currentSet = set;
   $("#set-name").textContent = set.name;
   $("#set-meta").textContent = set.id === "promovault"
-    ? `Promos · every era · ${set.total.toLocaleString()} cards · ${packSize(set)} per pack`
+    ? `Promos · every era · ${set.total.toLocaleString()} cards · ${packSize(set)} per pack · limit 1/day in Adventure`
     : `${ERA_NAME[set.serie] || set.serie} · ${(set.release || "").slice(0, 4)} · ${set.total} cards · ${packSize(set)} per pack`;
   const logo = $("#set-logo");
   if (set.logo) { logo.src = set.logo + ".webp"; logo.alt = set.name + " logo"; logo.hidden = false; logo.onerror = () => { logo.hidden = true; }; }
@@ -1496,8 +1553,17 @@ function spinWheel() {
   };
   requestAnimationFrame(frame);
 }
+let lastSeenDateKey = null;
 setInterval(() => {
   if (typeof document === "undefined") return;
+  const todayKey = localDateKey();
+  if (lastSeenDateKey && lastSeenDateKey !== todayKey && SETS.length) {
+    // Midnight rollover with the page open: unlock daily wheel + Promo Vault.
+    if (packState && packState.phase === "sealed" && currentSet) showPack(currentSet);
+    renderSelector();
+    renderAdventure(false);
+  }
+  lastSeenDateKey = todayKey;
   document.querySelectorAll("[data-countdown]").forEach((el) => {
     el.textContent = fmtCountdown(msUntilMidnight());
   });
@@ -1567,14 +1633,17 @@ function renderShop() {
   grid.innerHTML = sets.length ? sets.map((s) => {
     const price = packPrice(s);
     const locked = adventure.balance < price;
+    const daily = s.id === "promovault";
+    const bought = daily && promoVaultBoughtToday();
     return `
-    <button class="shop-card${locked ? " locked" : ""}" data-shop-set="${esc(s.id)}"
-      aria-label="${esc(s.name)} pack, ${money0(price)}${locked ? `, need ${money(price - adventure.balance)} more` : ""}">
+    <button class="shop-card${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-shop-set="${esc(s.id)}"
+      aria-label="${esc(s.name)} pack, ${money0(price)}${daily ? ", limit 1 per day in Adventure" : ""}${locked ? `, need ${money(price - adventure.balance)} more` : bought ? ", bought today, back tomorrow" : ""}">
+      ${daily ? `<span class="shop-limit">1/day</span>` : ""}
       <div class="mini-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
       <div class="bname">${esc(s.name)}</div>
-      <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${packSize(s)} cards</div>
+      <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${packSize(s)} cards${daily ? " · limit 1/day" : ""}</div>
       <span class="shop-price">${money0(price)}</span>
-      ${locked ? `<span class="shop-need">Need ${money(price - adventure.balance)} more</span>` : ""}
+      ${locked ? `<span class="shop-need">Need ${money(price - adventure.balance)} more</span>` : bought ? `<span class="shop-need daily">Bought today — back tomorrow</span>` : ""}
     </button>`;
   }).join("") : `<div class="empty-state">No packs match that search.<br>
     <button class="btn secondary small" id="clear-shop-filters-empty">Show all ${SETS.length} packs</button></div>`;
@@ -2031,6 +2100,11 @@ function switchView(name) {
   if (name === "adventure") renderAdventure(true);
   if (name === "showcase" && !showcaseShared) renderShowcase();
   if (name === "leaderboard") renderLeaderboard();
+  if (name === "rip" && packState && packState.phase === "sealed" && currentSet) {
+    // Re-render so a new calendar day unlocks Promo Vault without a reload.
+    showPack(currentSet);
+    renderSelectorStates();
+  }
   window.scrollTo({ top: 0, behavior: REDUCED_MOTION ? "auto" : "smooth" });
 }
 function applyPlayModeUI() {
@@ -2156,7 +2230,7 @@ async function init() {
   updateStatsChip();
   $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 167 boosters…</p></div>`;
   try {
-    const res = await fetch("data/sets.json?v=20261213-fix6");
+    const res = await fetch("data/sets.json?v=20261213-fix7");
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();
   } catch (err) {
@@ -2198,6 +2272,7 @@ async function init() {
       get pendingPack() { return pendingPack; },
       get packState() { return packState; },
       selectSet, startRip, showReveal, showSummary, resumePendingPack,
+      promoVaultBoughtToday, localDateKey,
       drawPack, fetchCardsForSet, renderSelector, renderShop, renderBinder,
       get SETS() { return SETS; },
       get currentSet() { return currentSet; },
