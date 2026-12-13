@@ -7,6 +7,10 @@ flip your cards one by one with the hit saved for last, and build a binder.
 **Every visitor gets their own binder**: pulls, duplicates, completion %, collection value, and best pulls
 are saved in the visitor's browser via `localStorage`. No account, no backend, no tracking.
 
+Two ways to play: **Free play** (unlimited rips of every set) and **Adventure mode** (a daily-wheel
+economy: spin, buy packs, sell hits, climb to vintage). Plus a **Showcase Binder** — your 32 best
+cards on one shareable link.
+
 ## Features
 
 - **Swipe-to-rip pack stage** — a full-foil booster on a dark game stage: full-bleed chase artwork,
@@ -25,6 +29,25 @@ are saved in the visitor's browser via `localStorage`. No account, no backend, n
   plus your own top 5 pulls in the binder.
 - **Per-set binder** — owned/missing slots, duplicate counts, completion %, collection value, packs opened,
   best pull, and reset options.
+- **Adventure mode** — separate wallet and collection (in-game dollars only, nothing real can be bought
+  or cashed out):
+  - **Daily wheel**: one free spin per calendar day. Prizes $25 (34%), $35 (20%), $50 (18%),
+    $75 (12%), $100 (7%), $150 (4%), $250 (3%), $500 jackpot (2%).
+  - **Pack shop**: packs are priced by era so there's a ladder to climb — TCG Pocket $3, modern
+    Scarlet & Violet / Mega Evolution $6–9, Sword & Shield $14–24, Sun & Moon $24–34, XY ~$42,
+    Black & White ~$55, Diamond & Pearl / Platinum / HGSS $75–90, EX $105–135, WOTC $160–400
+    (Base Set at the top, $400). Iconic sets carry curated premiums (Skyridge $340, Neo Destiny $260,
+    Evolving Skies $60, Hidden Fates $55, 151 $18, Prismatic Evolutions $20, Celebrations $45…).
+    Packs you can't afford are locked with a "need $X more" label.
+  - **Selling**: Adventure pulls sell at 100% of TCGplayer market price — individually, duplicates-only,
+    bulk (under $5), or everything. Cards with no market listing in the data source sell at a
+    rarity-based floor ($0.10 common → $15 secret-tier), labeled "est. floor" in the UI.
+  - Stats: balance, net worth, packs opened, spent, sold, best pull, and a broke-state rescue
+    pointing at the next daily spin.
+- **Showcase Binder** — your 32 best cards across free play and Adventure, four binder pages of eight
+  with rank, set, and price. **Share** copies (or native-shares) a link that encodes the 32 cards in
+  the URL hash; anyone opening it sees that exact binder read-only, without touching their own
+  collection.
 
 ## How pack composition is approximated
 

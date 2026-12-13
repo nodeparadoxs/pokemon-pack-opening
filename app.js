@@ -7,6 +7,7 @@ const GQL = "https://api.tcgdex.net/v2/graphql";
 const REST = "https://api.tcgdex.net/v2/en";
 const LS_KEY = "ppo-collection-v1";
 const LS_PRICE = "ppo-prices-v1";
+const LS_ADV = "ppo-adventure-v1";
 const PRICE_TTL = 24 * 60 * 60 * 1000;
 
 const ERAS = [
@@ -34,7 +35,9 @@ let currentSet = null;
 let cardsCache = new Map(); // setId -> cards[]
 let collection = loadCollection();
 let priceCache = loadJSON(LS_PRICE, {});
-let packState = null; // {set, pulls, index, revealed:Set, phase}
+let packState = null; // {set, pulls, index, phase, mode, price}
+let playMode = "free"; // "free" | "adventure"
+let adventure = loadAdventure();
 
 function loadJSON(key, fallback) {
   try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
@@ -48,6 +51,15 @@ function loadCollection() {
 function saveCollection() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(collection)); } catch { /* full/blocked: keep playing in-memory */ }
 }
+function loadAdventure() {
+  const a = loadJSON(LS_ADV, null);
+  if (a && typeof a.balance === "number" && Array.isArray(a.cards)) return a;
+  return { balance: 0, lastSpin: null, packsOpened: 0, totalSpent: 0, totalSold: 0,
+           bestPull: null, cards: [], onboarded: false, spins: 0 };
+}
+function saveAdventure() {
+  try { localStorage.setItem(LS_ADV, JSON.stringify(adventure)); } catch { /* keep playing in-memory */ }
+}
 function savePrices() {
   try { localStorage.setItem(LS_PRICE, JSON.stringify(priceCache)); } catch { /* ignore */ }
 }
@@ -57,6 +69,8 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n) => (n == null || isNaN(n)) ? "" : "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const rand = (arr) => arr[Math.floor(Math.random() * arr.length)];
+const money0 = (n) => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
+const REDUCED_MOTION = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function sample(arr, n, exclude = new Set()) {
   const pool = arr.filter((c) => !exclude.has(c.id));
   const out = [];
@@ -91,7 +105,7 @@ function cardFrontHTML(card, size = "high") {
 function placeholderHTML(name, localId) {
   return `<div class="cardface-placeholder"><b>${esc(name)}</b><span>#${esc(localId || "?")} · no scan available</span></div>`;
 }
-window.__placeholder = placeholderHTML;
+if (typeof window !== "undefined") window.__placeholder = placeholderHTML;
 const CARD_BACK_URL = "https://tcg.pokemon.com/assets/img/global/tcg-card-back-2x.jpg";
 function cardBackRender(pocket) {
   return `<div class="cardback${pocket ? " pocket" : ""}" aria-label="Card back">
@@ -99,7 +113,7 @@ function cardBackRender(pocket) {
     <div class="cb-text">Pokémon</div><div class="cb-ball"></div>
     <div class="cb-sub">${pocket ? "TRADING CARD GAME<br>POCKET" : "TRADING CARD GAME"}</div></div>`;
 }
-window.__cardBackRender = cardBackRender;
+if (typeof window !== "undefined") window.__cardBackRender = cardBackRender;
 function cardBackHTML(set) {
   const pocket = set && set.serie === "tcgp";
   if (pocket) return cardBackRender(true);
@@ -325,7 +339,25 @@ function crinkle(intensity = 0.5, dur = 0.09) {
 const buzz = (pattern) => { try { navigator.vibrate && navigator.vibrate(pattern); } catch { /* ignore */ } };
 
 /* ---------------- collection ---------------- */
+function recordAdventurePulls(set, pulls) {
+  const known = new Set(adventure.cards.map((c) => c.id));
+  const isNew = new Set();
+  for (const p of pulls) {
+    if (!known.has(p.card.id)) isNew.add(p.card.id);
+    p.uid = "a" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    adventure.cards.push({ uid: p.uid, id: p.card.id, setId: set.id, name: p.card.name,
+      image: p.card.image, localId: p.card.localId, rarity: p.card.rarity,
+      price: p.price ?? null, finish: p.finish, firstEdition: !!p.firstEdition, ts: Date.now() });
+    if (p.price != null && (!adventure.bestPull || p.price > adventure.bestPull.price)) {
+      adventure.bestPull = { name: p.card.name, price: p.price, setId: set.id };
+    }
+  }
+  adventure.packsOpened += 1;
+  saveAdventure();
+  return isNew;
+}
 function recordPulls(set, pulls) {
+  if (packState && packState.mode === "adventure") return recordAdventurePulls(set, pulls);
   const isNew = new Set();
   for (const p of pulls) {
     const id = p.card.id;
@@ -351,12 +383,18 @@ function ownedInSet(setId) {
 }
 function updateStatsChip() {
   $("#stats-chip").textContent = `${collection.totalPacks} pack${collection.totalPacks === 1 ? "" : "s"} · ${money(collectionValue())}`;
+  const seg = $("#seg-balance");
+  if (seg) seg.textContent = "· " + money0(adventure.balance);
+  const dot = $("#spin-dot");
+  if (dot) dot.hidden = !canSpinToday();
 }
 function updateBinderProgress() {
   if (!currentSet) return;
   const owned = ownedInSet(currentSet.id);
   const pct = currentSet.total ? Math.round((owned / currentSet.total) * 100) : 0;
-  $("#binder-progress").innerHTML = `<b>${owned}/${currentSet.total}</b><br>binder · ${pct}%`;
+  $("#binder-progress").innerHTML = playMode === "adventure"
+    ? `<span class="adv-price">${money0(packPrice(currentSet))} / pack</span><br>balance ${money0(adventure.balance)}`
+    : `<b>${owned}/${currentSet.total}</b><br>binder · ${pct}%`;
 }
 
 /* ---------------- pack stage ---------------- */
@@ -409,7 +447,8 @@ function packStyle(set) {
   return foilVars(set);
 }
 function showPack(set) {
-  packState = { set, phase: "sealed", pulls: [], index: 0 };
+  packState = { set, phase: "sealed", pulls: [], index: 0, mode: playMode,
+                price: playMode === "adventure" ? packPrice(set) : 0, paid: false };
   $("#reveal-area").hidden = true;
   $("#summary-area").hidden = true;
   $("#stage-msg").hidden = true;
@@ -418,20 +457,27 @@ function showPack(set) {
   area.innerHTML = `
     <div class="pack-scene" id="pack-scene">
       <div class="pack-shadow"></div>
-      <div class="pack untouched" id="pack" style="${packStyle(set)}" role="button" aria-label="Swipe to rip the ${esc(set.name)} pack" tabindex="0">
+      <div class="pack untouched${playMode === "adventure" && adventure.balance < packPrice(set) ? " locked" : ""}" id="pack" style="${packStyle(set)}" role="button" aria-label="Swipe to rip the ${esc(set.name)} pack" tabindex="0">
+        ${playMode === "adventure" ? `<div class="pack-price-tag${adventure.balance < packPrice(set) ? " locked" : ""}">${money0(packPrice(set))}</div>` : ""}
         <div class="pack-peek">${cardBackHTML(set)}</div>
         <div class="pack-body">${packHTML(set)}</div>
         <div class="pack-flap">${packHTML(set)}</div>
         <div class="tear-guide" id="tear-guide"></div>
       </div>
     </div>`;
-  $("#stage-hint").textContent = "Swipe across the top of the pack to tear it open — any direction works.";
+  $("#stage-hint").textContent = playMode === "adventure"
+    ? (adventure.balance >= packPrice(set)
+        ? `Adventure pack — ${money0(packPrice(set))} from your balance when you rip. Swipe to tear, any direction.`
+        : `You need ${money0(packPrice(set) - adventure.balance)} more for this pack. Spin the daily wheel or sell some hits.`)
+    : "Swipe across the top of the pack to tear it open — any direction works.";
   const variantPicker = set.id === "base1" ? `
     <div class="variant-picker" role="group" aria-label="Wrapper art">
       <span>Wrapper art</span>
       ${BASE_VARIANTS.map((v) => `<button class="variant-chip${v.key === baseVariant ? " active" : ""}" data-variant="${v.key}">${v.name}</button>`).join("")}
     </div>` : "";
-  $("#stage-actions").innerHTML = `${variantPicker}<button class="btn rip-btn" id="rip-btn">RIP IT OPEN</button>`;
+  const advLocked = playMode === "adventure" && adventure.balance < packPrice(set);
+  $("#stage-actions").innerHTML = `${variantPicker}<button class="btn rip-btn" id="rip-btn">${playMode === "adventure" ? `BUY & RIP · ${money0(packPrice(set))}` : "RIP IT OPEN"}</button>${advLocked ? `<button class="btn secondary" id="go-wheel">Daily wheel</button>` : ""}`;
+  const gw = $("#go-wheel"); if (gw) gw.addEventListener("click", () => switchView("adventure"));
   $("#rip-btn").addEventListener("click", () => startRip(1, -0.25));
   document.querySelectorAll(".variant-chip").forEach((el) => el.addEventListener("click", () => {
     baseVariant = el.dataset.variant;
@@ -507,6 +553,19 @@ function attachTear(packEl) {
 async function startRip(dirX, dirY) {
   if (!packState || packState.phase !== "sealed") return;
   const set = packState.set;
+  if (packState.mode === "adventure" && !packState.paid) {
+    if (adventure.balance < packState.price) {
+      const packEl0 = $("#pack");
+      if (packEl0) { packEl0.classList.remove("shake"); void packEl0.offsetWidth; packEl0.classList.add("shake"); }
+      buzz([30, 40, 30]);
+      toast(`Need ${money0(packState.price - adventure.balance)} more — spin the wheel or sell some cards.`);
+      return;
+    }
+    adventure.balance -= packState.price;
+    adventure.totalSpent += packState.price;
+    packState.paid = true;
+    saveAdventure(); updateStatsChip(); renderAdventure(false);
+  }
   packState.phase = "ripping";
   const scene = $("#pack-scene");
   const packEl = $("#pack");
@@ -524,6 +583,13 @@ async function startRip(dirX, dirY) {
   try {
     cards = await fetchCardsForSet(set);
   } catch (err) {
+    if (packState.mode === "adventure" && packState.paid) {
+      adventure.balance += packState.price;
+      adventure.totalSpent -= packState.price;
+      packState.paid = false;
+      saveAdventure(); updateStatsChip(); renderAdventure(false);
+      toast("Pack refunded — cards failed to load.");
+    }
     packState.phase = "sealed";
     showStageError(set, err);
     return;
@@ -535,7 +601,7 @@ async function startRip(dirX, dirY) {
   packState.pulls = pulls;
   packState.index = 0;
   packState.phase = "reveal";
-  updateStatsChip(); updateBinderProgress(); renderSelectorStates(); renderOwnHits();
+  updateStatsChip(); updateBinderProgress(); renderSelectorStates(); renderOwnHits(); renderAdventure(false);
   setTimeout(() => showReveal(), 620);
 }
 function showStageError(set, err) {
@@ -642,13 +708,15 @@ function showSummary() {
   const { set, pulls } = packState;
   const total = pulls.reduce((a, p) => a + (p.price || 0), 0);
   const best = pulls.reduce((a, p) => ((p.price || 0) > (a.price || 0) ? p : a), pulls[0]);
+  const adv = packState.mode === "adventure";
+  const sellTotal = pulls.reduce((a, p) => a + sellValue(p.price, p.card.rarity), 0);
   area.innerHTML = `
     <div class="summary">
       <h3>${esc(set.name)} pack</h3>
-      <div class="pack-total">${total > 0 ? `Pack value ${money(total)}` : "Pack ripped!"}${best && best.price ? ` · Best pull: ${esc(best.card.name)} ${money(best.price)}` : ""}</div>
+      <div class="pack-total">${total > 0 ? `Pack value ${money(total)}` : "Pack ripped!"}${best && best.price ? ` · Best pull: ${esc(best.card.name)} ${money(best.price)}` : ""}${adv ? `<br><span class="spent">Paid ${money0(packState.price)} · sell all pulls for ${money(sellTotal)}</span>` : ""}</div>
       <div class="summary-grid">
-        ${pulls.map((p) => `
-          <div class="pull-tile">
+        ${pulls.map((p, i) => `
+          <div class="pull-tile" style="animation-delay:${i * 45}ms">
             <div class="thumb">${cardFrontHTML(p.card, "low")}${p.finish !== "normal" ? `<div class="holo-shine"></div>` : ""}</div>
             <div class="pname">${esc(p.card.name)}${p.isNew ? `<span class="badge new">NEW</span>` : ""}</div>
             <div class="prarity">#${esc(p.card.localId)} · ${esc(p.card.rarity)}${p.firstEdition ? " · 1st Ed" : ""}${p.finish === "holo" ? " · Holo" : p.finish === "reverse" ? " · Reverse" : ""}</div>
@@ -656,12 +724,25 @@ function showSummary() {
           </div>`).join("")}
       </div>
     </div>`;
-  $("#stage-hint").textContent = "All pulls saved to your binder.";
-  $("#stage-actions").innerHTML = `
+  $("#stage-hint").textContent = adv
+    ? "Pulls added to your Adventure collection — sell them any time from the Adventure tab."
+    : "All pulls saved to your binder.";
+  $("#stage-actions").innerHTML = adv ? `
+    <button class="btn" id="rip-another">Buy another · ${money0(packPrice(set))}</button>
+    <button class="btn secondary" id="sell-pulls">Sell all pulls · ${money(sellTotal)}</button>
+    <button class="btn secondary" id="go-adv">Adventure</button>` : `
     <button class="btn" id="rip-another">Rip another ${esc(set.name)}</button>
     <button class="btn secondary" id="go-binder">View binder</button>`;
   $("#rip-another").addEventListener("click", () => showPack(set));
-  $("#go-binder").addEventListener("click", () => switchView("binder"));
+  const gb = $("#go-binder"); if (gb) gb.addEventListener("click", () => switchView("binder"));
+  const ga = $("#go-adv"); if (ga) ga.addEventListener("click", () => switchView("adventure"));
+  const sp = $("#sell-pulls");
+  if (sp) sp.addEventListener("click", () => {
+    const uids = new Set(pulls.map((p) => p.uid).filter(Boolean));
+    const before = adventure.cards.length;
+    sellAdventureCards(adventure.cards.filter((c) => uids.has(c.uid)));
+    if (adventure.cards.length < before) { sp.disabled = true; sp.textContent = "Sold"; }
+  });
 }
 
 /* ---------------- set selection ---------------- */
@@ -679,13 +760,20 @@ function chaseThumb(set, size = "low") {
 }
 function renderSelector() {
   const sets = filteredSets($("#set-search").value, $("#era-filter").value);
-  $("#booster-scroll").innerHTML = sets.length ? sets.map((s) => `
-    <button class="booster-chip${currentSet && s.id === currentSet.id ? " active" : ""}" data-set="${esc(s.id)}" title="${esc(s.name)}">
+  $("#selector-note").textContent = playMode === "adventure"
+    ? `Adventure prices · balance ${money0(adventure.balance)}` : "";
+  $("#booster-scroll").innerHTML = sets.length ? sets.map((s) => {
+    const price = packPrice(s);
+    const locked = playMode === "adventure" && adventure.balance < price;
+    return `
+    <button class="booster-chip${currentSet && s.id === currentSet.id ? " active" : ""}${locked ? " locked" : ""}" data-set="${esc(s.id)}" title="${esc(s.name)}">
+      ${playMode === "adventure" ? `<span class="chip-price${locked ? " locked" : ""}">${money0(price)}</span>` : ""}
       <div class="thumb">${chaseThumb(s)}</div>
       <div class="bname">${esc(s.name)}</div>
       <div class="byear">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)}</div>
       <div class="bprog" data-prog="${esc(s.id)}"></div>
-    </button>`).join("")
+    </button>`;
+  }).join("")
     : `<p class="muted">No boosters match that search.</p>`;
   document.querySelectorAll(".booster-chip").forEach((el) =>
     el.addEventListener("click", () => selectSet(el.dataset.set)));
@@ -696,7 +784,12 @@ function renderSelectorStates() {
     const set = SETS.find((s) => s.id === el.dataset.prog);
     if (!set) return;
     const owned = ownedInSet(set.id);
-    el.textContent = owned ? `${owned}/${set.total} in binder` : "";
+    if (playMode === "adventure") {
+      const price = packPrice(set);
+      el.textContent = adventure.balance >= price ? "In budget" : `Need ${money0(price - adventure.balance)} more`;
+    } else {
+      el.textContent = owned ? `${owned}/${set.total} in binder` : "";
+    }
   });
   document.querySelectorAll(".booster-chip").forEach((el) =>
     el.classList.toggle("active", !!currentSet && el.dataset.set === currentSet.id));
@@ -741,7 +834,7 @@ async function loadBestHits(set) {
   const token = ++hitsToken;
   const rail = $("#hits-rail");
   $("#best-hits-sub").textContent = `Top 5 chase cards in ${set.name}`;
-  rail.innerHTML = `<p class="muted">Loading chase cards…</p>`;
+  rail.innerHTML = `<div class="rail-skeleton">${"<div class=\"skeleton\"></div>".repeat(5)}</div>`;
   try {
     const cards = await fetchCardsForSet(set);
     if (token !== hitsToken) return;
@@ -757,13 +850,14 @@ async function loadBestHits(set) {
       ranked = priced.sort((a, b) => (b.price || 0) - (a.price || 0) || tier(b.card.rarity) - tier(a.card.rarity)).slice(0, 5);
     }
     rail.innerHTML = ranked.map(({ card, price }, i) => {
-      const owned = collection.owned[card.id];
+      const owned = collection.owned[card.id] ||
+        (adventure.cards.some((c) => c.id === card.id) ? { count: adventure.cards.filter((c) => c.id === card.id).length } : null);
       return `<div class="hit-tile">
         <div class="thumb"><span class="rank">#${i + 1}</span>${cardFrontHTML(card, "low")}</div>
         <div class="pname">${esc(card.name)}</div>
         <div class="prarity">#${esc(card.localId)} · ${esc(card.rarity)}</div>
         ${price != null ? `<div class="pprice">${money(price)}</div>` : ""}
-        <div class="powned${owned ? " owned" : ""}">${owned ? `✓ In your binder ×${owned.count}` : "Not pulled yet"}</div>
+        <div class="powned${owned ? " owned" : ""}">${owned ? `In your collection ×${owned.count}` : "Not pulled yet"}</div>
       </div>`;
     }).join("");
   } catch (err) {
@@ -801,7 +895,7 @@ async function renderBinder() {
   if (!set) return;
   const token = ++binderToken;
   const grid = $("#binder-grid");
-  grid.innerHTML = `<p class="muted">Loading ${esc(set.name)} binder…</p>`;
+  grid.innerHTML = `${"<div class=\"skeleton\" style=\"aspect-ratio:.62\"></div>".repeat(12)}`;
   try {
     const cards = await fetchCardsForSet(set);
     if (token !== binderToken) return;
@@ -837,12 +931,503 @@ function renderBinderStats() {
     <div class="stat"><b>${best && best.price ? money(best.price) : "—"}</b><span>BEST PULL${best ? " · " + esc(best.name).toUpperCase() : ""}</span></div>`;
 }
 
+/* ---------------- adventure mode ----------------
+   In-game dollars only. Daily wheel -> buy packs -> sell pulls at market. */
+const PACK_PRICE_OVERRIDES = {
+  base1: 400, base2: 220, base3: 200, base4: 160, base5: 180,
+  gym1: 170, gym2: 190, neo1: 240, neo2: 160, neo3: 180, neo4: 260,
+  lc: 220, ecard1: 200, ecard2: 260, ecard3: 340,
+  ex1: 150, ex3: 160, ex7: 180, ex10: 150,
+  dp1: 90, hgss1: 110, col1: 90, bw1: 70, xy12: 45, xy6: 60,
+  sm115: 55, "sm3.5": 35, "sm7.5": 30, sm9: 40, sm10: 35,
+  swsh7: 60, swsh6: 35, swsh11: 30, swsh12: 25, "swsh12.5": 28,
+  cel25: 45, "swsh4.5": 30, "swsh3.5": 22,
+  "sv03.5": 18, "sv08.5": 20, sv08: 12, sv10: 14, "sv04.5": 12,
+  me01: 8, me02: 9, "30th": 25,
+};
+const ERA_PACK_PRICE = {
+  base: 190, gym: 175, neo: 190, lc: 220, ecard: 240, ex: 120, pop: 25,
+  dp: 75, pl: 80, hgss: 90, col: 90, bw: 55, mc: 8, xy: 42, sm: 28,
+  swsh: 18, sv: 7, tcgp: 3, me: 8,
+};
+function packPrice(set) {
+  if (!set) return 0;
+  if (PACK_PRICE_OVERRIDES[set.id] != null) return PACK_PRICE_OVERRIDES[set.id];
+  let base = ERA_PACK_PRICE[set.serie] ?? 10;
+  // gentle age curve inside an era: older printings cost a bit more
+  const year = parseInt((set.release || "2025").slice(0, 4), 10);
+  if (set.serie === "swsh") base = year <= 2020 ? 24 : year === 2021 ? 20 : year === 2022 ? 16 : 14;
+  if (set.serie === "sv") base = year <= 2023 ? 8 : 6;
+  if (set.serie === "sm") base = year <= 2017 ? 34 : year === 2018 ? 28 : 24;
+  if (set.serie === "ex") base = year <= 2004 ? 135 : year === 2005 ? 120 : 105;
+  return base;
+}
+function sellValue(price, rarity) {
+  if (price != null && price > 0) return price;
+  // No market listing in the data source: rarity-based floor so hits still sell for something.
+  const t = tier(rarity);
+  if (t >= 90) return 15;
+  if (t >= 80) return 5;
+  if (t >= 70) return 1;
+  if (t >= 40) return 0.25;
+  return 0.10;
+}
+function adventureCollectionValue() {
+  return adventure.cards.reduce((a, c) => a + sellValue(c.price, c.rarity), 0);
+}
+function adventureNetWorth() { return adventure.balance + adventureCollectionValue(); }
+function advRank() {
+  const nw = adventureNetWorth();
+  if (nw >= 1000) return "Vintage whale";
+  if (nw >= 500) return "High roller";
+  if (nw >= 250) return "Serious collector";
+  if (nw >= 100) return "Pack hunter";
+  if (nw > 0) return "Getting started";
+  return "Fresh start";
+}
+
+/* ---- daily wheel ---- */
+const WHEEL_PRIZES = [ // value, weight (%)
+  { value: 25, weight: 34, color: "#2b5cff" },
+  { value: 35, weight: 20, color: "#7a4bff" },
+  { value: 50, weight: 18, color: "#00a8a8" },
+  { value: 75, weight: 12, color: "#37d67a" },
+  { value: 100, weight: 7, color: "#e8b13c" },
+  { value: 150, weight: 4, color: "#ff7a3c" },
+  { value: 250, weight: 3, color: "#e3350d" },
+  { value: 500, weight: 2, color: "#f5c518" },
+];
+function localDateKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+function canSpinToday() { return adventure.lastSpin !== localDateKey(); }
+function msUntilMidnight() {
+  const now = new Date();
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  return next - now;
+}
+function fmtCountdown(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  return `${h}h ${String(m).padStart(2, "0")}m ${String(sec).padStart(2, "0")}s`;
+}
+let wheelRotation = 0;
+let wheelSpinning = false;
+function wheelSegments() {
+  // segment angle proportional to weight, with a visual floor so the jackpot is visible
+  const total = WHEEL_PRIZES.reduce((a, p) => a + Math.max(p.weight, 3.2), 0);
+  let start = 0;
+  return WHEEL_PRIZES.map((p) => {
+    const sweep = (Math.max(p.weight, 3.2) / total) * 360;
+    const seg = { ...p, start, sweep, mid: start + sweep / 2 };
+    start += sweep;
+    return seg;
+  });
+}
+function renderWheel() {
+  const wheel = $("#wheel");
+  if (!wheel) return;
+  const segs = wheelSegments();
+  wheel.style.background = `conic-gradient(from 0deg, ${segs.map((s) => `${s.color} ${s.start}deg ${s.start + s.sweep}deg`).join(", ")})`;
+  wheel.style.transform = `rotate(${wheelRotation}deg)`;
+  wheel.innerHTML = segs.map((s) => {
+    const rad = ((s.mid - 90) * Math.PI) / 180;
+    const x = 50 + Math.cos(rad) * 38, y = 50 + Math.sin(rad) * 38;
+    const size = s.value >= 250 ? 17 : 15;
+    return `<span class="wheel-label" style="left:${x}%;top:${y}%;font-size:${size}px;transform:translate(-50%,-50%) rotate(${s.mid}deg)">$${s.value}</span>`;
+  }).join("");
+  const btn = $("#wheel-spin");
+  const status = $("#wheel-status");
+  if (wheelSpinning) { btn.disabled = true; btn.textContent = "···"; return; }
+  if (canSpinToday()) {
+    btn.disabled = false; btn.textContent = "SPIN";
+    status.innerHTML = "Your free spin is ready. Prizes $25–$500.";
+  } else {
+    btn.disabled = true; btn.textContent = "DONE";
+    status.innerHTML = `Next free spin in <b data-countdown>${fmtCountdown(msUntilMidnight())}</b>`;
+  }
+  $("#wheel-odds").innerHTML = WHEEL_PRIZES.map((p) =>
+    `<div><b>${money0(p.value)}</b><span>${p.weight}% chance</span></div>`).join("");
+}
+function animateBalance(from, to) {
+  const el = $("#adv-balance");
+  if (!el) return;
+  el.classList.remove("tick"); void el.offsetWidth; el.classList.add("tick");
+  if (REDUCED_MOTION || from === to) { el.textContent = money0(to); return; }
+  const t0 = performance.now(), dur = 900;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur);
+    const eased = 1 - Math.pow(1 - k, 3);
+    el.textContent = money0(from + (to - from) * eased);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+function spinWheel() {
+  if (wheelSpinning || !canSpinToday()) return;
+  wheelSpinning = true;
+  adventure.lastSpin = localDateKey();
+  adventure.spins = (adventure.spins || 0) + 1;
+  saveAdventure(); updateStatsChip();
+  const prize = weightedPick(WHEEL_PRIZES.map((p) => [p.weight, p]));
+  const seg = wheelSegments().find((s) => s.value === prize.value);
+  // land the segment mid under the top pointer, with a little jitter inside the segment
+  const jitter = (Math.random() - 0.5) * Math.max(2, seg.sweep * 0.55);
+  const targetMod = ((360 - seg.mid + jitter) % 360 + 360) % 360;
+  const currentMod = ((wheelRotation % 360) + 360) % 360;
+  const delta = ((targetMod - currentMod) + 360) % 360;
+  const from = wheelRotation;
+  const to = from + (REDUCED_MOTION ? 360 : 360 * 6) + delta;
+  const wheel = $("#wheel");
+  const status = $("#wheel-status");
+  const btn = $("#wheel-spin");
+  btn.disabled = true; btn.textContent = "···";
+  status.textContent = "Spinning…";
+  const dur = REDUCED_MOTION ? 500 : 5200;
+  const t0 = performance.now();
+  let lastSegIndex = -1;
+  const frame = (t) => {
+    const k = Math.min(1, (t - t0) / dur);
+    const eased = 1 - Math.pow(1 - k, 4); // long smooth deceleration
+    wheelRotation = from + (to - from) * eased;
+    wheel.style.transform = `rotate(${wheelRotation}deg)`;
+    const pointerAngle = ((360 - (wheelRotation % 360)) % 360 + 360) % 360;
+    const segs = wheelSegments();
+    const idx = segs.findIndex((s) => pointerAngle >= s.start && pointerAngle < s.start + s.sweep);
+    if (idx !== lastSegIndex && k < 0.98) {
+      lastSegIndex = idx;
+      crinkle(0.12, 0.03); buzz(3);
+    }
+    if (k < 1) { requestAnimationFrame(frame); return; }
+    wheelSpinning = false;
+    const before = adventure.balance;
+    adventure.balance += prize.value;
+    saveAdventure(); updateStatsChip();
+    renderAdventure(false);
+    animateBalance(before, adventure.balance);
+    status.innerHTML = `You won <b>${money0(prize.value)}</b> — balance ${money0(adventure.balance)}.`;
+    buzz(prize.value >= 250 ? [30, 60, 30, 60, 60] : [16, 40, 24]);
+    crinkle(0.9, 0.22);
+    if (prize.value >= 100) confetti();
+    toast(`Wheel prize: +${money0(prize.value)} Adventure dollars`);
+    renderWheel();
+    status.innerHTML = `You won <b>${money0(prize.value)}</b> — balance ${money0(adventure.balance)}. Next spin in <b data-countdown>${fmtCountdown(msUntilMidnight())}</b>`;
+  };
+  requestAnimationFrame(frame);
+}
+setInterval(() => {
+  if (typeof document === "undefined") return;
+  document.querySelectorAll("[data-countdown]").forEach((el) => {
+    el.textContent = fmtCountdown(msUntilMidnight());
+  });
+  if (canSpinToday()) {
+    const dot = $("#spin-dot"); if (dot) dot.hidden = false;
+    const btn = $("#wheel-spin");
+    if (btn && btn.disabled && !wheelSpinning && $("#view-adventure").classList.contains("active")) renderWheel();
+  }
+}, 1000);
+
+/* ---- adventure rendering ---- */
+function renderAdventure(scrollWheel) {
+  const bal = $("#adv-balance");
+  if (!bal) return;
+  if (!wheelSpinning) bal.textContent = money0(adventure.balance);
+  $("#adv-networth").textContent = `Net worth ${money0(adventureNetWorth())} · collection ${money(adventureCollectionValue())}`;
+  $("#adv-rank").textContent = advRank();
+  $("#adv-onboard").hidden = !!adventure.onboarded;
+  const stats = [
+    [money0(adventure.balance), "BALANCE"],
+    [adventure.packsOpened, "PACKS OPENED"],
+    [money0(adventure.totalSpent), "TOTAL SPENT"],
+    [money(adventure.totalSold), "TOTAL SOLD"],
+    [adventure.cards.length, "CARDS HELD"],
+    [adventure.bestPull ? money(adventure.bestPull.price) : "—",
+     "BEST PULL" + (adventure.bestPull ? " · " + adventure.bestPull.name.toUpperCase() : "")],
+  ];
+  $("#adv-stats").innerHTML = stats.map(([v, l]) =>
+    `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
+  const cheapest = SETS.length ? Math.min(...SETS.map(packPrice)) : 3;
+  const broke = $("#adv-broke");
+  if (adventure.balance < cheapest && adventure.cards.length === 0) {
+    broke.hidden = false;
+    broke.innerHTML = canSpinToday()
+      ? `You're broke — but today's free spin is waiting. Spin the wheel to get back in the game.`
+      : `You're broke. Tomorrow's free wheel spin is your way back — next spin in <b data-countdown>${fmtCountdown(msUntilMidnight())}</b>.`;
+  } else if (adventure.balance < cheapest) {
+    broke.hidden = false;
+    broke.innerHTML = `Balance is under the cheapest pack (${money0(cheapest)}). Sell some cards below${canSpinToday() ? " or spin today's wheel" : ""} to keep ripping.`;
+  } else broke.hidden = true;
+  renderWheel();
+  renderShop();
+  renderAdventureCollection();
+  updateStatsChip();
+  void scrollWheel;
+}
+function renderShop() {
+  const grid = $("#shop-grid");
+  if (!grid || !SETS.length) return;
+  let sets = filteredSets($("#shop-search").value, $("#shop-era").value);
+  const sort = $("#shop-sort").value;
+  sets = [...sets].sort((a, b) =>
+    sort === "price-desc" ? packPrice(b) - packPrice(a)
+    : sort === "newest" ? String(b.release).localeCompare(String(a.release))
+    : sort === "oldest" ? String(a.release).localeCompare(String(b.release))
+    : packPrice(a) - packPrice(b));
+  grid.innerHTML = sets.length ? sets.map((s) => {
+    const price = packPrice(s);
+    const locked = adventure.balance < price;
+    return `
+    <button class="shop-card${locked ? " locked" : ""}" data-shop-set="${esc(s.id)}"
+      aria-label="${esc(s.name)} pack, ${money0(price)}${locked ? `, need ${money0(price - adventure.balance)} more` : ""}">
+      <div class="mini-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
+      <div class="bname">${esc(s.name)}</div>
+      <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${packSize(s)} cards</div>
+      <span class="shop-price">${money0(price)}</span>
+      ${locked ? `<span class="shop-need">Need ${money0(price - adventure.balance)} more</span>` : ""}
+    </button>`;
+  }).join("") : `<div class="empty-state">No packs match that search.</div>`;
+  grid.querySelectorAll("[data-shop-set]").forEach((el) =>
+    el.addEventListener("click", () => {
+      playMode = "adventure";
+      $("#mode-free").classList.remove("active");
+      $("#mode-adv").classList.add("active");
+      $("#mode-note").innerHTML = `Packs cost Adventure dollars. Balance <b>${money0(adventure.balance)}</b> — sell hits to climb.`;
+      selectSet(el.dataset.shopSet);
+      renderSelector();
+      switchView("rip");
+    }));
+}
+function renderAdventureCollection() {
+  const wrap = $("#adv-coll");
+  if (!wrap) return;
+  const cards = [...adventure.cards].sort((a, b) => sellValue(b.price, b.rarity) - sellValue(a.price, a.rarity));
+  $("#adv-coll-sub").textContent = cards.length
+    ? `${cards.length} cards · worth ${money(adventureCollectionValue())} · sells at 100% of market (unpriced: rarity floor)`
+    : "Sell at 100% of TCGplayer market. Unpriced cards get a rarity-based floor ($0.10–$15).";
+  if (!cards.length) {
+    wrap.innerHTML = `<div class="empty-state">No Adventure cards yet.<br>Spin the wheel, buy a pack, and your pulls land here — ready to sell.</div>`;
+    return;
+  }
+  wrap.innerHTML = cards.map((c, i) => {
+    const set = SETS.find((s) => s.id === c.setId);
+    return `<div class="adv-tile" style="animation-delay:${Math.min(i, 20) * 30}ms">
+      <div class="thumb">${cardFrontHTML(c, "low")}</div>
+      <div class="pname">${esc(c.name)}${c.firstEdition ? `<span class="badge first">1ST ED</span>` : ""}</div>
+      <div class="pmeta">${esc(set ? set.name : c.setId)} · #${esc(c.localId)}${c.finish === "holo" ? " · Holo" : c.finish === "reverse" ? " · Reverse" : ""}</div>
+      <div class="pprice">${money(sellValue(c.price, c.rarity))}${c.price == null ? " (est. floor)" : ""}</div>
+      <button class="sell-btn" data-sell="${esc(c.uid)}" aria-label="Sell ${esc(c.name)} for ${money(sellValue(c.price, c.rarity))}">Sell · ${money(sellValue(c.price, c.rarity))}</button>
+    </div>`;
+  }).join("");
+  wrap.querySelectorAll("[data-sell]").forEach((el) =>
+    el.addEventListener("click", () => {
+      const card = adventure.cards.find((c) => c.uid === el.dataset.sell);
+      if (card) sellAdventureCards([card]);
+    }));
+}
+function sellAdventureCards(cards) {
+  if (!cards.length) { toast("Nothing to sell there."); return 0; }
+  const uids = new Set(cards.map((c) => c.uid));
+  const total = cards.reduce((a, c) => a + sellValue(c.price, c.rarity), 0);
+  const before = adventure.balance;
+  adventure.cards = adventure.cards.filter((c) => !uids.has(c.uid));
+  adventure.balance += total;
+  adventure.totalSold += total;
+  saveAdventure();
+  renderAdventure(false);
+  animateBalance(before, adventure.balance);
+  if (playMode === "adventure" && currentSet) { updateBinderProgress(); renderSelector(); }
+  crinkle(0.5, 0.12); buzz(14);
+  toast(`Sold ${cards.length} card${cards.length === 1 ? "" : "s"} for ${money(total)}`);
+  return total;
+}
+
+/* ---------------- showcase binder (top 32, shareable) ---------------- */
+let showcasePage = 0;
+let showcaseCards = [];
+let showcaseShared = false;
+function top32Cards() {
+  const byId = new Map();
+  for (const [id, o] of Object.entries(collection.owned)) {
+    byId.set(id, { id, name: o.name, image: o.image, localId: o.localId,
+                   rarity: o.rarity, setId: o.setId, price: o.price, source: "Free play" });
+  }
+  for (const c of adventure.cards) {
+    const existing = byId.get(c.id);
+    if (!existing || sellValue(c.price, c.rarity) > sellValue(existing.price, existing.rarity)) {
+      byId.set(c.id, { id: c.id, name: c.name, image: c.image, localId: c.localId,
+                       rarity: c.rarity, setId: c.setId, price: c.price, source: "Adventure" });
+    }
+  }
+  return [...byId.values()]
+    .sort((a, b) => sellValue(b.price, b.rarity) - sellValue(a.price, a.rarity))
+    .slice(0, 32);
+}
+function encodeShowcase(cards) {
+  const payload = JSON.stringify(cards.map((c) => [c.id, c.price == null ? null : Math.round(c.price * 100) / 100]));
+  return btoa(unescape(encodeURIComponent(payload)))
+    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function decodeShowcase(code) {
+  try {
+    const b64 = code.replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(decodeURIComponent(escape(atob(b64))));
+    if (!Array.isArray(payload)) return null;
+    return payload.filter((e) => Array.isArray(e) && typeof e[0] === "string" && /^[\w.-]+$/.test(e[0]))
+      .slice(0, 32)
+      .map(([id, price]) => ({ id, price: typeof price === "number" ? price : null }));
+  } catch { return null; }
+}
+function showcaseShareUrl() {
+  const cards = showcaseShared ? showcaseCards : top32Cards();
+  return `${location.origin}${location.pathname}#showcase=${encodeShowcase(cards)}`;
+}
+async function fetchCardDetail(id) {
+  try {
+    const res = await fetch(`${REST}/cards/${encodeURIComponent(id)}`);
+    if (!res.ok) return null;
+    const d = await res.json();
+    return { id: d.id, name: d.name, image: d.image, localId: d.localId,
+             rarity: d.rarity, setId: d.set && d.set.id };
+  } catch { return null; }
+}
+function renderShowcasePage() {
+  const pageEl = $("#showcase-page");
+  const perPage = 8;
+  const pages = 4;
+  showcasePage = Math.max(0, Math.min(pages - 1, showcasePage));
+  const slice = showcaseCards.slice(showcasePage * perPage, showcasePage * perPage + perPage);
+  const slots = [];
+  for (let i = 0; i < perPage; i++) {
+    const c = slice[i];
+    const rank = showcasePage * perPage + i + 1;
+    if (!c) {
+      slots.push(`<div class="showcase-slot empty"><div class="thumb">${rank}</div>
+        <div class="pmeta">Empty slot</div></div>`);
+      continue;
+    }
+    const set = SETS.find((s) => s.id === c.setId) ||
+      SETS.find((s) => (s.subs || []).includes(c.setId));
+    slots.push(`<div class="showcase-slot">
+      <div class="thumb"><span class="rank">#${rank}</span>${cardFrontHTML(c, "low")}</div>
+      <div class="pname">${esc(c.name || c.id)}</div>
+      <div class="pmeta">${esc(set ? set.name : (c.setId || ""))}${c.localId ? " · #" + esc(c.localId) : ""}${c.source ? " · " + esc(c.source) : ""}</div>
+      ${c.price != null ? `<div class="pprice">${money(c.price)}</div>` : ""}
+    </div>`);
+  }
+  pageEl.style.setProperty("--page-dir", showcasePageDir + "px");
+  pageEl.innerHTML = slots.join("");
+  pageEl.style.animation = "none"; void pageEl.offsetWidth; pageEl.style.animation = "";
+  $("#showcase-dots").innerHTML = Array.from({ length: pages }, (_, i) =>
+    `<button data-page="${i}" class="${i === showcasePage ? "active" : ""}" aria-label="Binder page ${i + 1} of ${pages}"></button>`).join("");
+  $("#showcase-dots").querySelectorAll("[data-page]").forEach((el) =>
+    el.addEventListener("click", () => {
+      showcasePageDir = Number(el.dataset.page) > showcasePage ? 18 : -18;
+      showcasePage = Number(el.dataset.page);
+      renderShowcasePage();
+    }));
+  $("#showcase-prev").disabled = showcasePage === 0;
+  $("#showcase-next").disabled = showcasePage === pages - 1;
+}
+let showcasePageDir = 18;
+function renderShowcase() {
+  showcaseShared = false;
+  showcaseCards = top32Cards();
+  showcasePage = 0;
+  $("#showcase-title").textContent = "Showcase Binder";
+  $("#showcase-sub").textContent = "Your 32 best cards across free play and Adventure.";
+  $("#showcase-banner").hidden = true;
+  const total = showcaseCards.reduce((a, c) => a + (c.price || 0), 0);
+  $("#showcase-total").innerHTML = showcaseCards.length
+    ? `Top ${showcaseCards.length} · ${money(total)} <span>combined market value</span>`
+    : `No cards yet`;
+  $("#showcase-hint").textContent = showcaseCards.length < 32
+    ? `Rip ${32 - showcaseCards.length} more unique card${32 - showcaseCards.length === 1 ? "" : "s"} to fill every slot. Share works with what you have.`
+    : "Four pages of eight. Share the link — anyone who opens it sees this exact binder.";
+  renderShowcasePage();
+}
+async function loadSharedShowcase(code) {
+  const entries = decodeShowcase(code);
+  showcaseShared = true;
+  showcasePage = 0;
+  switchView("showcase");
+  $("#showcase-title").textContent = "Shared Showcase Binder";
+  $("#showcase-sub").textContent = "Someone's 32 best cards.";
+  const banner = $("#showcase-banner");
+  banner.hidden = false;
+  banner.innerHTML = `<span>You're viewing a shared binder — your own collection is untouched.</span>
+    <button class="btn small" id="showcase-cta">Rip your own packs</button>`;
+  $("#showcase-cta").addEventListener("click", () => {
+    history.replaceState(null, "", location.pathname + location.search);
+    showcaseShared = false;
+    switchView("rip");
+  });
+  if (!entries || !entries.length) {
+    showcaseCards = [];
+    $("#showcase-total").textContent = "That share link looks broken.";
+    $("#showcase-hint").textContent = "The binder code couldn't be read. Ask for a fresh link, or start your own showcase.";
+    renderShowcasePage();
+    return;
+  }
+  $("#showcase-total").textContent = "Loading shared binder…";
+  $("#showcase-page").innerHTML = `${"<div class=\"skeleton\" style=\"aspect-ratio:.62\"></div>".repeat(8)}`;
+  const detailed = await Promise.all(entries.map(async (e) => {
+    const d = await fetchCardDetail(e.id);
+    return d ? { ...d, price: e.price } : { id: e.id, name: e.id, price: e.price, setId: e.id.split("-")[0] };
+  }));
+  showcaseCards = detailed;
+  const total = detailed.reduce((a, c) => a + (c.price || 0), 0);
+  $("#showcase-total").innerHTML = `Top ${detailed.length} · ${money(total)} <span>combined market value</span>`;
+  $("#showcase-hint").textContent = "Prices are from when this binder was shared.";
+  renderShowcasePage();
+}
+async function shareShowcase() {
+  const url = showcaseShareUrl();
+  const title = "My Pokémon Showcase Binder";
+  const text = "My 32 best Pokémon pulls — check the binder:";
+  if (navigator.share) {
+    try { await navigator.share({ title, text, url }); return; }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  await copyShowcaseLink(url);
+}
+async function copyShowcaseLink(url = showcaseShareUrl()) {
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("Showcase link copied — send it to anyone.");
+  } catch {
+    prompt("Copy your showcase link:", url);
+  }
+}
+function checkSharedHash() {
+  const m = location.hash.match(/#showcase=([A-Za-z0-9_-]+)/);
+  if (m) { loadSharedShowcase(m[1]); return true; }
+  return false;
+}
+
 /* ---------------- views & init ---------------- */
 function switchView(name) {
-  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === name));
+  document.querySelectorAll(".tab").forEach((t) => {
+    t.classList.toggle("active", t.dataset.view === name);
+    t.setAttribute("aria-selected", t.dataset.view === name ? "true" : "false");
+  });
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
   if (name === "boosters") renderBoosters();
   if (name === "binder") renderBinder();
+  if (name === "adventure") renderAdventure(true);
+  if (name === "showcase" && !showcaseShared) renderShowcase();
+  window.scrollTo({ top: 0, behavior: REDUCED_MOTION ? "auto" : "smooth" });
+}
+function setPlayMode(mode, goRip = true) {
+  playMode = mode;
+  $("#mode-free").classList.toggle("active", mode === "free");
+  $("#mode-adv").classList.toggle("active", mode === "adventure");
+  $("#mode-note").innerHTML = mode === "adventure"
+    ? `Packs cost Adventure dollars. Balance <b>${money0(adventure.balance)}</b> — sell hits to climb.`
+    : "Unlimited rips, every set. Pulls go to your binder.";
+  updateStatsChip();
+  if (currentSet) { updateBinderProgress(); showPack(currentSet); }
+  renderSelector();
+  if (goRip) switchView("rip");
 }
 function fillEraSelect(sel) {
   sel.innerHTML = `<option value="all">All eras</option>` +
@@ -857,6 +1442,44 @@ async function init() {
   $("#boosters-era").addEventListener("change", renderBoosters);
   $("#binder-filter").addEventListener("change", renderBinder);
   $("#binder-set").addEventListener("change", renderBinder);
+  $("#mode-free").addEventListener("click", () => setPlayMode("free"));
+  $("#mode-adv").addEventListener("click", () => setPlayMode("adventure"));
+  $("#wheel-spin").addEventListener("click", spinWheel);
+  $("#wheel-odds-btn").addEventListener("click", () => {
+    const o = $("#wheel-odds");
+    o.hidden = !o.hidden;
+  });
+  $("#adv-onboard-dismiss").addEventListener("click", () => {
+    adventure.onboarded = true; saveAdventure();
+    $("#adv-onboard").hidden = true;
+  });
+  fillEraSelect($("#shop-era"));
+  $("#shop-search").addEventListener("input", renderShop);
+  $("#shop-era").addEventListener("change", renderShop);
+  $("#shop-sort").addEventListener("change", renderShop);
+  $("#sell-dupes").addEventListener("click", () => {
+    const seen = new Set(); const dupes = [];
+    for (const c of [...adventure.cards].sort((a, b) => sellValue(b.price, b.rarity) - sellValue(a.price, a.rarity))) {
+      if (seen.has(c.id)) dupes.push(c); else seen.add(c.id);
+    }
+    if (!dupes.length) { toast("No duplicates to sell."); return; }
+    sellAdventureCards(dupes);
+  });
+  $("#sell-bulk").addEventListener("click", () => {
+    const bulk = adventure.cards.filter((c) => sellValue(c.price, c.rarity) < 5);
+    if (!bulk.length) { toast("No bulk under $5 right now."); return; }
+    sellAdventureCards(bulk);
+  });
+  $("#sell-all").addEventListener("click", () => {
+    if (!adventure.cards.length) { toast("Nothing to sell."); return; }
+    if (!confirm(`Sell all ${adventure.cards.length} Adventure cards for ${money(adventureCollectionValue())}?`)) return;
+    sellAdventureCards([...adventure.cards]);
+  });
+  $("#showcase-share").addEventListener("click", shareShowcase);
+  $("#showcase-copy").addEventListener("click", () => copyShowcaseLink());
+  $("#showcase-prev").addEventListener("click", () => { showcasePageDir = -18; showcasePage--; renderShowcasePage(); });
+  $("#showcase-next").addEventListener("click", () => { showcasePageDir = 18; showcasePage++; renderShowcasePage(); });
+  window.addEventListener("hashchange", () => { if (!checkSharedHash() && showcaseShared) { showcaseShared = false; renderShowcase(); } });
   $("#reset-set").addEventListener("click", () => {
     const setId = $("#binder-set").value;
     const set = SETS.find((s) => s.id === setId);
@@ -875,7 +1498,7 @@ async function init() {
     toast("Collection reset. Fresh binder, fresh luck.");
   });
   updateStatsChip();
-  $("#pack-area").innerHTML = `<div class="stage-msg"><div class="spinner"></div>Loading 166 boosters…</div>`;
+  $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 166 boosters…</p></div>`;
   try {
     const res = await fetch("data/sets.json");
     if (!res.ok) throw new Error("sets.json " + res.status);
@@ -889,12 +1512,25 @@ async function init() {
   $("#binder-set").innerHTML = SETS.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc((s.release || "").slice(0, 4))})</option>`).join("");
   renderSelector();
   renderBoosters();
+  renderAdventure(false);
   await selectSet("base1");
+  checkSharedHash();
+  if (new URLSearchParams(location.search).has("test")) {
+    window.__ppoTest = {
+      get adventure() { return adventure; },
+      get collection() { return collection; },
+      resetSpin() { adventure.lastSpin = null; saveAdventure(); renderAdventure(false); },
+      setBalance(n) { adventure.balance = n; saveAdventure(); renderAdventure(false); updateStatsChip(); },
+      spinWheel, packPrice, top32Cards, encodeShowcase, decodeShowcase, showcaseShareUrl,
+      sellAdventureCards, setPlayMode, switchView,
+    };
+  }
 }
 if (typeof document !== "undefined" && document.querySelector("#pack-area")) {
   document.addEventListener("DOMContentLoaded", init);
 }
 /* Exported for local logic tests under Node; unused in the browser. */
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { tier, bucket, packSize, drawPack, weightedPick, sample };
+  module.exports = { tier, bucket, packSize, drawPack, weightedPick, sample,
+    packPrice, WHEEL_PRIZES, wheelSegments, sellValue, encodeShowcase, decodeShowcase };
 }

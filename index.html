@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pokémon Pack Opening — Rip Every Booster</title>
-<meta name="description" content="A fan-made booster pack opening simulator. Rip packs from Base Set 1999 through Mega Evolution and TCG Pocket, flip your cards, and build your binder.">
-<meta name="theme-color" content="#0b0e1a">
+<meta name="description" content="Rip Pokémon booster packs from Base Set 1999 through Mega Evolution. Free play every set, or take on Adventure mode: spin the daily wheel, buy packs, sell your hits, and climb to vintage.">
+<meta name="theme-color" content="#0b0e16">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -13,22 +13,32 @@
 <header class="topbar">
   <div class="brand">
     <span class="ball" aria-hidden="true"></span>
-    <div>
+    <div class="brand-text">
       <h1>Pack Opening</h1>
       <p id="brand-sub">166 boosters · Base Set → Mega Evolution</p>
     </div>
   </div>
   <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="tab active" data-view="rip" role="tab">Rip</button>
-    <button class="tab" data-view="boosters" role="tab">Boosters</button>
-    <button class="tab" data-view="binder" role="tab">Binder</button>
+    <button class="tab active" data-view="rip" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg><span>Rip</span></button>
+    <button class="tab" data-view="adventure" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11l4.5-2.5z"/></svg><span>Adventure</span><span class="tab-dot" id="spin-dot" hidden></span></button>
+    <button class="tab" data-view="boosters" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
+    <button class="tab" data-view="binder" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h13a1 1 0 0 1 1 1v17H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg><span>Binder</span></button>
+    <button class="tab" data-view="showcase" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
   </nav>
-  <div class="stats-chip" id="stats-chip" title="Your collection">0 packs · $0</div>
+  <div class="stats-chip" id="stats-chip" title="Your free-play collection">0 packs · $0</div>
 </header>
 
 <main>
   <!-- RIP VIEW -->
   <section id="view-rip" class="view active">
+    <div class="mode-bar">
+      <div class="segmented" role="group" aria-label="Play mode">
+        <button id="mode-free" class="seg active">Free play</button>
+        <button id="mode-adv" class="seg">Adventure <span class="seg-balance" id="seg-balance"></span></button>
+      </div>
+      <p class="mode-note" id="mode-note">Unlimited rips, every set. Pulls go to your binder.</p>
+    </div>
+
     <div class="stage-wrap">
       <div class="set-heading">
         <img id="set-logo" alt="" hidden>
@@ -55,18 +65,98 @@
 
     <section class="best-hits" id="best-hits">
       <div class="section-head">
-        <h3>⭐ Best Hits</h3>
+        <h3>Best Hits</h3>
         <span id="best-hits-sub">Top 5 chase cards in this set</span>
       </div>
-      <div class="hits-rail" id="hits-rail"><p class="muted">Loading chase cards…</p></div>
+      <div class="hits-rail" id="hits-rail"></div>
     </section>
 
     <section class="selector">
+      <div class="section-head"><h3>Choose a booster</h3><span id="selector-note"></span></div>
       <div class="selector-controls">
         <input type="search" id="set-search" placeholder="Search boosters… (e.g. Evolving Skies)" aria-label="Search boosters">
         <select id="era-filter" aria-label="Filter by era"></select>
       </div>
       <div class="booster-scroll" id="booster-scroll" aria-label="Choose a booster"></div>
+    </section>
+  </section>
+
+  <!-- ADVENTURE VIEW -->
+  <section id="view-adventure" class="view">
+    <div class="adv-hero">
+      <div>
+        <p class="eyebrow">Adventure mode</p>
+        <h2>Spin. Rip. Sell. Climb.</h2>
+        <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, sell your hits at market price, and work your way up to vintage. No real money, ever.</p>
+      </div>
+      <div class="wallet" aria-live="polite">
+        <span class="wallet-label">Balance</span>
+        <span class="wallet-amount" id="adv-balance">$0</span>
+        <span class="wallet-net" id="adv-networth"></span>
+      </div>
+    </div>
+
+    <div class="adv-onboard" id="adv-onboard" hidden>
+      <div class="adv-steps">
+        <div><b>1 · Spin</b><span>Free wheel spin every day, $25–$500.</span></div>
+        <div><b>2 · Buy packs</b><span>Modern packs are cheap. Vintage is the goal.</span></div>
+        <div><b>3 · Sell hits</b><span>Adventure pulls sell at full market price.</span></div>
+        <div><b>4 · Climb</b><span>Turn bulk into a Base Set pack.</span></div>
+      </div>
+      <button class="btn small" id="adv-onboard-dismiss">Got it</button>
+    </div>
+
+    <div class="adv-grid">
+      <section class="panel wheel-panel">
+        <div class="section-head">
+          <h3>Daily wheel</h3>
+          <button class="link-btn" id="wheel-odds-btn" aria-haspopup="dialog">Odds</button>
+        </div>
+        <div class="wheel-wrap">
+          <div class="wheel-pointer" aria-hidden="true"></div>
+          <div class="wheel" id="wheel" role="img" aria-label="Prize wheel, prizes from 25 to 500 dollars"></div>
+          <button class="wheel-hub" id="wheel-spin" aria-label="Spin the daily wheel">SPIN</button>
+        </div>
+        <p class="wheel-status" id="wheel-status" aria-live="polite"></p>
+        <div class="wheel-odds" id="wheel-odds" hidden></div>
+      </section>
+
+      <section class="panel adv-stats-panel">
+        <div class="section-head"><h3>Your run</h3><span id="adv-rank"></span></div>
+        <div class="adv-stats" id="adv-stats"></div>
+        <div class="adv-broke" id="adv-broke" hidden></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="section-head">
+        <h3>Pack shop</h3>
+        <span>Prices in Adventure dollars. Vintage costs real grind.</span>
+      </div>
+      <div class="selector-controls">
+        <input type="search" id="shop-search" placeholder="Search the shop…" aria-label="Search pack shop">
+        <select id="shop-era" aria-label="Filter shop by era"></select>
+        <select id="shop-sort" aria-label="Sort shop">
+          <option value="price-asc">Cheapest first</option>
+          <option value="price-desc">Most expensive first</option>
+          <option value="newest">Newest first</option>
+          <option value="oldest">Oldest first</option>
+        </select>
+      </div>
+      <div class="shop-grid" id="shop-grid"></div>
+    </section>
+
+    <section class="panel">
+      <div class="section-head">
+        <h3>Adventure collection</h3>
+        <span id="adv-coll-sub">Sell at 100% of TCGplayer market. Unpriced cards get a rarity-based floor ($0.10–$15).</span>
+      </div>
+      <div class="sell-actions">
+        <button class="btn secondary small" id="sell-dupes">Sell duplicates</button>
+        <button class="btn secondary small" id="sell-bulk">Sell bulk (under $5)</button>
+        <button class="btn ghost small danger" id="sell-all">Sell everything</button>
+      </div>
+      <div class="adv-coll" id="adv-coll"></div>
     </section>
   </section>
 
@@ -87,13 +177,13 @@
   <section id="view-binder" class="view">
     <div class="section-head big">
       <h2>Your Binder</h2>
-      <span>Saved in this browser — every visitor gets their own.</span>
+      <span>Free-play pulls, saved in this browser.</span>
     </div>
     <div class="binder-stats" id="binder-stats"></div>
 
     <section class="best-hits">
-      <div class="section-head"><h3>🏆 Your Best Pulls</h3><span>Top 5 by market price</span></div>
-      <div class="hits-rail" id="own-hits"><p class="muted">Rip a pack to start your collection.</p></div>
+      <div class="section-head"><h3>Your Best Pulls</h3><span>Top 5 by market price</span></div>
+      <div class="hits-rail" id="own-hits"></div>
     </section>
 
     <div class="selector-controls">
@@ -104,19 +194,48 @@
         <option value="missing">Missing</option>
       </select>
     </div>
-    <div class="binder-grid" id="binder-grid"><p class="muted">Loading…</p></div>
+    <div class="binder-grid" id="binder-grid"></div>
 
     <div class="danger-zone">
       <button class="btn ghost danger" id="reset-set">Reset this set</button>
       <button class="btn ghost danger" id="reset-all">Reset whole collection</button>
     </div>
   </section>
+
+  <!-- SHOWCASE VIEW -->
+  <section id="view-showcase" class="view">
+    <div class="section-head big">
+      <h2 id="showcase-title">Showcase Binder</h2>
+      <span id="showcase-sub">Your 32 best cards, one shareable page.</span>
+    </div>
+    <div class="showcase-banner" id="showcase-banner" hidden></div>
+    <div class="showcase-toolbar">
+      <div class="showcase-total" id="showcase-total"></div>
+      <div class="showcase-actions">
+        <button class="btn small" id="showcase-share">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0-12L8.5 6.5M12 3l3.5 3.5M5 13v7a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7"/></svg>
+          Share binder
+        </button>
+        <button class="btn secondary small" id="showcase-copy">Copy link</button>
+      </div>
+    </div>
+    <div class="showcase-book" id="showcase-book">
+      <div class="showcase-page" id="showcase-page"></div>
+    </div>
+    <div class="showcase-nav">
+      <button class="btn secondary small" id="showcase-prev" aria-label="Previous binder page">← Prev</button>
+      <div class="showcase-dots" id="showcase-dots" aria-label="Binder pages"></div>
+      <button class="btn secondary small" id="showcase-next" aria-label="Next binder page">Next →</button>
+    </div>
+    <p class="hint" id="showcase-hint"></p>
+  </section>
 </main>
 
 <footer>
   <p>Fan-made simulator for fun. Not affiliated with Nintendo, Creatures Inc., GAME FREAK inc., or The Pokémon Company.
   Card data &amp; images from <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a>; prices are TCGplayer market via TCGdex where listed.
-  Your binder lives in your browser's local storage — no account, no tracking. Full-foil edition.</p>
+  Adventure dollars are in-game only — nothing here can be bought, sold, or cashed out for real money.
+  Your binders live in your browser's local storage — no account, no tracking.</p>
 </footer>
 
 <div class="toast" id="toast" hidden></div>
