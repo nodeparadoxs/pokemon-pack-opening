@@ -57,7 +57,7 @@ Adventure player.
     per pack, and **drought counters** ("packs since last holo / ultra rare"). All of it lives in the
     `adventure.game` object inside the existing `ppo-adventure-v1` save.
   - **Pack shop**: every pack is priced so the *average* pack returns about 85% of its price
-    (\`data/pack-stats.json\`, rebuilt from 4,000 simulated packs per set — see \`ECONOMY_AUDIT.md\`).
+    (`data/pack-stats.json`, rebuilt from 4,000 simulated packs per set — see `ECONOMY_AUDIT.md`).
     Each shop card shows the average and typical (median) pack value and the rarest hit odds; the
     Rip tab shows the full line ("Average pack value $X · typical pack $Y · N% of packs are worth
     more than the price · Odds: …"). The typical pack is well under the average because a few big

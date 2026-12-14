@@ -240,20 +240,20 @@ the old prices were 2-6x EV.
 **Play-test reports:** a plain non-holo Jungle Pidgeot priced $37.40; a free Base Set rip gave a
 $234 Blastoise; Prismatic Evolutions at $6 returned $1.35 and $1.64; most packs came back far under price.
 
-**Pricing causes / fixes (\`priceFromVariants\` in \`app.js\`, shared with the sim):**
-- TCGdex keys WOTC prices as \`unlimited\` / \`1st-edition\` / \`unlimited-holofoil\` / \`1st-edition-holofoil\`.
-  The old lookup only knew \`normal\` / \`holofoil\`, so vintage non-holos fell through to Cardmarket —
+**Pricing causes / fixes (`priceFromVariants` in `app.js`, shared with the sim):**
+- TCGdex keys WOTC prices as `unlimited` / `1st-edition` / `unlimited-holofoil` / `1st-edition-holofoil`.
+  The old lookup only knew `normal` / `holofoil`, so vintage non-holos fell through to Cardmarket —
   and the Cardmarket value was taken from the *last* variant row, which can be another print
   (Pidgeot's last row carried the holo Pidgeot's EUR 34.63 → $37.40). Now each pull reads its own
   print + finish row (Pidgeot Unlimited $7.70, 1st Ed $19.19) and Cardmarket is read from the first row only.
 - Raw vintage takes the lower of TCGplayer market and mid (Base Set Blastoise $234.04 → $194.83).
 - Non-holo copies can't exceed the same card's holofoil price, and Cardmarket's plain trend is capped
   by its holo trend (a $3 McDonald's Pikachu trended at EUR 107).
-- Saved games: a one-time background reprice (\`repriceStoredCards\`, flag \`ppo-reprice-v3\`) fixes
+- Saved games: a one-time background reprice (`repriceStoredCards`, flag `ppo-reprice-v3`) fixes
   stored vintage/promo-era card values.
 
 **Retune:** every set re-simulated (4,000 packs, live TCGdex prices) and priced at average value / 0.85,
-written to \`data/pack-stats.json\` with average, median, % of packs beating the price, and hit odds.
+written to `data/pack-stats.json` with average, median, % of packs beating the price, and hit odds.
 Examples: Base Set $150 → $39 (avg $33, typical $18), Jungle $70 → $32, Gym Heroes $180 → $55,
 Prismatic Evolutions $6 → $3 (avg $2.89, typical $1.43), Surging Sparks $4. The median pack is
 typically 40–60% of the average in modern sets — the shop and Rip tab now show both numbers instead
