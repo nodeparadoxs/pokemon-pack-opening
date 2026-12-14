@@ -44,9 +44,21 @@ Adventure player.
   or cashed out):
   - **Daily wheel**: one free spin per calendar day. Prizes $25 (34%), $35 (20%), $50 (18%),
     $75 (12%), $100 (7%), $150 (4%), $250 (3%), $500 jackpot (2%).
-  - **Pack shop**: packs are priced close to expected pack value (~1.2–1.6× typical EV), so a
-    good pull actually moves you up the ladder and the daily wheel is a boost rather than the whole
-    engine — per-set prices from the 2026-12-14 economy audit (`ECONOMY_AUDIT.md`):
+  - **Trainer progression** (new, `game.js`): XP and levels (Rookie Trainer → Pokémon Master) from packs,
+    new cards, holo+ pulls, big hits and selling; level-ups pay a small cash bonus and a Lucky Charm every 5 levels.
+  - **Daily quests**: 3 per day (seeded by date, so everyone sees the same board) such as "open 3 packs",
+    "rip 2 different sets", "pull a card worth $5+" or "pull an illustration rare or better". Clearing all three
+    pays a bonus and a Lucky Charm. Cash rewards are deliberately tiny — the wheel stays the income engine.
+  - **Wheel streak**: spin on consecutive days for bonus XP, $10 at 3 days and $25 + a Lucky Charm every 7.
+  - **Random encounters**: after some packs a wild Pikachu, Team Rocket ambush, traveling merchant,
+    Professor Oak, hidden item or rival battle appears with small risk/reward choices.
+  - **Lucky Charms**: arm one on the Rip tab and the pack is rolled twice, keeping the better hit.
+  - **Achievements** (30), an **Era passport** (stamp every era you rip), a **pack log** with profit/loss
+    per pack, and **drought counters** ("packs since last holo / ultra rare"). All of it lives in the
+    `adventure.game` object inside the existing `ppo-adventure-v1` save.
+  - **Pack shop**: packs are priced so the average pack returns about 70–90% of its price, so a
+    good pull actually moves you up the ladder and the daily wheel is the income engine —
+    per-set prices from the 2026-12-14 economy audit (`ECONOMY_AUDIT.md`):
     3,000 simulated packs/set, real-life odds: target EV/price ~0.70–0.90 (packs mostly
     even-or-loss; the daily wheel is the income engine). TCG Pocket $2, McDonald's
     $1–15 by year, modern sets $4–24, vintage climbing to Skyridge $500 / Dragon Vault
@@ -85,7 +97,7 @@ Real booster makeup varies by set and print run; this simulator uses era-level a
 | WOTC (Base, Gym, Neo, Legendary Collection) | 11 | 7 commons, 3 uncommons, 1 rare — holo rare about 1 pack in 3. ~3% of packs are 1st Edition packs. Machamp (Base Set 8/102) is excluded; it was starter-deck only. |
 | EX → XY | 10 | 5 commons, 3 uncommons, 1 reverse holo, 1 rare/hit slot (weighted toward plain rares). |
 | Sun & Moon, Sword & Shield | 10 | 5 commons, 3 uncommons, 1 reverse holo, 1 rare/hit slot. |
-| Scarlet & Violet, Mega Evolution | 10 | 4 commons, 3 uncommons, 2 reverse holos, 1 rare/hit slot. |
+| Scarlet & Violet, Mega Evolution | 10 | 4 commons, 3 uncommons, 1 reverse holo (C/U/R), 1 reverse slot that upgrades to an Illustration Rare (~1 in 13 packs), Special Illustration Rare (~1 in 87) or Hyper Rare (~1 in 189), and 1 rare slot (Double Rare ~1 in 6, Ultra Rare ~1 in 15, ACE SPEC ~1 in 20). Rarity is rolled first, then a card within it. Rates sit in `SV_ODDS` in `app.js`. |
 | TCG Pocket | 5 | 3 one-diamond, 1 two-diamond, 1 weighted top slot (three/four-diamond, star, crown). |
 | POP | 2 | 1 common/uncommon, 1 rare (sometimes holo). |
 | McDonald's | 4 | 4 cards, last one holo. |

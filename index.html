@@ -7,7 +7,8 @@
 <meta name="description" content="Rip Pokémon booster packs from Base Set 1999 through Mega Evolution. Free play every set, or take on Adventure mode: spin the daily wheel, buy packs, sell your hits, and climb to vintage.">
 <meta name="theme-color" content="#0b0e16">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=20261214-fix11">
+<link rel="stylesheet" href="styles.css?v=20261214-fix12">
+<link rel="stylesheet" href="game.css?v=20261214-fix12">
 </head>
 <body>
 <header class="topbar">
@@ -27,6 +28,7 @@
     <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span>Leaderboard</span></button>
   </nav>
   <div class="stats-chip" id="stats-chip" title="Your free-play collection">0 packs · $0</div>
+  <button class="sound-toggle" id="sound-toggle" type="button" aria-pressed="true" aria-label="Sound on — tap to mute" title="Sound &amp; haptics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="slash" d="M17 9l4 6M21 9l-4 6"/></svg></button>
 </header>
 
 <main>
@@ -101,8 +103,8 @@
     <div class="adv-hero">
       <div>
         <p class="eyebrow">Adventure mode</p>
-        <h2>Spin. Rip. Sell. Climb.</h2>
-        <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, sell your hits at market price, and work your way up to vintage. No real money, ever.</p>
+        <h2>Spin. Rip. Sell. Level up.</h2>
+        <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, clear daily quests, meet wild encounters, sell your hits at market price and level up your trainer. No real money, ever.</p>
         <p class="adv-hub-note">This tab is your Adventure hub — wheel, shop, and collection. Ripping happens on the Rip tab in Adventure mode, where packs are paid from this balance.</p>
         <div class="adv-hero-actions">
           <button class="btn small" id="adv-go-rip">Rip packs in Adventure mode</button>
@@ -125,6 +127,8 @@
       </div>
       <button class="btn small" id="adv-onboard-dismiss">Got it</button>
     </div>
+
+    <section class="panel game-panel" id="adv-game" aria-label="Trainer progress, daily quests and achievements"></section>
 
     <div class="adv-grid">
       <section class="panel wheel-panel">
@@ -151,7 +155,7 @@
     <section class="panel">
       <div class="section-head">
         <h3>Pack shop</h3>
-        <span id="shop-note">Priced close to pack value — good pulls move you up the ladder.</span>
+        <span id="shop-note">Packs return about 70–90% of their price on average — the daily wheel and quests are your income.</span>
       </div>
       <div class="selector-controls">
         <input type="search" id="shop-search" autocomplete="off" placeholder="Search the shop…" aria-label="Search pack shop">
@@ -321,6 +325,7 @@
 </footer>
 
 <div class="toast" id="toast" hidden></div>
-<script src="app.js?v=20261214-fix11"></script>
+<script src="app.js?v=20261214-fix12"></script>
+<script src="game.js?v=20261214-fix12"></script>
 </body>
 </html>
