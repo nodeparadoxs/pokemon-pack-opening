@@ -10,9 +10,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261214-fix13">
-<link rel="stylesheet" href="game.css?v=20261214-fix13">
-<link rel="stylesheet" href="cloud.css?v=20261214-fix13">
+<link rel="stylesheet" href="styles.css?v=20261214-fix14">
+<link rel="stylesheet" href="game.css?v=20261214-fix14">
+<link rel="stylesheet" href="cloud.css?v=20261214-fix14">
 </head>
 <body>
 <header class="topbar">
@@ -148,7 +148,7 @@
         <div><b>1 · Spin</b><span>Free wheel spin every day, $25–$500.</span></div>
         <div><b>2 · Buy packs</b><span>Modern packs are cheap. Vintage is the goal.</span></div>
         <div><b>3 · Sell hits</b><span>Adventure pulls sell at full market price.</span></div>
-        <div><b>4 · Climb</b><span>Turn bulk into a Base Set pack.</span></div>
+        <div><b>4 · Climb</b><span>Save up for vintage — Base Set is the goal.</span></div>
       </div>
       <button class="btn small" id="adv-onboard-dismiss">Got it</button>
     </div>
@@ -185,7 +185,7 @@
     <section class="panel">
       <div class="section-head">
         <h3>Pack shop</h3>
-        <span id="shop-note">Packs return about 70–90% of their price on average — the daily wheel and quests are your income.</span>
+        <span id="shop-note">On average a pack returns about 85% of its price, but the typical pack returns less. The daily wheel and quests are your income.</span>
       </div>
       <div class="selector-controls">
         <input type="search" id="shop-search" autocomplete="off" placeholder="Search the shop…" aria-label="Search pack shop">
@@ -231,7 +231,7 @@
   <section id="view-binder" class="view">
     <div class="section-head big">
       <h2>Your Binder</h2>
-      <span>Free-play pulls, saved in this browser.</span>
+      <span>Free-play and Adventure pulls. Lock a card with ♥ to protect it from bulk selling.</span>
     </div>
     <div class="binder-stats" id="binder-stats"></div>
 
@@ -242,10 +242,23 @@
 
     <div class="selector-controls">
       <select id="binder-set" autocomplete="off" aria-label="Binder set"></select>
+      <select id="binder-source" autocomplete="off" aria-label="Which pulls to show">
+        <option value="both">Free play + Adventure</option>
+        <option value="free">Free play only</option>
+        <option value="adventure">Adventure only</option>
+      </select>
       <select id="binder-filter" autocomplete="off" aria-label="Binder filter">
         <option value="all">All cards</option>
         <option value="owned">Owned</option>
         <option value="missing">Missing</option>
+        <option value="holo">Holo &amp; up (owned)</option>
+        <option value="locked">Locked ♥</option>
+      </select>
+      <select id="binder-sort" autocomplete="off" aria-label="Sort binder">
+        <option value="number">Set number</option>
+        <option value="value">Value (high → low)</option>
+        <option value="rarity">Rarity</option>
+        <option value="name">Name</option>
       </select>
     </div>
     <div class="binder-grid" id="binder-grid"></div>
@@ -282,6 +295,7 @@
       <button class="btn secondary small" id="showcase-next" aria-label="Next binder page">Next →</button>
     </div>
     <p class="hint" id="showcase-hint"></p>
+    <p class="hint showcase-foot">Vintage card art comes from TCGdex, which scans 1st Edition prints. A pull is 1st Edition only when it says <b>1st Ed</b>; everything else is priced as Unlimited.</p>
   </section>
 
   <!-- LEADERBOARD VIEW -->
@@ -355,9 +369,9 @@
 </footer>
 
 <div class="toast" id="toast" hidden></div>
-<script type="module" src="shared/filter.js?v=20261214-fix13"></script>
-<script src="app.js?v=20261214-fix13"></script>
-<script src="game.js?v=20261214-fix13"></script>
-<script src="cloud.js?v=20261214-fix13"></script>
+<script type="module" src="shared/filter.js?v=20261214-fix14"></script>
+<script src="app.js?v=20261214-fix14"></script>
+<script src="game.js?v=20261214-fix14"></script>
+<script src="cloud.js?v=20261214-fix14"></script>
 </body>
 </html>
