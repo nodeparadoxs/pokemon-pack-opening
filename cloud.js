@@ -1,0 +1,385 @@
+/* Accounts, cloud saves and trainer chat (Cloudflare deployment).
+   Talks to the Worker's /api/* routes. On hosts without that backend (the
+   Vercel fallback) /api/health fails and everything here stays hidden, so
+   guest play with localStorage keeps working exactly as before.
+   All chat text is rendered with textContent — never innerHTML — so user
+   input can't inject markup. */
+"use strict";
+const Cloud = (() => {
+  const SAVE_KEYS = ["ppo-collection-v1", "ppo-adventure-v1", "ppo-player-v1", "ppo-ui-v1", "ppo-base-variant", "ppo-sound-v1"];
+  const META_KEY = "ppo-cloud-v1";
+  const CHAT_UI_KEY = "ppo-chat-ui-v1";
+  let enabled = false;
+  let user = null;
+  let lastChatId = 0;
+  let pollTimer = null;
+  let saving = false;
+  const announced = new Set();
+  const q = (s, el = document) => el.querySelector(s);
+  const meta = () => { try { return JSON.parse(localStorage.getItem(META_KEY) || "{}"); } catch { return {}; } };
+  const setMeta = (m) => { try { localStorage.setItem(META_KEY, JSON.stringify(m)); } catch { /* ignore */ } };
+
+  async function api(path, opts = {}) {
+    const res = await fetch(path, { credentials: "same-origin", headers: opts.body ? { "Content-Type": "application/json" } : {}, ...opts,
+      body: opts.body ? JSON.stringify(opts.body) : undefined });
+    let data = null;
+    try { data = await res.json(); } catch { data = null; }
+    return { ok: res.ok, status: res.status, data: data || {} };
+  }
+
+  /* ---------- saves ---------- */
+  function snapshot() {
+    const keys = {};
+    for (const k of SAVE_KEYS) { const v = localStorage.getItem(k); if (v != null) keys[k] = v; }
+    return JSON.stringify({ v: 1, keys, at: Date.now() });
+  }
+  function snapHash(str) {
+    // hash only the game keys (ignore the timestamp) so idle pages don't re-upload
+    const o = JSON.parse(str); const s = JSON.stringify(o.keys);
+    let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return (h >>> 0).toString(36) + ":" + s.length;
+  }
+  function hasLocalProgress() {
+    try {
+      const a = JSON.parse(localStorage.getItem("ppo-adventure-v1") || "null");
+      const c = JSON.parse(localStorage.getItem("ppo-collection-v1") || "null");
+      return !!((a && (a.packsOpened || a.spins || a.balance)) || (c && c.totalPacks));
+    } catch { return false; }
+  }
+  function applySave(save) {
+    let o;
+    try { o = JSON.parse(save.data); } catch { return false; }
+    if (!o || !o.keys) return false;
+    for (const k of SAVE_KEYS) {
+      if (o.keys[k] != null) localStorage.setItem(k, o.keys[k]); else localStorage.removeItem(k);
+    }
+    localStorage.removeItem("ppo-pending-pack-v1");
+    setMeta({ username: user.username, version: save.version, hash: snapHash(save.data), syncedAt: Date.now() });
+    return true;
+  }
+  async function uploadSave(force = false) {
+    if (!user || saving) return;
+    const data = snapshot();
+    const h = snapHash(data);
+    const m = meta();
+    if (!force && m.username === user.username && m.hash === h) return;
+    saving = true;
+    setStatus("Saving…");
+    try {
+      const r = await api("/api/save", { method: "PUT", body: { data, baseVersion: m.username === user.username ? (m.version ?? null) : null, force } });
+      if (r.ok) { setMeta({ username: user.username, version: r.data.version, hash: h, syncedAt: Date.now() }); setStatus("Saved to cloud ✓"); }
+      else if (r.status === 409) await resolveConflict();
+      else setStatus(r.data.error || "Cloud save failed — will retry");
+    } catch { setStatus("Offline — will retry"); }
+    finally { saving = false; }
+  }
+  async function resolveConflict() {
+    const r = await api("/api/save");
+    const s = r.data.save;
+    if (!s) return uploadSave(true);
+    const when = new Date(s.updatedAt).toLocaleString();
+    const useCloud = await confirmBox("Progress changed on another device",
+      "Your cloud save was updated " + when + ". Load that progress here? Choosing ‘Keep this device’ overwrites the cloud with what's on this screen.",
+      "Load cloud save", "Keep this device");
+    if (useCloud) { applySave(s); location.reload(); }
+    else { setMeta({ ...meta(), username: user.username, version: s.version }); await uploadSave(true); }
+  }
+  /* After sign-in: pull the cloud save down (if newer) or push this device up. */
+  async function reconcile(save, freshAccount) {
+    const m = meta();
+    if (!save) { await uploadSave(true); return; }
+    if (m.username === user.username && m.version === save.version) { await uploadSave(); return; }
+    const localDirty = m.username === user.username ? m.hash !== snapHash(snapshot()) : (!freshAccount && hasLocalProgress());
+    if (localDirty && m.username !== user.username) {
+      const useCloud = await confirmBox("Load your saved progress?",
+        "This browser has guest progress too. Load your account's save (last saved " + new Date(save.updatedAt).toLocaleString() + ")? Choosing ‘Keep this device’ replaces the account save with this browser's progress.",
+        "Load account save", "Keep this device");
+      if (!useCloud) { setMeta({ username: user.username, version: save.version }); await uploadSave(true); return; }
+    } else if (localDirty) { await resolveConflict(); return; }
+    applySave(save);
+    toastMsg("Welcome back, " + user.username + " — loading your saved progress…");
+    setTimeout(() => location.reload(), 700);
+  }
+
+  /* ---------- small UI helpers ---------- */
+  function toastMsg(t) { if (typeof toast === "function") toast(t); }
+  function setStatus(t) { const el = q("#acct-status"); if (el) el.textContent = t; }
+  function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function modal() {
+    let m = q("#auth-modal");
+    if (!m) {
+      m = el("div"); m.id = "auth-modal"; m.hidden = true;
+      m.innerHTML = '<div class="am-backdrop" data-close></div><div class="am-card" role="dialog" aria-modal="true" aria-labelledby="am-title"><button class="am-x" data-close aria-label="Close">×</button><div id="am-body"></div></div>';
+      document.body.appendChild(m);
+      m.addEventListener("click", (e) => { if (e.target.hasAttribute("data-close")) closeModal(); });
+      document.addEventListener("keydown", (e) => { if (!m.hidden && e.key === "Escape") closeModal(); });
+    }
+    return m;
+  }
+  function openModal(build) {
+    const m = modal(); const body = q("#am-body", m);
+    body.replaceChildren(); build(body);
+    m.hidden = false; document.body.classList.add("modal-open");
+    const f = body.querySelector("input,button"); if (f) setTimeout(() => f.focus(), 30);
+  }
+  function closeModal() { const m = modal(); m.hidden = true; document.body.classList.remove("modal-open"); }
+  function confirmBox(title, text, yes, no) {
+    return new Promise((resolve) => {
+      openModal((b) => {
+        b.append(el("h3", "am-title", title)); b.lastChild.id = "am-title";
+        b.append(el("p", "am-text", text));
+        const row = el("div", "am-row");
+        const y = el("button", "btn", yes), n = el("button", "btn secondary", no);
+        y.onclick = () => { closeModal(); resolve(true); }; n.onclick = () => { closeModal(); resolve(false); };
+        row.append(y, n); b.append(row);
+      });
+    });
+  }
+  function field(label, type, name, attrs = {}) {
+    const w = el("label", "am-field"); w.append(el("span", null, label));
+    const i = el("input"); i.type = type; i.name = name; Object.assign(i, attrs); w.append(i); return w;
+  }
+  function authForm(mode = "register") {
+    openModal((b) => {
+      const tabs = el("div", "am-tabs"); tabs.setAttribute("role", "tablist");
+      const tReg = el("button", "am-tab" + (mode === "register" ? " active" : ""), "Create account");
+      const tIn = el("button", "am-tab" + (mode === "login" ? " active" : ""), "Sign in");
+      tReg.onclick = () => authForm("register"); tIn.onclick = () => authForm("login");
+      tabs.append(tReg, tIn);
+      const ball = el("div", "am-ball"); ball.setAttribute("aria-hidden", "true");
+      const title = el("h3", "am-title", mode === "register" ? "Save your progress" : "Welcome back, trainer"); title.id = "am-title";
+      const sub = el("p", "am-text", mode === "register" ? "Pick a username and password. Your binder, Adventure cash, cards, quests and stats sync to every device. Email is optional." : "Sign in to load your saved binder and Adventure run.");
+      const form = el("form", "am-form"); form.noValidate = true;
+      form.append(field("Username", "text", "username", { autocomplete: "username", maxLength: 20, minLength: 3, required: true, spellcheck: false, autocapitalize: "off" }));
+      form.append(field("Password", "password", "password", { autocomplete: mode === "register" ? "new-password" : "current-password", minLength: 8, maxLength: 128, required: true }));
+      if (mode === "register") {
+        form.append(field("Email (optional)", "email", "email", { autocomplete: "email", maxLength: 120 }));
+        if (hasLocalProgress()) {
+          const c = el("label", "am-check"); const cb = el("input"); cb.type = "checkbox"; cb.name = "bring"; cb.checked = true;
+          c.append(cb, el("span", null, "Bring this browser's progress into my new account")); form.append(c);
+        }
+      }
+      const msg = el("p", "am-error"); msg.setAttribute("role", "alert");
+      const submit = el("button", "btn am-submit", mode === "register" ? "Create account" : "Sign in"); submit.type = "submit";
+      form.append(msg, submit);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const username = String(fd.get("username") || "").trim();
+        const password = String(fd.get("password") || "");
+        msg.textContent = "";
+        if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{2,19}$/.test(username)) { msg.textContent = "Usernames are 3–20 letters, numbers, _ . or -."; return; }
+        if (mode === "register" && window.PPOFilter && !window.PPOFilter.usernameIsClean(username)) { msg.textContent = "That username isn't allowed — please choose another."; return; }
+        if (password.length < 8) { msg.textContent = "Passwords need at least 8 characters."; return; }
+        submit.disabled = true; submit.textContent = mode === "register" ? "Creating…" : "Signing in…";
+        const body = { username, password };
+        if (mode === "register") { body.email = String(fd.get("email") || "").trim(); if (fd.get("bring") || !hasLocalProgress()) body.save = snapshot(); }
+        const r = await api(mode === "register" ? "/api/register" : "/api/login", { method: "POST", body });
+        submit.disabled = false; submit.textContent = mode === "register" ? "Create account" : "Sign in";
+        if (!r.ok) { msg.textContent = r.data.error || "Something went wrong — try again."; return; }
+        user = r.data.user;
+        closeModal(); renderAccount(); renderChatForm();
+        if (mode === "register") {
+          if (r.data.save) setMeta({ username: user.username, version: r.data.save.version, hash: snapHash(body.save), syncedAt: Date.now() });
+          else { setMeta({ username: user.username, version: null }); }
+          toastMsg("Account created — your progress now saves to the cloud.");
+          if (!r.data.save) await uploadSave(true);
+        } else {
+          const me = await api("/api/me");
+          toastMsg("Signed in as " + user.username);
+          await reconcile(me.data.save, false);
+        }
+      };
+      b.append(ball, tabs, title, sub, form);
+    });
+  }
+  function accountPanel() {
+    openModal((b) => {
+      const t = el("h3", "am-title", user.username); t.id = "am-title";
+      const m = meta();
+      b.append(el("div", "am-avatar", user.username.slice(0, 1).toUpperCase()), t,
+        el("p", "am-text", "Signed in. Your binder, Adventure run, quests and settings sync automatically."),
+        el("p", "am-sub", m.syncedAt ? "Last cloud save: " + new Date(m.syncedAt).toLocaleString() : "Not saved yet"));
+      const row = el("div", "am-row");
+      const s = el("button", "btn", "Save now"); s.onclick = async () => { await uploadSave(true); closeModal(); toastMsg("Saved to the cloud ✓"); };
+      const o = el("button", "btn secondary", "Sign out");
+      o.onclick = async () => { await uploadSave(); await api("/api/logout", { method: "POST" }); user = null; setMeta({}); closeModal(); renderAccount(); renderChatForm(); toastMsg("Signed out — this browser keeps playing as a guest."); };
+      row.append(s, o); b.append(row);
+    });
+  }
+  function renderAccount() {
+    const btn = q("#account-btn");
+    if (!btn) return;
+    btn.hidden = !enabled;
+    btn.replaceChildren();
+    if (user) {
+      btn.append(el("span", "acct-avatar", user.username.slice(0, 1).toUpperCase()), el("span", "acct-name", user.username));
+      btn.setAttribute("aria-label", "Account: " + user.username);
+      btn.classList.add("signed-in");
+    } else {
+      btn.append(el("span", "acct-avatar guest", "?"), el("span", "acct-name", "Sign in"));
+      btn.setAttribute("aria-label", "Sign in or create an account");
+      btn.classList.remove("signed-in");
+    }
+    const cta = q("#cloud-cta");
+    if (cta) cta.hidden = !enabled || !!user;
+  }
+
+  /* ---------- chat ---------- */
+  const COLORS = ["#ffcb05", "#7ae7ff", "#ff8ad8", "#37d67a", "#ff9f43", "#a78bfa", "#5eead4", "#f87171"];
+  const colorFor = (n) => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
+  function timeAgo(t) { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? "now" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d"; }
+  function renderMsg(m) {
+    const li = el("li", "chat-msg " + (m.kind === "hit" ? "hit" : "talk"));
+    li.dataset.id = m.id;
+    if (m.kind === "hit") {
+      if (m.meta && m.meta.image && /^https:\/\/(assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com|images\.pokemontcg\.io)\//.test(m.meta.image)) {
+        const img = el("img", "chat-thumb"); img.src = m.meta.image; img.alt = ""; img.loading = "lazy"; img.onerror = () => img.remove(); li.append(img);
+      }
+      const b = el("div", "chat-body"); b.append(el("span", "chat-hit-tag", "BIG HIT"), el("span", "chat-text", m.text)); li.append(b);
+    } else {
+      const b = el("div", "chat-body");
+      const who = el("b", "chat-user", m.user || "?"); who.style.color = colorFor(m.user || "?");
+      b.append(who, el("span", "chat-text", m.text)); li.append(b);
+    }
+    li.append(el("time", "chat-time", timeAgo(m.at)));
+    return li;
+  }
+  function chatOpen() { const c = q("#chat"); return c && c.classList.contains("open"); }
+  function setChatOpen(open) {
+    const c = q("#chat"); if (!c) return;
+    c.classList.toggle("open", open);
+    q("#chat-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+    try { localStorage.setItem(CHAT_UI_KEY, open ? "open" : "closed"); } catch { /* ignore */ }
+    if (open) { q("#chat-unread").hidden = true; q("#chat-unread").textContent = "0"; scrollChat(true); }
+    schedulePoll(0);
+  }
+  function scrollChat(force) {
+    const list = q("#chat-list"); if (!list) return;
+    const near = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+    if (force || near) list.scrollTop = list.scrollHeight;
+  }
+  async function poll() {
+    if (!enabled) return;
+    try {
+      const r = await api("/api/chat" + (lastChatId ? "?after=" + lastChatId : ""));
+      if (r.ok && Array.isArray(r.data.messages)) {
+        const list = q("#chat-list");
+        let added = 0;
+        for (const m of r.data.messages) {
+          if (m.id <= lastChatId) continue;
+          lastChatId = m.id; list.append(renderMsg(m)); added++;
+          const prev = q("#chat-preview"); if (prev) prev.textContent = m.kind === "hit" ? "✨ " + m.text : (m.user || "") + ": " + m.text;
+        }
+        while (list.children.length > 120) list.firstChild.remove();
+        if (added) {
+          const empty = q("#chat-empty"); if (empty) empty.remove();
+          if (!chatOpen() && lastChatId && r.data.messages.length && poll.primed) { const u = q("#chat-unread"); u.hidden = false; u.textContent = String(Math.min(99, Number(u.textContent || 0) + added)); }
+          scrollChat(!poll.primed);
+        }
+        poll.primed = true;
+      }
+    } catch { /* offline: try again later */ }
+    schedulePoll();
+  }
+  function schedulePoll(delay) {
+    clearTimeout(pollTimer);
+    const hidden = document.visibilityState === "hidden";
+    const d = delay != null ? delay : hidden ? 30000 : chatOpen() ? 4000 : 12000;
+    pollTimer = setTimeout(poll, d);
+  }
+  function renderChatForm() {
+    const form = q("#chat-form"); if (!form) return;
+    const input = q("#chat-input"), send = q("#chat-send"), join = q("#chat-join");
+    const signedIn = !!user;
+    input.disabled = !signedIn; send.disabled = !signedIn; join.hidden = signedIn;
+    input.placeholder = signedIn ? "Say hi, brag about a pull… (200 max)" : "Sign in to chat with other trainers";
+  }
+  async function sendChat(e) {
+    e.preventDefault();
+    const input = q("#chat-input"), err = q("#chat-error");
+    const text = input.value.trim();
+    err.textContent = "";
+    if (!text) return;
+    if (text.length > 200) { err.textContent = "200 characters max."; return; }
+    q("#chat-send").disabled = true;
+    const r = await api("/api/chat", { method: "POST", body: { text } });
+    q("#chat-send").disabled = false;
+    if (!r.ok) { err.textContent = r.data.error || "Couldn't send — try again."; return; }
+    input.value = ""; q("#chat-count").textContent = "0/200";
+    if (r.data.filtered) err.textContent = "Some words were masked by the language filter.";
+    schedulePoll(0);
+  }
+  function buildChat() {
+    const c = q("#chat"); if (!c) return;
+    c.hidden = false;
+    q("#chat-toggle").addEventListener("click", () => setChatOpen(!chatOpen()));
+    q("#chat-form").addEventListener("submit", sendChat);
+    q("#chat-join").addEventListener("click", () => authForm("register"));
+    const input = q("#chat-input");
+    input.addEventListener("input", () => {
+      q("#chat-count").textContent = input.value.length + "/200";
+      const w = q("#chat-error");
+      if (window.PPOFilter && window.PPOFilter.hasProfanity(input.value)) w.textContent = "Heads up: the language filter will mask some of that.";
+      else if (w.textContent.startsWith("Heads up")) w.textContent = "";
+    });
+    let pref = null; try { pref = localStorage.getItem(CHAT_UI_KEY); } catch { /* ignore */ }
+    setChatOpen(pref ? pref === "open" : !matchMedia("(max-width: 640px)").matches);
+    document.addEventListener("visibilitychange", () => schedulePoll(document.visibilityState === "visible" ? 0 : undefined));
+    renderChatForm();
+  }
+
+  /* ---------- hit announcements ---------- */
+  function announcePack(set, pulls, packId) {
+    if (!enabled || !set || !pulls || !pulls.length) return;
+    const key = packId || pulls.map((p) => p.card.id).join(",");
+    if (announced.has(key)) return;
+    announced.add(key);
+    let best = null;
+    for (const p of pulls) {
+      const t = tier(p.card.rarity);
+      const v = cardValue(p.price, p.card.rarity, set.serie);
+      if (!(t >= 92 || v >= 20)) continue;
+      const score = v + t;
+      if (!best || score > best.score) best = { p, v, score };
+    }
+    if (!best) return;
+    const p = best.p;
+    const setName = set.id === "promovault" ? (PROMO_SET_NAMES[p.card.setId] || "Promo Vault") : set.name;
+    api("/api/hit", { method: "POST", body: { card: p.card.name, set: setName, rarity: p.card.rarity || "", price: Math.round(best.v * 100) / 100, image: imgUrl(p.card, "low") || "" } })
+      .then(() => schedulePoll(300)).catch(() => {});
+  }
+
+  /* ---------- boot ---------- */
+  async function init() {
+    let health = null;
+    try { const r = await fetch("/api/health", { credentials: "same-origin" }); health = r.ok ? await r.json() : null; } catch { health = null; }
+    if (!health || !health.ok) return; // no backend here (e.g. the Vercel fallback): guest-only, chat hidden
+    enabled = true;
+    document.body.classList.add("has-cloud");
+    const btn = q("#account-btn");
+    if (btn) btn.addEventListener("click", () => (user ? accountPanel() : authForm("register")));
+    const ctaBtn = q("#cloud-cta-btn"); if (ctaBtn) ctaBtn.addEventListener("click", () => authForm("register"));
+    const ctaIn = q("#cloud-cta-login"); if (ctaIn) ctaIn.addEventListener("click", () => authForm("login"));
+    buildChat();
+    const me = await api("/api/me");
+    user = me.data.user || null;
+    renderAccount(); renderChatForm();
+    if (user) await reconcile(me.data.save, false);
+    setInterval(() => { if (user && document.visibilityState === "visible") uploadSave(); }, 15000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && user) uploadSave(); });
+    window.addEventListener("pagehide", () => {
+      if (!user) return;
+      const data = snapshot(); const m = meta();
+      if (m.hash === snapHash(data) || data.length > 60000 || !navigator.sendBeacon) return;
+      const sent = navigator.sendBeacon("/api/save", new Blob([JSON.stringify({ data, baseVersion: m.version ?? null })], { type: "application/json" }));
+      if (sent && m.version != null) setMeta({ ...m, version: m.version + 1, hash: snapHash(data), syncedAt: Date.now() }); // optimistic: the beacon bumps the server version
+    });
+    poll();
+  }
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
+  }
+  return { announcePack, uploadSave, authForm, get user() { return user; }, get enabled() { return enabled; }, snapshot };
+})();
+if (typeof window !== "undefined") window.Cloud = Cloud;

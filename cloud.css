@@ -1,0 +1,139 @@
+/* Accounts, trainer chat, auth modal + a cohesive "game UI" pass.
+   Loaded after styles.css and game.css. */
+:root{--display:"Fredoka","Baloo 2",system-ui,-apple-system,"Segoe UI",sans-serif;--chat-h:230px}
+
+/* ---------- typography: rounded display face for headings & buttons ---------- */
+h1,h2,h3,.brand h1,.btn,.tab span,.wallet-amount,.lvl-badge b,.tc-title,.reveal-count,.summary h3,.chat-bar b,.am-title{font-family:var(--display);letter-spacing:.005em}
+h2{font-weight:700}
+.btn{font-weight:700;letter-spacing:.02em}
+
+/* ---------- header ---------- */
+.topbar{
+  background:linear-gradient(180deg,rgba(16,20,36,.94),rgba(11,14,22,.9));
+  border-bottom:1px solid transparent;
+  border-image:linear-gradient(90deg,transparent,rgba(245,197,24,.55),rgba(227,53,13,.45),transparent) 1;
+  box-shadow:0 8px 30px rgba(0,0,0,.35);
+}
+.brand .ball{box-shadow:0 0 0 3px rgba(255,255,255,.06),0 0 18px rgba(227,53,13,.45);animation:ball-wobble 6s ease-in-out infinite}
+@keyframes ball-wobble{0%,88%,100%{transform:rotate(0)}91%{transform:rotate(-14deg)}94%{transform:rotate(12deg)}97%{transform:rotate(-6deg)}}
+.brand h1{font-size:1.25rem;background:linear-gradient(90deg,#fff,#ffe58a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tab.active{box-shadow:0 6px 18px rgba(245,197,24,.35),inset 0 -2px 0 rgba(0,0,0,.18)}
+.account-btn{
+  display:inline-flex;align-items:center;gap:.5rem;height:44px;padding:0 .9rem 0 .35rem;flex:none;
+  border-radius:999px;border:1px solid var(--line-strong);background:linear-gradient(180deg,var(--surface-2),var(--surface));
+  font-weight:700;font-size:.88rem;transition:border-color .2s,transform .15s var(--spring);
+}
+.account-btn:hover{border-color:var(--accent);transform:translateY(-1px)}
+.account-btn[hidden]{display:none}
+.acct-avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-family:var(--display);font-weight:700;
+  background:linear-gradient(135deg,#f5c518,#e3350d);color:#1c1200}
+.acct-avatar.guest{background:var(--surface-3);color:var(--muted)}
+.account-btn.signed-in{border-color:rgba(245,197,24,.55)}
+.acct-name{max-width:12ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ---------- trainer chat ---------- */
+.chat{max-width:1080px;margin:.7rem auto 0;padding:0 1rem;position:relative;z-index:20}
+.chat[hidden]{display:none}
+.chat-bar{
+  width:100%;display:flex;align-items:center;gap:.7rem;padding:.6rem 1rem;min-height:48px;text-align:left;
+  border-radius:var(--r-lg);border:1px solid var(--line-strong);
+  background:linear-gradient(90deg,rgba(122,75,255,.22),rgba(18,23,38,.92) 40%,rgba(0,168,168,.14));
+  box-shadow:var(--shadow-1);transition:border-color .2s;
+}
+.chat.open .chat-bar{border-bottom-left-radius:0;border-bottom-right-radius:0}
+.chat-bar:hover{border-color:var(--accent)}
+.chat-live{width:9px;height:9px;border-radius:50%;background:var(--good);box-shadow:0 0 0 0 rgba(62,207,122,.6);animation:live 2s infinite;flex:none}
+@keyframes live{70%{box-shadow:0 0 0 8px rgba(62,207,122,0)}100%{box-shadow:0 0 0 0 rgba(62,207,122,0)}}
+.chat-bar b{font-size:.95rem;flex:none}
+.chat-preview{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.85rem}
+.chat-unread{min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:var(--red);color:#fff;font-size:.72rem;font-weight:800;display:grid;place-items:center}
+.chat-unread[hidden]{display:none}
+.chat-caret{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;transition:transform .25s var(--ease);flex:none}
+.chat.open .chat-caret{transform:rotate(180deg)}
+.chat-panel{display:none;border:1px solid var(--line-strong);border-top:none;border-radius:0 0 var(--r-lg) var(--r-lg);
+  background:rgba(12,16,28,.94);backdrop-filter:blur(10px);overflow:hidden}
+.chat.open .chat-panel{display:block;animation:view-in .25s var(--ease)}
+.chat-list{list-style:none;margin:0;padding:.6rem .8rem;height:var(--chat-h);overflow-y:auto;display:flex;flex-direction:column;gap:.35rem;scrollbar-width:thin}
+.chat-empty{color:var(--faint);font-size:.85rem;margin:auto;text-align:center}
+.chat-msg{display:flex;gap:.6rem;align-items:flex-start;padding:.35rem .55rem;border-radius:10px;font-size:.88rem;line-height:1.35;animation:badge-pop .35s var(--spring)}
+.chat-msg.talk:hover{background:rgba(255,255,255,.03)}
+.chat-body{flex:1;min-width:0;overflow-wrap:anywhere}
+.chat-user{margin-right:.45rem}
+.chat-time{color:var(--faint);font-size:.7rem;flex:none;margin-top:.15rem}
+.chat-msg.hit{background:linear-gradient(90deg,rgba(245,197,24,.16),rgba(255,138,216,.08));border:1px solid rgba(245,197,24,.35)}
+.chat-msg.hit .chat-text{color:#ffe58a;font-weight:600}
+.chat-hit-tag{display:inline-block;margin-right:.45rem;padding:.05rem .45rem;border-radius:6px;font-size:.62rem;font-weight:900;letter-spacing:.1em;
+  background:linear-gradient(90deg,#ffd76e,#ff8ad8);color:#2a1030;vertical-align:.1em}
+.chat-thumb{width:34px;height:47px;object-fit:cover;border-radius:4px;flex:none;box-shadow:0 2px 8px rgba(0,0,0,.5)}
+.chat-form{display:flex;gap:.5rem;align-items:center;padding:.6rem .8rem;border-top:1px solid var(--line)}
+.chat-form input{flex:1;min-width:0;border-radius:999px}
+.chat-form input:disabled{opacity:.6}
+.chat-count{color:var(--faint);font-size:.72rem;font-variant-numeric:tabular-nums;flex:none}
+.chat-form [hidden]{display:none}
+.chat-error{margin:0;padding:0 .9rem .5rem;font-size:.78rem;color:var(--danger);min-height:0}
+.chat-error:empty{display:none}
+
+/* ---------- guest call-to-action ---------- */
+.cloud-cta{display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin:1rem 0;padding:.9rem 1.1rem;border-radius:var(--r-lg);
+  background:linear-gradient(110deg,rgba(62,207,122,.14),rgba(18,23,38,.8));border:1px solid rgba(62,207,122,.4)}
+.cloud-cta[hidden]{display:none}
+.cloud-cta>div:first-child{flex:1 1 280px;font-size:.9rem;color:var(--muted)}
+.cloud-cta b{color:var(--text)}
+.cloud-cta-actions{display:flex;gap:.8rem;align-items:center}
+
+/* ---------- auth modal ---------- */
+#auth-modal{position:fixed;inset:0;z-index:210;display:grid;place-items:center;padding:1rem}
+#auth-modal[hidden]{display:none}
+.am-backdrop{position:absolute;inset:0;background:rgba(5,7,14,.75);backdrop-filter:blur(5px)}
+.am-card{position:relative;width:min(420px,100%);max-height:calc(100dvh - 2rem);overflow:auto;padding:1.6rem 1.4rem 1.4rem;border-radius:var(--r-xl);
+  background:radial-gradient(400px 200px at 50% -40px,rgba(245,197,24,.18),transparent 70%),linear-gradient(170deg,var(--surface-3),var(--surface));
+  border:1px solid var(--line-strong);box-shadow:0 30px 80px rgba(0,0,0,.6);animation:card-in .35s var(--spring)}
+.am-x{position:absolute;top:.6rem;right:.8rem;width:36px;height:36px;border-radius:50%;font-size:1.4rem;color:var(--muted)}
+.am-x:hover{background:var(--surface-3);color:var(--text)}
+.am-ball{width:54px;height:54px;margin:0 auto .6rem;border-radius:50%;position:relative;overflow:hidden;
+  background:linear-gradient(180deg,#e3350d 0 47%,#111 47% 53%,#f3f4f8 53%);box-shadow:0 8px 24px rgba(227,53,13,.35);animation:gm-bob 2s ease-in-out infinite}
+.am-ball::after{content:"";position:absolute;left:50%;top:50%;width:16px;height:16px;margin:-8px;border-radius:50%;background:#f3f4f8;border:3px solid #111}
+.am-avatar{width:64px;height:64px;margin:0 auto .6rem;border-radius:50%;display:grid;place-items:center;font-family:var(--display);font-size:1.8rem;font-weight:700;
+  background:linear-gradient(135deg,#f5c518,#e3350d);color:#1c1200}
+.am-tabs{display:flex;gap:.3rem;padding:.25rem;margin:0 auto .9rem;border-radius:999px;background:rgba(0,0,0,.25);border:1px solid var(--line);width:max-content}
+.am-tab{padding:.45rem 1rem;border-radius:999px;font-weight:700;font-size:.85rem;color:var(--muted)}
+.am-tab.active{background:var(--accent);color:var(--accent-ink)}
+.am-title{text-align:center;margin:.2rem 0 .3rem;font-size:1.4rem}
+.am-text{text-align:center;color:var(--muted);font-size:.9rem;margin:0 0 1rem}
+.am-sub{text-align:center;color:var(--faint);font-size:.8rem;margin:-.5rem 0 1rem}
+.am-form{display:grid;gap:.75rem}
+.am-field{display:grid;gap:.3rem;font-size:.8rem;font-weight:700;color:var(--muted)}
+.am-field input{border-radius:var(--r-md)}
+.am-check{display:flex;gap:.55rem;align-items:center;font-size:.85rem;color:var(--muted)}
+.am-check input{width:18px;height:18px;min-height:0;accent-color:var(--accent)}
+.am-error{margin:0;color:var(--danger);font-size:.85rem;min-height:1.1em}
+.am-submit{width:100%}
+.am-row{display:grid;gap:.6rem}
+
+/* ---------- shop & panels polish ---------- */
+.panel{box-shadow:0 10px 30px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.04)}
+.section-head h3{display:flex;align-items:center;gap:.5rem}
+.section-head h3::before{content:"";width:6px;height:18px;border-radius:3px;background:linear-gradient(180deg,var(--accent),var(--red))}
+.ach-wrap summary h3::before{content:none}
+.shop-card{background:linear-gradient(180deg,rgba(29,39,69,.6),rgba(18,23,38,.9))}
+.shop-price{font-family:var(--display);box-shadow:0 4px 12px rgba(245,197,24,.3)}
+.wallet{background:radial-gradient(260px 120px at 70% 0,rgba(245,197,24,.18),transparent 70%),var(--surface)}
+.wallet-amount{text-shadow:0 0 24px rgba(245,197,24,.35)}
+
+/* ---------- mobile ---------- */
+@media (max-width:880px){.acct-name{display:none}.account-btn{padding:0 .35rem}}
+@media (max-width:640px){
+  :root{--chat-h:46vh}
+  .chat{padding:0 .8rem;margin-top:.5rem}
+  .chat-bar{padding:.5rem .8rem}
+  .chat-count{display:none}
+  .chat-form .btn.small{padding-left:.8rem;padding-right:.8rem}
+}
+@media (prefers-reduced-motion:reduce){.brand .ball,.chat-live,.am-ball{animation:none!important}}
+
+/* backdrop-filter on the sticky header makes it the containing block for the
+   fixed bottom tab bar on phones (the bar ended up glued to the header and covered
+   the account button) — drop the blur on small screens and go opaque instead. */
+@media (max-width:640px){
+  .topbar{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(180deg,rgba(16,20,36,.98),rgba(11,14,22,.97))}
+}

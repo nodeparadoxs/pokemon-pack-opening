@@ -56,15 +56,20 @@ Adventure player.
   - **Achievements** (30), an **Era passport** (stamp every era you rip), a **pack log** with profit/loss
     per pack, and **drought counters** ("packs since last holo / ultra rare"). All of it lives in the
     `adventure.game` object inside the existing `ppo-adventure-v1` save.
-  - **Pack shop**: packs are priced so the average pack returns about 70–90% of its price, so a
-    good pull actually moves you up the ladder and the daily wheel is the income engine —
-    per-set prices from the 2026-12-14 economy audit (`ECONOMY_AUDIT.md`):
-    3,000 simulated packs/set, real-life odds: target EV/price ~0.70–0.90 (packs mostly
-    even-or-loss; the daily wheel is the income engine). TCG Pocket $2, McDonald's
-    $1–15 by year, modern sets $4–24, vintage climbing to Skyridge $500 / Dragon Vault
-    $480, Base Set $150. Eras with no market data in TCGdex (DP, most XY, late EX)
-    are $4 bargain packs, honest to what their pulls sell for. Packs you can't afford are locked with a
-    "need $X more" label. A typical $25–75 wheel spin buys a satisfying session of modern packs.
+  - **Pack shop**: every pack is priced so the *average* pack returns about 85% of its price
+    (`data/pack-stats.json`, rebuilt from 4,000 simulated packs per set — see `ECONOMY_AUDIT.md`).
+    Each shop card shows the average and typical (median) pack value and the rarest hit odds; the
+    Rip tab shows the full line ("Average pack value $X · typical pack $Y · N% of packs are worth
+    more than the price · Odds: …"). The typical pack is well under the average because a few big
+    hits carry it — the copy says so. Promo Vault stays the generous once-a-day treat. Packs you
+    can't afford are locked with a "need $X more" label.
+  - **Vintage pricing**: WOTC cards are priced by print — Unlimited and 1st Edition use their own
+    TCGplayer rows, raw vintage uses the lower of market and mid, and 1st Edition only rolls (~3% of
+    packs) in sets that had a 1st Edition run (not Base Set 2, Legendary Collection, Southern Islands).
+  - **Favorites / locks**: tap ♡ on an Adventure card (or in the Binder) to lock it — locked cards
+    never go in Sell duplicates / bulk / everything / sell pulls.
+  - **Binder**: shows free-play *and* Adventure pulls (or either), with sort (number, value, rarity,
+    name) and filters (owned, missing, holo & up, locked). Tap any card to zoom with a holo tilt.
   - **Selling**: Adventure pulls sell at 100% of TCGplayer market price — individually, duplicates-only,
     bulk (under $5), or everything. Cards with no market listing in the data source sell at a
     rarity-based floor ($0.10 common → $15 secret-tier), labeled "est. floor" in the UI.

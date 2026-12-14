@@ -252,6 +252,7 @@ const Game = (() => {
     saveAdventure();
   }
   function onSell(count, total) {
+    lastSellAt = Date.now(); cancelEncounter(); // selling must never be interrupted by a popup
     const s = S();
     void total;
     ensureQuests();
@@ -357,8 +358,10 @@ const Game = (() => {
     if (!m) {
       m = document.createElement("div");
       m.id = "game-modal"; m.hidden = true;
-      m.innerHTML = '<div class="gm-backdrop"></div><div class="gm-card" role="dialog" aria-modal="true" aria-labelledby="gm-title"><div id="gm-body"></div></div>';
+      m.innerHTML = '<div class="gm-backdrop" data-gm-dismiss></div><div class="gm-card" role="dialog" aria-modal="true" aria-labelledby="gm-title"><div id="gm-body"></div></div>';
       document.body.appendChild(m);
+      // tapping outside the card always gets you out (same as Escape / passing)
+      m.addEventListener("click", (e) => { if (e.target.closest("[data-gm-dismiss]") && m._esc) m._esc(); });
     }
     return m;
   }
@@ -412,16 +415,24 @@ const Game = (() => {
     document.querySelectorAll("#gm-body [data-ch]").forEach((b) => b.addEventListener("click", () => choose(ev.choices[+b.dataset.ch])));
     chime(1); buzz([12, 30, 12]);
   }
+  let encTimer = null, lastSellAt = 0;
+  function cancelEncounter() { if (encTimer) { clearTimeout(encTimer); encTimer = null; } }
   function maybeEncounter(packId) {
     const s = S();
     if (s.encPack === packId) return;
+    if (Date.now() - lastSellAt < 8000) return; // never right after a sale
     s.encPack = packId;
     const due = s.sinceEnc >= 6 || (s.sinceEnc >= 2 && Math.random() < 0.3) || (s.stats.encounters === 0 && adventure.packsOpened >= 3);
     if (!due) return;
     const pool = ENCOUNTERS.filter((e) => !e.ok || e.ok());
     const ev = pool[Math.floor(Math.random() * pool.length)];
-    setTimeout(() => {
+    cancelEncounter();
+    encTimer = setTimeout(() => {
+      encTimer = null;
       if (!packState || packState.id !== packId || packState.phase !== "summary") return;
+      if (Date.now() - lastSellAt < 8000) return;            // a sell flow started meanwhile
+      if (document.body.classList.contains("modal-open")) return;
+      if (document.hidden || !(document.getElementById("view-rip") || {classList:{contains:()=>true}}).classList.contains("active")) return;
       showEncounter(ev);
     }, 1100);
   }

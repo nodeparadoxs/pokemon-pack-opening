@@ -7,8 +7,12 @@
 <meta name="description" content="Rip Pokémon booster packs from Base Set 1999 through Mega Evolution. Free play every set, or take on Adventure mode: spin the daily wheel, buy packs, sell your hits, and climb to vintage.">
 <meta name="theme-color" content="#0b0e16">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="styles.css?v=20261214-fix12">
-<link rel="stylesheet" href="game.css?v=20261214-fix12">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="styles.css?v=20261214-fix14">
+<link rel="stylesheet" href="game.css?v=20261214-fix14">
+<link rel="stylesheet" href="cloud.css?v=20261214-fix14">
 </head>
 <body>
 <header class="topbar">
@@ -28,8 +32,29 @@
     <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span>Leaderboard</span></button>
   </nav>
   <div class="stats-chip" id="stats-chip" title="Your free-play collection">0 packs · $0</div>
+  <button class="account-btn" id="account-btn" type="button" hidden aria-label="Sign in or create an account"><span class="acct-avatar guest">?</span><span class="acct-name">Sign in</span></button>
   <button class="sound-toggle" id="sound-toggle" type="button" aria-pressed="true" aria-label="Sound on — tap to mute" title="Sound &amp; haptics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="slash" d="M17 9l4 6M21 9l-4 6"/></svg></button>
 </header>
+
+<section class="chat" id="chat" hidden aria-label="Trainer chat">
+  <button class="chat-bar" id="chat-toggle" type="button" aria-expanded="false" aria-controls="chat-panel">
+    <span class="chat-live" aria-hidden="true"></span>
+    <b>Trainer chat</b>
+    <span class="chat-preview" id="chat-preview">Big hits from every trainer show up here.</span>
+    <span class="chat-unread" id="chat-unread" hidden>0</span>
+    <svg class="chat-caret" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+  </button>
+  <div class="chat-panel" id="chat-panel">
+    <ul class="chat-list" id="chat-list" aria-live="polite" aria-relevant="additions"><li class="chat-empty" id="chat-empty">No messages yet — rip a big hit to get on the board!</li></ul>
+    <form class="chat-form" id="chat-form" autocomplete="off">
+      <input id="chat-input" maxlength="200" aria-label="Chat message" placeholder="Sign in to chat with other trainers" disabled>
+      <span class="chat-count" id="chat-count">0/200</span>
+      <button class="btn small" id="chat-send" type="submit" disabled>Send</button>
+      <button class="btn secondary small" id="chat-join" type="button">Sign in to chat</button>
+    </form>
+    <p class="chat-error" id="chat-error" role="status"></p>
+  </div>
+</section>
 
 <main>
   <!-- RIP VIEW -->
@@ -123,9 +148,14 @@
         <div><b>1 · Spin</b><span>Free wheel spin every day, $25–$500.</span></div>
         <div><b>2 · Buy packs</b><span>Modern packs are cheap. Vintage is the goal.</span></div>
         <div><b>3 · Sell hits</b><span>Adventure pulls sell at full market price.</span></div>
-        <div><b>4 · Climb</b><span>Turn bulk into a Base Set pack.</span></div>
+        <div><b>4 · Climb</b><span>Save up for vintage — Base Set is the goal.</span></div>
       </div>
       <button class="btn small" id="adv-onboard-dismiss">Got it</button>
+    </div>
+
+    <div class="cloud-cta" id="cloud-cta" hidden>
+      <div><b>Playing as a guest.</b> Create a free account to save your cash, cards, quests and stats across devices — your current progress comes with you.</div>
+      <div class="cloud-cta-actions"><button class="btn small" id="cloud-cta-btn" type="button">Save my progress</button><button class="link-btn" id="cloud-cta-login" type="button">I have an account</button></div>
     </div>
 
     <section class="panel game-panel" id="adv-game" aria-label="Trainer progress, daily quests and achievements"></section>
@@ -155,7 +185,7 @@
     <section class="panel">
       <div class="section-head">
         <h3>Pack shop</h3>
-        <span id="shop-note">Packs return about 70–90% of their price on average — the daily wheel and quests are your income.</span>
+        <span id="shop-note">On average a pack returns about 85% of its price, but the typical pack returns less. The daily wheel and quests are your income.</span>
       </div>
       <div class="selector-controls">
         <input type="search" id="shop-search" autocomplete="off" placeholder="Search the shop…" aria-label="Search pack shop">
@@ -201,7 +231,7 @@
   <section id="view-binder" class="view">
     <div class="section-head big">
       <h2>Your Binder</h2>
-      <span>Free-play pulls, saved in this browser.</span>
+      <span>Free-play and Adventure pulls. Lock a card with ♥ to protect it from bulk selling.</span>
     </div>
     <div class="binder-stats" id="binder-stats"></div>
 
@@ -212,10 +242,23 @@
 
     <div class="selector-controls">
       <select id="binder-set" autocomplete="off" aria-label="Binder set"></select>
+      <select id="binder-source" autocomplete="off" aria-label="Which pulls to show">
+        <option value="both">Free play + Adventure</option>
+        <option value="free">Free play only</option>
+        <option value="adventure">Adventure only</option>
+      </select>
       <select id="binder-filter" autocomplete="off" aria-label="Binder filter">
         <option value="all">All cards</option>
         <option value="owned">Owned</option>
         <option value="missing">Missing</option>
+        <option value="holo">Holo &amp; up (owned)</option>
+        <option value="locked">Locked ♥</option>
+      </select>
+      <select id="binder-sort" autocomplete="off" aria-label="Sort binder">
+        <option value="number">Set number</option>
+        <option value="value">Value (high → low)</option>
+        <option value="rarity">Rarity</option>
+        <option value="name">Name</option>
       </select>
     </div>
     <div class="binder-grid" id="binder-grid"></div>
@@ -252,6 +295,7 @@
       <button class="btn secondary small" id="showcase-next" aria-label="Next binder page">Next →</button>
     </div>
     <p class="hint" id="showcase-hint"></p>
+    <p class="hint showcase-foot">Vintage card art comes from TCGdex, which scans 1st Edition prints. A pull is 1st Edition only when it says <b>1st Ed</b>; everything else is priced as Unlimited.</p>
   </section>
 
   <!-- LEADERBOARD VIEW -->
@@ -325,7 +369,9 @@
 </footer>
 
 <div class="toast" id="toast" hidden></div>
-<script src="app.js?v=20261214-fix12"></script>
-<script src="game.js?v=20261214-fix12"></script>
+<script type="module" src="shared/filter.js?v=20261214-fix14"></script>
+<script src="app.js?v=20261214-fix14"></script>
+<script src="game.js?v=20261214-fix14"></script>
+<script src="cloud.js?v=20261214-fix14"></script>
 </body>
 </html>
