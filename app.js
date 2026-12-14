@@ -203,19 +203,59 @@ function sizedImage(image, size = "high") {
   if (!image) return null;
   return /\.(?:jpe?g|png|webp)(?:\?.*)?$/i.test(image) ? image : `${image}/${size}.webp`;
 }
-function imgUrl(card, size = "high") {
+/* Baked fallback scans (data/image-fallbacks.json, loaded in init):
+   ~1,180 cards have no image in TCGdex (Classic Collection reprints,
+   Trainer/Galarian Galleries, Shiny Vault, McDonald's, MEP promos…).
+   The map points each at a verified scan — the real asset where one
+   exists under a variant path, else TCGplayer's CDN, else the same
+   card's original printing. A hit should never render blank. */
+let IMAGE_FALLBACKS = {};
+function resolveImage(card) {
   if (!card) return null;
-  return sizedImage(IMAGE_OVERRIDES[card.id] || card.image, size);
+  return IMAGE_OVERRIDES[card.id] || card.image || IMAGE_FALLBACKS[card.id] || null;
 }
-function cardFrontHTML(card, size = "high") {
+function imgUrl(card, size = "high") {
+  return sizedImage(resolveImage(card), size);
+}
+function fallbackImgUrl(card, size = "high") {
+  if (!card) return null;
+  const primary = IMAGE_OVERRIDES[card.id] || card.image;
+  const fb = IMAGE_FALLBACKS[card.id];
+  if (!fb || fb === primary) return null;
+  return sizedImage(fb, size);
+}
+function cardFrontHTML(card, size = "high", eager = false) {
   const u = imgUrl(card, size);
-  if (u) return `<img class="cardface" draggable="false" src="${esc(u)}" alt="${esc(card.name)}" loading="lazy" onerror="this.outerHTML=window.__placeholder('${esc(card.name).replace(/'/g, "\\'")}','${esc(card.localId || "")}')">`;
-  return placeholderHTML(card.name, card.localId);
+  if (!u) return placeholderHTML(card.name, card.localId, card.rarity, card.setId);
+  const fb = fallbackImgUrl(card, size);
+  return `<img class="cardface" draggable="false" src="${esc(u)}" alt="${esc(card.name)}"` +
+    ` loading="${eager ? "eager" : "lazy"}"${eager ? ' fetchpriority="high"' : ""}` +
+    (fb ? ` data-fb="${esc(fb)}"` : "") +
+    ` data-name="${esc(card.name)}" data-local="${esc(card.localId || "")}"` +
+    ` data-rarity="${esc(card.rarity || "")}" data-set="${esc(card.setId || "")}"` +
+    ` onerror="window.__imgFallback(this)">`;
 }
-function placeholderHTML(name, localId) {
-  return `<div class="cardface-placeholder"><b>${esc(name)}</b><span>#${esc(localId || "?")} · no scan available</span></div>`;
+/* Primary 404s (rare, e.g. dc1-1) -> baked fallback scan -> styled
+   placeholder. data-fb is cleared before retrying so it can't loop. */
+function imgFallback(el) {
+  const fb = el.getAttribute("data-fb");
+  if (fb) { el.removeAttribute("data-fb"); el.src = fb; return; }
+  el.outerHTML = placeholderHTML(el.getAttribute("data-name"), el.getAttribute("data-local"),
+    el.getAttribute("data-rarity"), el.getAttribute("data-set"));
 }
-if (typeof window !== "undefined") window.__placeholder = placeholderHTML;
+function placeholderHTML(name, localId, rarity, setId) {
+  const set = setId && typeof SETS !== "undefined" ? SETS.find((s) => s.id === setId) : null;
+  return `<div class="cardface-placeholder" role="img" aria-label="${esc(name || "Card")} (no scan available)">
+    <div class="ph-frame">
+      <div class="ph-ball" aria-hidden="true"></div>
+      <b>${esc(name || "Unknown card")}</b>
+      ${rarity && rarity !== "None" ? `<span class="ph-rarity">${esc(rarity)}</span>` : ""}
+      <span>#${esc(localId || "?")}${set ? ` · ${esc(set.name)}` : ""}</span>
+      <span class="ph-note">No scan available</span>
+    </div>
+  </div>`;
+}
+if (typeof window !== "undefined") { window.__placeholder = placeholderHTML; window.__imgFallback = imgFallback; }
 const CARD_BACK_URL = "https://tcg.pokemon.com/assets/img/global/tcg-card-back-2x.jpg";
 function cardBackRender(pocket) {
   return `<div class="cardback${pocket ? " pocket" : ""}" aria-label="Card back">
@@ -524,7 +564,7 @@ async function fetchCardsForSet(set) {
     const data = await gql(`{ cards(filters:{id:"${id}-"}, pagination:{page:1, itemsPerPage:500}) {
       id name rarity localId image variants { holo normal reverse firstEdition } set { id } } }`);
     for (const c of data.cards || []) {
-      if (c.set && c.set.id === id) all.push({ ...c, setId: id, image: IMAGE_OVERRIDES[c.id] || c.image });
+      if (c.set && c.set.id === id) all.push({ ...c, setId: id, image: IMAGE_OVERRIDES[c.id] || c.image || IMAGE_FALLBACKS[c.id] || null });
     }
   }
   if (!all.length) throw new Error("No cards returned for " + set.name);
@@ -738,13 +778,14 @@ function packArt(set) {
     return { image: v.image, name: v.name, foil: v.foil };
   }
   const chase = set.chase || {};
-  return { image: IMAGE_OVERRIDES[chase.id] || chase.image, name: chase.name, foil: null };
+  return { image: resolveImage(chase), fallback: IMAGE_FALLBACKS[chase.id] || null, name: chase.name, foil: null };
 }
 function packHTML(set, mini = false) {
   const art = packArt(set);
   const logo = set.logo ? `<img class="pack-logo" draggable="false" src="${esc(set.logo)}.webp" alt="${esc(set.name)} logo" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()">` : "";
+  const artFb = art.fallback ? sizedImage(art.fallback, mini ? "low" : "high") : null;
   const artImg = art.image
-    ? `<div class="pack-art"><img draggable="false" src="${esc(sizedImage(art.image, mini ? "low" : "high"))}" alt="${esc(art.name || set.name)} artwork" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()"></div>` : "";
+    ? `<div class="pack-art"><img draggable="false" src="${esc(sizedImage(art.image, mini ? "low" : "high"))}" alt="${esc(art.name || set.name)} artwork" ${mini ? 'loading="lazy"' : ""}${artFb ? ` data-fb="${esc(artFb)}"` : ""} onerror="if(this.dataset.fb){this.src=this.dataset.fb;delete this.dataset.fb}else{this.remove()}"></div>` : "";
   const symbol = set.symbol ? `<img class="pack-symbol" draggable="false" src="${esc(set.symbol)}.webp" alt="" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()">` : "";
   return `
     ${artImg}
@@ -1006,7 +1047,7 @@ function showReveal() {
       <div class="flip-card" id="flip-card" role="button" aria-label="Flip card" tabindex="0">
         <div class="flip-inner">
           <div class="flip-side">${cardBackHTML(set)}</div>
-          <div class="flip-side flip-front">${cardFrontHTML(p.card)}${p.finish !== "normal" || tier(p.card.rarity) >= 80 ? `<div class="holo-shine"></div>` : ""}</div>
+          <div class="flip-side flip-front">${cardFrontHTML(p.card, "high", true)}${p.finish !== "normal" || tier(p.card.rarity) >= 80 ? `<div class="holo-shine"></div>` : ""}</div>
         </div>
       </div>
       <div class="reveal-info" id="reveal-info"><div class="rmeta">Tap the card to flip it</div></div>
@@ -1168,11 +1209,8 @@ function filteredSets(query, era) {
     (!q || s.name.toLowerCase().includes(q) || s.id.toLowerCase() === q));
 }
 function chaseThumb(set, size = "low") {
-  const chaseImg = set.chase && (IMAGE_OVERRIDES[set.chase.id] || set.chase.image);
-  if (chaseImg) {
-    return `<img class="cardface" draggable="false" src="${esc(sizedImage(chaseImg, size))}" alt="${esc(set.chase.name)}" loading="lazy" onerror="this.outerHTML=window.__placeholder('${esc(set.chase.name).replace(/'/g, "\\'")}','')">`;
-  }
-  return placeholderHTML(set.chase ? set.chase.name : set.name, "");
+  if (set.chase) return cardFrontHTML({ ...set.chase, setId: set.id }, size);
+  return placeholderHTML(set.name, "", "", set.id);
 }
 /* Jump chips mirror the era dropdown: the chip matching the current
    filter is highlighted, whichever control set it. "Newest" is an action,
@@ -1822,7 +1860,7 @@ async function fetchCardDetail(id) {
     const res = await fetch(`${REST}/cards/${encodeURIComponent(id)}`);
     if (!res.ok) return null;
     const d = await res.json();
-    return { id: d.id, name: d.name, image: IMAGE_OVERRIDES[d.id] || d.image, localId: d.localId,
+    return { id: d.id, name: d.name, image: IMAGE_OVERRIDES[d.id] || d.image || IMAGE_FALLBACKS[d.id] || null, localId: d.localId,
              rarity: d.rarity, setId: d.set && d.set.id };
   } catch { return null; }
 }
@@ -2306,9 +2344,13 @@ async function init() {
   updateStatsChip();
   $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 167 boosters…</p></div>`;
   try {
-    const res = await fetch("data/sets.json?v=20261213-fix8");
+    const [res, fbRes] = await Promise.all([
+      fetch("data/sets.json?v=20261213-fix9"),
+      fetch("data/image-fallbacks.json?v=20261213-fix9").catch(() => null),
+    ]);
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();
+    if (fbRes && fbRes.ok) { try { IMAGE_FALLBACKS = await fbRes.json(); } catch { IMAGE_FALLBACKS = {}; } }
   } catch (err) {
     $("#pack-area").innerHTML = `<div class="stage-msg">Couldn't load the booster catalog.<br><button class="btn" onclick="location.reload()">Reload</button></div>`;
     console.error(err);
@@ -2349,7 +2391,8 @@ async function init() {
       get packState() { return packState; },
       selectSet, startRip, showReveal, showSummary, resumePendingPack,
       promoVaultBoughtToday, localDateKey,
-      drawPack, fetchCardsForSet, renderSelector, renderShop, renderBinder,
+      drawPack, fetchCardsForSet, renderSelector, renderShop, renderBinder, cardFrontHTML, imgUrl, resolveImage, placeholderHTML,
+      get IMAGE_FALLBACKS() { return IMAGE_FALLBACKS; },
       get SETS() { return SETS; },
       get currentSet() { return currentSet; },
     };

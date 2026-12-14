@@ -363,12 +363,35 @@ main{max-width:1080px;margin:0 auto;padding:1.25rem 1rem 3rem}
 .cardback.pocket .cb-sub{color:#33415e;text-shadow:0 1px 2px #fff}
 .cardface{width:100%;height:100%;object-fit:contain;border-radius:10px;background:#191f38;display:block}
 .cardface-placeholder{
-  width:100%;height:100%;border-radius:10px;display:flex;flex-direction:column;gap:.4rem;
-  align-items:center;justify-content:center;text-align:center;padding:1rem;
-  background:linear-gradient(160deg,#232b52,#141a36);border:1px solid var(--line);
+  width:100%;height:100%;border-radius:10px;display:flex;
+  align-items:stretch;justify-content:center;text-align:center;padding:.45rem;
+  background:linear-gradient(160deg,#f5c518,#b8860b 55%,#8a6508);
+  border:1px solid rgba(0,0,0,.35);box-sizing:border-box;
 }
-.cardface-placeholder b{font-size:1.05rem}
-.cardface-placeholder span{color:var(--muted);font-size:.8rem}
+.cardface-placeholder .ph-frame{
+  flex:1;display:flex;flex-direction:column;gap:.35rem;align-items:center;justify-content:center;
+  border-radius:7px;padding:.8rem .6rem;min-width:0;
+  background:
+    radial-gradient(ellipse 90% 55% at 50% 22%,rgba(255,255,255,.16),transparent 62%),
+    linear-gradient(165deg,#2a3468,#141a36 70%);
+  border:1px solid rgba(255,255,255,.22);
+  box-shadow:inset 0 0 0 2px rgba(0,0,0,.25);
+}
+.cardface-placeholder .ph-ball{
+  width:34px;height:34px;border-radius:50%;flex:none;position:relative;
+  background:linear-gradient(180deg,#e3350d 0 46%,#111 46% 54%,#fff 54% 100%);
+  border:2px solid rgba(0,0,0,.55);opacity:.92;
+}
+.cardface-placeholder .ph-ball::after{
+  content:"";position:absolute;left:50%;top:50%;width:11px;height:11px;border-radius:50%;
+  transform:translate(-50%,-50%);background:#fff;border:2px solid #111;
+}
+.cardface-placeholder b{font-size:1.02rem;line-height:1.15;overflow-wrap:anywhere}
+.cardface-placeholder span{color:var(--muted);font-size:.78rem;line-height:1.25}
+.cardface-placeholder .ph-rarity{
+  color:var(--accent);font-weight:800;letter-spacing:.06em;text-transform:uppercase;font-size:.68rem;
+}
+.cardface-placeholder .ph-note{font-style:italic;opacity:.85}
 
 /* ---------- reveal ---------- */
 .reveal{display:flex;flex-direction:column;align-items:center;gap:.9rem;position:relative;z-index:3;animation:view-in .35s var(--ease)}

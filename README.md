@@ -104,8 +104,10 @@ Card/set data, scans, and pricing come from **[TCGdex](https://tcgdex.dev)**:
 - Each set's card list is fetched live from TCGdex GraphQL when you select/rip it.
 - Prices are TCGplayer market prices via the TCGdex REST API, fetched per pull and cached in the
   browser for 24 hours. TCG Pocket cards are digital and have no market price; a few modern cards
-  have no listed price and simply show none. A few McDonald's cards have no scan in any database
-  and render as name/number faces.
+  have no listed price and simply show none. About 5% of cards (Classic Collection reprints, Trainer/Galarian Galleries, Shiny Vault,
+  McDonald's, MEP promos…) have no scan listed in TCGdex; `data/image-fallbacks.json` maps each
+  to a verified scan — the real asset under a variant path where one exists, else TCGplayer's
+  product CDN, else the same card's original printing — so hits never render blank.
 
 This is an unofficial fan project. Not affiliated with Nintendo, Creatures Inc., GAME FREAK inc.,
 or The Pokémon Company. Pokémon and all card images are trademarks of their respective owners.
