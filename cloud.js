@@ -6,7 +6,7 @@
    input can't inject markup. */
 "use strict";
 const Cloud = (() => {
-  const SAVE_KEYS = ["ppo-collection-v1", "ppo-adventure-v1", "ppo-player-v1", "ppo-ui-v1", "ppo-base-variant", "ppo-sound-v1"];
+  const SAVE_KEYS = ["ppo-collection-v1", "ppo-adventure-v1", "ppo-player-v1", "ppo-ui-v1", "ppo-base-variant", "ppo-sound-v1", "ppo-badges-v1"];
   const META_KEY = "ppo-cloud-v1";
   const CHAT_UI_KEY = "ppo-chat-ui-v1";
   let enabled = false;
@@ -179,6 +179,7 @@ const Cloud = (() => {
         if (!r.ok) { msg.textContent = r.data.error || "Something went wrong — try again."; return; }
         user = r.data.user;
         closeModal(); renderAccount(); renderChatForm();
+        setTimeout(() => { if (window.PPOBadges) window.PPOBadges.sync(); }, 1500);
         if (mode === "register") {
           if (r.data.save) setMeta({ username: user.username, version: r.data.save.version, hash: snapHash(body.save), syncedAt: Date.now() });
           else { setMeta({ username: user.username, version: null }); }
@@ -200,6 +201,8 @@ const Cloud = (() => {
       b.append(el("div", "am-avatar", user.username.slice(0, 1).toUpperCase()), t,
         el("p", "am-text", "Signed in. Your binder, Adventure run, quests and settings sync automatically."),
         el("p", "am-sub", m.syncedAt ? "Last cloud save: " + new Date(m.syncedAt).toLocaleString() : "Not saved yet"));
+      b.append(badgeProfileBox());
+      if (window.PPOBadges) window.PPOBadges.render();
       const row = el("div", "am-row");
       const s = el("button", "btn", "Save now"); s.onclick = async () => { await uploadSave(true); closeModal(); toastMsg("Saved to the cloud ✓"); };
       const o = el("button", "btn secondary", "Sign out");
@@ -217,7 +220,7 @@ const Cloud = (() => {
       btn.setAttribute("aria-label", "Account: " + user.username);
       btn.classList.add("signed-in");
     } else {
-      btn.append(el("span", "acct-avatar guest", "?"), el("span", "acct-name", "Sign in"));
+      btn.append(el("span", "acct-avatar guest", "👤"), el("span", "acct-name", "Sign in / Register"));
       btn.setAttribute("aria-label", "Sign in or create an account");
       btn.classList.remove("signed-in");
     }
@@ -230,15 +233,22 @@ const Cloud = (() => {
   const colorFor = (n) => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
   function timeAgo(t) { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? "now" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d"; }
   function renderMsg(m) {
-    const li = el("li", "chat-msg " + (m.kind === "hit" ? "hit" : "talk"));
+    const li = el("li", "chat-msg " + (m.kind === "hit" ? "hit" : m.kind === "badge" ? "hit badge-msg" : "talk"));
     li.dataset.id = m.id;
     if (m.kind === "hit") {
       if (m.meta && m.meta.image && /^https:\/\/(assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com|images\.pokemontcg\.io)\//.test(m.meta.image)) {
         const img = el("img", "chat-thumb"); img.src = m.meta.image; img.alt = ""; img.loading = "lazy"; img.onerror = () => img.remove(); li.append(img);
       }
-      const b = el("div", "chat-body"); b.append(el("span", "chat-hit-tag", "BIG HIT"), el("span", "chat-text", m.text)); li.append(b);
+      const b = el("div", "chat-body"); if (m.badge && window.PPOBadges) { const bh = window.PPOBadges.html(m.badge, "mini"); if (bh) b.insertAdjacentHTML("beforeend", bh); }
+      b.append(el("span", "chat-hit-tag", "BIG HIT"), el("span", "chat-text", m.text)); li.append(b);
+    } else if (m.kind === "badge") {
+      const b = el("div", "chat-body");
+      const sid = m.meta && m.meta.setId;
+      if (sid && window.PPOBadges) { const bh = window.PPOBadges.html(sid, "mini"); if (bh) b.insertAdjacentHTML("beforeend", bh); }
+      b.append(el("span", "chat-badge-tag", "BADGE"), el("span", "chat-text", m.text)); li.append(b);
     } else {
       const b = el("div", "chat-body");
+      if (m.badge && window.PPOBadges) { const bh = window.PPOBadges.html(m.badge, "mini"); if (bh) b.insertAdjacentHTML("beforeend", bh); }
       const who = el("b", "chat-user", m.user || "?"); who.style.color = colorFor(m.user || "?");
       b.append(who, el("span", "chat-text", m.text)); li.append(b);
     }
@@ -330,8 +340,9 @@ const Cloud = (() => {
   }
 
   /* ---------- hit announcements ---------- */
-  function announcePack(set, pulls, packId) {
-    if (!enabled || !set || !pulls || !pulls.length) return;
+  function announcePack(set, pulls, packId, mode) {
+    // chat announcements come only from Adventure pulls by registered players
+    if (!enabled || !user || mode !== "adventure" || !set || !pulls || !pulls.length) return;
     const key = packId || pulls.map((p) => p.card.id).join(",");
     if (announced.has(key)) return;
     announced.add(key);
@@ -346,7 +357,7 @@ const Cloud = (() => {
     if (!best) return;
     const p = best.p;
     const setName = set.id === "promovault" ? (PROMO_SET_NAMES[p.card.setId] || "Promo Vault") : set.name;
-    api("/api/hit", { method: "POST", body: { card: p.card.name, set: setName, rarity: p.card.rarity || "", price: Math.round(best.v * 100) / 100, image: imgUrl(p.card, "low") || "" } })
+    api("/api/hit", { method: "POST", body: { card: p.card.name, set: setName, rarity: p.card.rarity || "", price: Math.round(best.v * 100) / 100, image: imgUrl(p.card, "low") || "", mode: "adventure" } })
       .then(() => schedulePoll(300)).catch(() => {});
   }
 
@@ -365,7 +376,7 @@ const Cloud = (() => {
     const me = await api("/api/me");
     user = me.data.user || null;
     renderAccount(); renderChatForm();
-    if (user) await reconcile(me.data.save, false);
+    if (user) { await reconcile(me.data.save, false); if (window.PPOBadges) window.PPOBadges.sync(); }
     setInterval(() => { if (user && document.visibilityState === "visible") uploadSave(); }, 15000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && user) uploadSave(); });
     window.addEventListener("pagehide", () => {
@@ -380,6 +391,24 @@ const Cloud = (() => {
   if (typeof document !== "undefined") {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
   }
-  return { announcePack, uploadSave, authForm, get user() { return user; }, get enabled() { return enabled; }, snapshot };
+  async function badgeEarned(setId, mode, pulled) {
+    if (!enabled || !user) return null;
+    const r = await api("/api/badges", { method: "POST", body: { setId, mode: mode === "adventure" ? "adventure" : "free", pulled: pulled || [] } });
+    return r.data;
+  }
+  async function setMainBadge(setId) {
+    if (!enabled || !user) return null;
+    const r = await api("/api/badges/main", { method: "PUT", body: { setId } });
+    return r.data;
+  }
+  async function getBadges() {
+    if (!enabled || !user) return null;
+    const r = await api("/api/badges");
+    return r.ok ? r.data : null;
+  }
+  // profile: full badge collection + main badge picker (rendered by app.js)
+  function badgeProfileBox() { const d = el("div", "badge-shelf profile-badges"); d.id = "profile-badges"; return d; }
+
+  return { badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, authForm, get user() { return user; }, get enabled() { return enabled; }, snapshot };
 })();
 if (typeof window !== "undefined") window.Cloud = Cloud;

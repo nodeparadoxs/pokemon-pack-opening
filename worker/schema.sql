@@ -45,3 +45,15 @@ CREATE TABLE IF NOT EXISTS lb (
 );
 CREATE INDEX IF NOT EXISTS lb_networth ON lb(networth DESC);
 CREATE INDEX IF NOT EXISTS lb_bestpull ON lb(bestpull DESC);
+
+CREATE TABLE IF NOT EXISTS badges (
+  user_id TEXT NOT NULL,
+  set_id TEXT NOT NULL,
+  mode TEXT NOT NULL,
+  earned_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, set_id)
+);
+CREATE TABLE IF NOT EXISTS profiles (
+  user_id TEXT PRIMARY KEY,
+  main_badge TEXT
+);

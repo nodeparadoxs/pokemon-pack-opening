@@ -137,3 +137,13 @@ h2{font-weight:700}
 @media (max-width:640px){
   .topbar{backdrop-filter:none;-webkit-backdrop-filter:none;background:linear-gradient(180deg,rgba(16,20,36,.98),rgba(11,14,22,.97))}
 }
+
+/* obvious sign-in / register button: gold pill with a readable label on every screen size */
+.account-btn{border-color:rgba(245,197,24,.7);box-shadow:0 0 0 3px rgba(245,197,24,.12)}
+.account-btn:not(.signed-in){background:linear-gradient(180deg,#ffd84a,#f5c518);color:#1c1200;border-color:#f5c518;font-weight:800}
+.account-btn:not(.signed-in) .acct-avatar.guest{background:rgba(28,18,0,.14);color:#1c1200}
+@media (max-width:880px){.acct-name{display:inline}.account-btn{padding:0 .8rem 0 .35rem}.account-btn.signed-in{padding:0 .35rem}.account-btn.signed-in .acct-name{display:none}}
+@media (max-width:420px){.brand h1{font-size:1.05rem}.topbar{gap:.5rem;padding:.55rem .7rem}}
+.acct-name{max-width:none}
+@media (max-width:420px){.account-btn{font-size:.8rem;height:40px;padding:0 .65rem 0 .3rem;gap:.35rem}.account-btn .acct-avatar{width:28px;height:28px}.brand h1{font-size:1rem}}
+@media (max-width:350px){.account-btn .acct-avatar.guest{display:none}}

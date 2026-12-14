@@ -1,3 +1,4 @@
+import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
    this script only runs for /api/* (and anything not found as an asset).
@@ -98,6 +99,7 @@ function validUsername(u) {
   return null;
 }
 async function saveBlob(env, userId, data, baseVersion, force) {
+  data = await clampBonusSpins(env, userId, data);
   if (typeof data !== "string" || data.length > MAX_SAVE) return { error: "Save is missing or too large.", status: 413 };
   try { const o = JSON.parse(data); if (!o || typeof o !== "object" || Array.isArray(o)) throw 0; } catch { return { error: "Save must be a JSON object.", status: 400 }; }
   const cur = await env.DB.prepare("SELECT version, updated_at FROM saves WHERE user_id = ?1").bind(userId).first();
@@ -165,9 +167,9 @@ async function chatList(request, env) {
   const url = new URL(request.url);
   const after = Math.max(0, parseInt(url.searchParams.get("after") || "0", 10) || 0);
   const rows = after
-    ? (await env.DB.prepare("SELECT id, kind, username, text, meta, created_at FROM chat WHERE id > ?1 ORDER BY id ASC LIMIT 60").bind(after).all()).results
-    : (await env.DB.prepare("SELECT id, kind, username, text, meta, created_at FROM chat ORDER BY id DESC LIMIT 40").all()).results.reverse();
-  return json({ messages: rows.map((r) => ({ id: r.id, kind: r.kind, user: r.username, text: r.text, meta: r.meta ? JSON.parse(r.meta) : null, at: r.created_at })), now: now() });
+    ? (await env.DB.prepare("SELECT id, kind, username, text, meta, created_at, (SELECT p.main_badge FROM profiles p WHERE p.user_id = chat.user_id) AS badge FROM chat WHERE id > ?1 ORDER BY id ASC LIMIT 60").bind(after).all()).results
+    : (await env.DB.prepare("SELECT id, kind, username, text, meta, created_at, (SELECT p.main_badge FROM profiles p WHERE p.user_id = chat.user_id) AS badge FROM chat ORDER BY id DESC LIMIT 40").all()).results.reverse();
+  return json({ messages: rows.map((r) => ({ id: r.id, kind: r.kind, user: r.username, text: r.text, meta: r.meta ? JSON.parse(r.meta) : null, at: r.created_at, badge: r.badge || null })), now: now() });
 }
 async function insertChat(env, kind, user, text, meta) {
   const row = await env.DB.prepare("INSERT INTO chat (kind, user_id, username, text, meta, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id")
@@ -199,6 +201,8 @@ async function hitPost(request, env, user) {
   const card = cleanText(body.card, 60), set = cleanText(body.set, 60), rarity = cleanText(body.rarity, 40);
   const price = Math.round(Math.min(10000, Math.max(0, Number(body.price) || 0)) * 100) / 100;
   if (!card || !set) return err("Missing card.");
+  if (!user) return err("Only registered players post hit announcements.", 401);
+  if (body.mode !== "adventure") return err("Only Adventure pulls are announced in chat.");
   if (!(price >= 20 || HIT_RARITY.test(rarity))) return err("Only big hits are announced.");
   const who = user ? "u:" + user.id : "ip:" + await sha256(ipOf(request));
   if (await limited(env, "hit-burst:" + who, 1, 12) || await limited(env, "hit-hour:" + who, 30, 3600)) return err("Too many announcements.", 429);
@@ -210,100 +214,196 @@ async function hitPost(request, env, user) {
   return json({ ok: true, id });
 }
 
-/* ---------- leaderboard (port of api/leaderboard.js) ---------- */
-function lbNickname(raw) {
-  if (typeof raw !== "string") return null;
-  const name = raw.trim().replace(/\s+/g, " ");
-  if (name.length < 2 || name.length > 20) return null;
-  if (!/^[\p{L}\p{N}][\p{L}\p{N} _.\-']*$/u.test(name)) return null;
-  if (!usernameIsClean(name)) return null;
-  return name;
+/* ---------- leaderboard: registered players ranked by Adventure earnings ----------
+   Earnings = balance + value of Adventure cards still held + total spent on packs
+   (= every dollar the run has taken in). Computed here from each account's cloud save;
+   clients can't post a score. Plausibility caps stop edited saves from topping the board. */
+const LBP = {
+  maxCard: 25000,          // no single card counts for more than this
+  perPackCards: 12,        // a run can't hold more cards than it opened
+  perPackCardValue: 1500,  // ...nor hold cards worth more than this per pack opened (plus the base)
+  baseCardValue: 2000,
+  baseCash: 1500,          // cash-in ceiling = base + per day + per pack
+  perDayCash: 800,
+  perPackCash: 40,
+  hardMax: 1000000,
+};
+const LB_TIER = [[90, 15], [80, 5], [70, 1], [40, 0.25], [0, 0.10]];
+function lbTier(rarity) {
+  const r = String(rarity || "None").toLowerCase();
+  const table = [["crown", 100], ["mega hyper rare", 99], ["hyper rare", 98], ["special illustration rare", 96], ["three star", 95],
+    ["mega attack rare", 94], ["illustration rare", 92], ["shiny ultra rare", 92], ["rare holo star", 92], ["two star", 90], ["secret rare", 90],
+    ["rainbow rare", 90], ["rare secret", 90], ["classic collection", 88], ["shiny rare vmax", 88], ["shiny rare", 86], ["rare shiny", 86],
+    ["holo rare vmax", 86], ["holo rare vstar", 86], ["holo rare lv.x", 86], ["one star", 85], ["ultra rare", 85], ["rare ultra", 85],
+    ["radiant rare", 84], ["amazing rare", 84], ["holo rare gx", 84], ["holo rare ex", 84], ["trainer gallery rare holo", 84], ["legend", 84],
+    ["ace spec rare", 82], ["holo rare v", 82], ["rare break", 82], ["rare prime", 82], ["double rare", 80], ["two shiny", 80], ["holo rare", 78],
+    ["rare holo", 78], ["pikachu rare", 75], ["futuristic rare", 88], ["rgb rare", 88], ["black white rare", 92], ["full art trainer", 84],
+    ["one star", 85], ["rare", 70], ["four diamond", 60], ["uncommon", 40], ["three diamond", 40], ["two diamond", 20], ["common", 10],
+    ["one diamond", 10], ["none", 30]];
+  for (const [k, v] of table) if (r.includes(k)) return v;
+  return 50;
 }
-function lbContact(raw) {
-  if (raw == null || raw === "") return "";
-  if (typeof raw !== "string") return null;
-  const c = raw.trim().slice(0, 80);
-  if (/[<>]/.test(c)) return null;
-  if (/\s/.test(c.replace(/^@/, "")) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c)) return null;
-  return c;
+const lbNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+function lbCardValue(c) {
+  const p = Number(c && c.price);
+  if (Number.isFinite(p) && p > 0) return Math.min(p, LBP.maxCard);
+  const t = lbTier(c && c.rarity);
+  for (const [min, floor] of LB_TIER) if (t >= min) return floor;
+  return 0.10;
 }
-function lbShowcase(raw) {
-  if (raw == null || raw === "") return "";
-  if (typeof raw !== "string" || raw.length > 2000) return null;
-  let u; try { u = new URL(raw); } catch { return null; }
-  if (u.protocol !== "https:" && u.hostname !== "localhost") return null;
-  if (!u.hash.startsWith("#showcase=")) return null;
-  return raw;
+/* Returns { earnings, capped } for one account. */
+function lbEarnings(saveData, createdAt, nowMs) {
+  let adv = null;
+  try {
+    const snap = JSON.parse(saveData || "{}");
+    const raw = snap && snap.keys && snap.keys["ppo-adventure-v1"];
+    adv = typeof raw === "string" ? JSON.parse(raw) : raw;
+  } catch { adv = null; }
+  if (!adv || typeof adv !== "object") return { earnings: 0, capped: false };
+  const balance = lbNum(adv.balance);
+  const spent = lbNum(adv.totalSpent);
+  const packs = Math.floor(lbNum(adv.packsOpened));
+  const spins = Math.floor(lbNum(adv.spins));
+  const cards = Array.isArray(adv.cards) ? adv.cards : [];
+  let held = cards.reduce((a, c) => a + lbCardValue(c), 0);
+  const days = Math.max(1, Math.ceil((nowMs - (Number(createdAt) || nowMs)) / 86400000) + 1);
+  let capped = false;
+  const cap = (v, max) => { if (v > max) { capped = true; return max; } return v; };
+  // you can't hold more cards than your packs contained
+  if (cards.length > packs * LBP.perPackCards + 5) { capped = true; held = held * ((packs * LBP.perPackCards + 5) / cards.length); }
+  held = cap(held, LBP.baseCardValue + packs * LBP.perPackCardValue);
+  // cash taken in can't exceed what the wheel, rewards and packs could plausibly have produced
+  const cashIn = cap(balance + spent, LBP.baseCash + days * LBP.perDayCash + packs * LBP.perPackCash);
+  // nothing earned before a first spin or pack
+  let earnings = cashIn + held;
+  if (!spins && !packs && earnings > 0) { capped = true; earnings = 0; }
+  earnings = cap(earnings, LBP.hardMax);
+  return { earnings: Math.round(earnings * 100) / 100, capped };
 }
-function lbValidate(body) {
-  if (!body || typeof body !== "object") return { error: "Invalid submission." };
-  const playerId = typeof body.playerId === "string" ? body.playerId : "";
-  if (!/^[A-Za-z0-9_-]{8,64}$/.test(playerId)) return { error: "Invalid player id." };
-  const nickname = lbNickname(body.nickname);
-  if (!nickname) return { error: "Nickname must be 2–20 characters (letters, numbers, spaces, _ . -) and clean." };
-  const contact = lbContact(body.contact);
-  if (contact === null) return { error: "Contact looks invalid — use an email or a handle like @name." };
-  const showcase = lbShowcase(body.showcase);
-  if (showcase === null) return { error: "Showcase link must be a share link from this site." };
-  const n = (v) => { const x = Number(v); return Number.isFinite(x) ? x : NaN; };
-  const netWorth = Math.round(n(body.netWorth) * 100) / 100;
-  const balance = body.balance == null ? null : Math.round(n(body.balance) * 100) / 100;
-  const bestPullValue = Math.round(n(body.bestPullValue || 0) * 100) / 100;
-  const packsOpened = Math.floor(n(body.packsOpened || 0));
-  const bestPullName = typeof body.bestPullName === "string" ? maskProfanity(body.bestPullName.trim().replace(/[<>"']/g, "").slice(0, 60)).text : "";
-  if (!(netWorth >= 0) || netWorth > LB.netWorth) return { error: "Net worth out of range." };
-  if (!(bestPullValue >= 0) || bestPullValue > LB.bestPullValue) return { error: "Best pull out of range." };
-  if (!(packsOpened >= 0) || packsOpened > LB.packsOpened) return { error: "Packs opened out of range." };
-  if (balance != null && (!(balance >= 0) || balance > netWorth + 0.01)) return { error: "Balance can't exceed net worth." };
-  const ceiling = LB.wheelCeiling + packsOpened * LB.perPackCeiling;
-  if (netWorth > ceiling) return { error: "That net worth isn't plausible for that many packs — keep ripping and resubmit." };
-  if (bestPullValue > ceiling) return { error: "That best pull isn't plausible for that many packs." };
-  if (bestPullValue > 0 && packsOpened < 1) return { error: "Open a pack before posting a best pull." };
-  return { entry: { playerId, nickname, contact, showcase, netWorth, balance, bestPullValue, bestPullName, packsOpened, updatedAt: now() } };
-}
-function lbMerge(existing, incoming) {
-  if (!existing) return { ...incoming, createdAt: incoming.updatedAt };
-  const keep = (existing.bestPullValue || 0) > incoming.bestPullValue;
-  return { ...existing, nickname: incoming.nickname, contact: incoming.contact || existing.contact || "",
-    showcase: incoming.showcase || existing.showcase || "", netWorth: Math.max(existing.netWorth || 0, incoming.netWorth),
-    balance: incoming.balance, bestPullValue: keep ? existing.bestPullValue : incoming.bestPullValue,
-    bestPullName: keep ? existing.bestPullName : incoming.bestPullName, packsOpened: Math.max(existing.packsOpened || 0, incoming.packsOpened),
-    updatedAt: incoming.updatedAt, createdAt: existing.createdAt || incoming.updatedAt };
-}
-const lbPublic = (e, rank) => ({ rank, nickname: e.nickname, netWorth: e.netWorth, bestPullValue: e.bestPullValue || 0,
-  bestPullName: e.bestPullName || "", packsOpened: e.packsOpened || 0, showcase: e.showcase || "", updatedAt: e.updatedAt });
-async function lbRank(env, col, playerId) {
-  const me = await env.DB.prepare("SELECT " + col + " AS v FROM lb WHERE player_id = ?1").bind(playerId).first();
-  if (!me) return null;
-  const r = await env.DB.prepare("SELECT COUNT(*) AS c FROM lb WHERE " + col + " > ?1").bind(me.v).first();
-  return (r ? r.c : 0) + 1;
+async function lbStandings(env) {
+  const rows = (await env.DB.prepare("SELECT u.id, u.username, u.created_at, s.data FROM users u LEFT JOIN saves s ON s.user_id = u.id").all()).results;
+  const t = now();
+  const list = rows.map((r) => ({ id: r.id, username: r.username, ...lbEarnings(r.data, r.created_at, t) }));
+  list.sort((a, b) => b.earnings - a.earnings || a.username.localeCompare(b.username));
+  const ranked = list.filter((e) => e.earnings > 0); // nothing earned yet = not ranked
+  ranked.forEach((e, i) => { e.rank = i + 1; });
+  return ranked;
 }
 async function leaderboard(request, env) {
+  if (request.method !== "GET") return err("The leaderboard is automatic now — it's computed from registered players' saved progress.", 405, {});
   const url = new URL(request.url);
-  if (request.method === "GET") {
-    const col = url.searchParams.get("board") === "bestpull" ? "bestpull" : "networth";
-    const rows = (await env.DB.prepare("SELECT data FROM lb ORDER BY " + col + " DESC, updated_at ASC LIMIT 50").all()).results;
-    const me = url.searchParams.get("me") || "";
-    return json({ configured: true, board: col, entries: rows.map((r, i) => lbPublic(JSON.parse(r.data), i + 1)),
-      yourRank: /^[A-Za-z0-9_-]{8,64}$/.test(me) ? await lbRank(env, col, me) : null });
+  const top = Math.min(100, Math.max(1, parseInt(url.searchParams.get("top") || "25", 10) || 25));
+  const list = await lbStandings(env);
+  const user = await currentUser(request, env);
+  const mine = user ? list.find((e) => e.id === user.id) : null;
+  const mains = new Map();
+  if (list.length) {
+    const ps = (await env.DB.prepare("SELECT p.user_id, p.main_badge FROM profiles p WHERE p.main_badge IS NOT NULL AND EXISTS (SELECT 1 FROM badges b WHERE b.user_id = p.user_id AND b.set_id = p.main_badge)").all()).results;
+    for (const r of ps) mains.set(r.user_id, r.main_badge);
   }
-  if (request.method === "POST") {
-    const body = await readJSON(request);
-    if (!body) return err("Invalid or oversized submission.");
-    const { entry, error } = lbValidate(body);
-    if (error) return err(error);
-    if (await limited(env, "lb-ip:" + await sha256(ipOf(request)), LB.ratePerHour, 3600) || await limited(env, "lb-p:" + entry.playerId, LB.ratePerHour, 3600)) {
-      return err("Too many submissions — try again in a bit.", 429);
-    }
-    const ex = await env.DB.prepare("SELECT data FROM lb WHERE player_id = ?1").bind(entry.playerId).first();
-    const merged = lbMerge(ex ? JSON.parse(ex.data) : null, entry);
-    await env.DB.prepare("INSERT INTO lb (player_id, data, networth, bestpull, updated_at) VALUES (?1, ?2, ?3, ?4, ?5) " +
-      "ON CONFLICT(player_id) DO UPDATE SET data = ?2, networth = ?3, bestpull = ?4, updated_at = ?5")
-      .bind(entry.playerId, JSON.stringify(merged), merged.netWorth, merged.bestPullValue || 0, merged.updatedAt).run();
-    const rank = await lbRank(env, "networth", entry.playerId);
-    return json({ configured: true, ok: true, rank, bestPullRank: await lbRank(env, "bestpull", entry.playerId), entry: lbPublic(merged, rank) });
+  const pub = (e) => ({ rank: e.rank, username: e.username, earnings: e.earnings, badge: mains.get(e.id) || null });
+  return json({ ok: true, configured: true, total: list.length, entries: list.slice(0, top).map(pub),
+    signedIn: !!user, me: mine ? { ...pub(mine), capped: mine.capped } : null });
+}
+
+
+/* ---------- set-completion badges + bonus spins ---------- */
+const SET_IDS = new Set(SETS_DATA.map((s) => s.id));
+function advFromSave(data) {
+  try {
+    const snap = JSON.parse(data || "{}");
+    const raw = snap && snap.keys && snap.keys["ppo-adventure-v1"];
+    return (typeof raw === "string" ? JSON.parse(raw) : raw) || {};
+  } catch { return {}; }
+}
+function levelFromXP(xp) { let lvl = 1, rem = Math.max(0, Number(xp) || 0); while (rem >= 100 + 60 * (lvl - 1)) { rem -= 100 + 60 * (lvl - 1); lvl++; } return lvl; }
+async function userBadges(env, userId) {
+  const rows = (await env.DB.prepare("SELECT set_id FROM badges WHERE user_id = ?1 ORDER BY earned_at ASC").bind(userId).all()).results;
+  const m = await env.DB.prepare("SELECT main_badge FROM profiles WHERE user_id = ?1").bind(userId).first();
+  const earned = rows.map((r) => r.set_id);
+  const main = m && earned.includes(m.main_badge) ? m.main_badge : (earned[0] || null);
+  return { earned, main };
+}
+
+const setCardsCache = new Map();
+async function setCardIds(setId) {
+  if (setCardsCache.has(setId)) return setCardsCache.get(setId);
+  const set = SETS_DATA.find((s) => s.id === setId);
+  const ids = new Set();
+  for (const id of [setId, ...((set && set.subs) || [])]) {
+    const r = await fetch("https://api.tcgdex.net/v2/en/sets/" + encodeURIComponent(id));
+    if (!r.ok) throw new Error("tcgdex " + r.status);
+    const d = await r.json();
+    for (const c of d.cards || []) ids.add(c.id);
   }
-  return err("Method not allowed.", 405, {});
+  if (ids.size) setCardsCache.set(setId, ids);
+  return ids;
+}
+async function verifySetComplete(setId, pulled) {
+  if (!Array.isArray(pulled)) return "Badge claim needs your pulled cards for that set.";
+  let all;
+  try { all = await setCardIds(setId); } catch { return "Couldn't verify that set right now — try again later."; }
+  if (!all.size) return "Couldn't verify that set right now — try again later.";
+  const have = new Set(pulled.filter((x) => typeof x === "string"));
+  for (const id of all) if (!have.has(id)) return "That set isn't complete yet.";
+  return true;
+}
+async function badgeClaim(request, env, user) {
+  if (!user) return err("Sign in to save badges.", 401);
+  const body = await readJSON(request);
+  const setId = body && typeof body.setId === "string" ? body.setId : "";
+  if (!SET_IDS.has(setId)) return err("Unknown set.");
+  const already = await env.DB.prepare("SELECT 1 FROM badges WHERE user_id = ?1 AND set_id = ?2").bind(user.id, setId).first();
+  if (!already) {
+    const check = await verifySetComplete(setId, body.pulled);
+    if (check !== true) return err(check, 422);
+  }
+  if (await limited(env, "badge:" + user.id, 60, 3600)) return err("Too many requests.", 429);
+  const mode = body.mode === "adventure" ? "adventure" : "free";
+  const had = await env.DB.prepare("SELECT 1 FROM badges WHERE user_id = ?1 AND set_id = ?2").bind(user.id, setId).first();
+  await env.DB.prepare("INSERT OR IGNORE INTO badges (user_id, set_id, mode, earned_at) VALUES (?1, ?2, ?3, ?4)").bind(user.id, setId, mode, now()).run();
+  // default main badge: the first one earned
+  const first = await env.DB.prepare("SELECT set_id FROM badges WHERE user_id = ?1 ORDER BY earned_at ASC LIMIT 1").bind(user.id).first();
+  if (first) await env.DB.prepare("INSERT OR IGNORE INTO profiles (user_id, main_badge) VALUES (?1, ?2)").bind(user.id, first.set_id).run();
+  let announced = false;
+  // badge unlocks are announced only for Adventure set completions, once per badge
+  if (!had && mode === "adventure") {
+    const set = SETS_DATA.find((s) => s.id === setId);
+    await insertChat(env, "badge", user, user.username + " completed " + set.name + " and earned its badge! 🏅", { setId, set: set.name });
+    announced = true;
+  }
+  return json({ ok: true, announced, ...(await userBadges(env, user.id)) });
+}
+async function badgeMain(request, env, user) {
+  if (!user) return err("Sign in to choose a badge.", 401);
+  const body = await readJSON(request);
+  const setId = body && typeof body.setId === "string" ? body.setId : "";
+  const owns = await env.DB.prepare("SELECT 1 FROM badges WHERE user_id = ?1 AND set_id = ?2").bind(user.id, setId).first();
+  if (!owns) return err("You haven't earned that badge.");
+  await env.DB.prepare("INSERT INTO profiles (user_id, main_badge) VALUES (?1, ?2) ON CONFLICT(user_id) DO UPDATE SET main_badge = ?2").bind(user.id, setId).run();
+  return json({ ok: true, ...(await userBadges(env, user.id)) });
+}
+async function badgesGet(env, user) {
+  if (!user) return json({ earned: [], main: null });
+  return json(await userBadges(env, user.id));
+}
+/* Bonus spins can't exceed what the account could have earned: one per 5 levels + one per badge. */
+async function clampBonusSpins(env, userId, data) {
+  try {
+    const snap = JSON.parse(data);
+    const keys = snap && snap.keys;
+    if (!keys || typeof keys["ppo-adventure-v1"] !== "string") return data;
+    const adv = JSON.parse(keys["ppo-adventure-v1"]);
+    if (!adv || typeof adv !== "object" || adv.bonusSpins == null) return data;
+    const lvl = levelFromXP(adv.game && adv.game.xp);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS c FROM badges WHERE user_id = ?1").bind(userId).first();
+    const max = Math.floor(lvl / 5) + (n ? n.c : 0);
+    const cur = Math.max(0, Math.floor(Number(adv.bonusSpins) || 0));
+    if (cur <= max) return data;
+    adv.bonusSpins = max;
+    keys["ppo-adventure-v1"] = JSON.stringify(adv);
+    return JSON.stringify(snap);
+  } catch { return data; }
 }
 
 /* ---------- router ---------- */
@@ -324,10 +424,13 @@ async function api(request, env) {
   const user = await currentUser(request, env);
   if (p === "/api/chat" && m === "POST") return chatPost(request, env, user);
   if (p === "/api/hit" && m === "POST") return hitPost(request, env, user);
+  if (p === "/api/badges" && m === "GET") return badgesGet(env, user);
+  if (p === "/api/badges" && m === "POST") return badgeClaim(request, env, user);
+  if (p === "/api/badges/main" && (m === "PUT" || m === "POST")) return badgeMain(request, env, user);
   if (p === "/api/me" && m === "GET") {
     if (!user) return json({ user: null });
     const s = await env.DB.prepare("SELECT data, version, updated_at FROM saves WHERE user_id = ?1").bind(user.id).first();
-    return json({ user: { username: user.username, createdAt: user.created_at }, save: s ? { data: s.data, version: s.version, updatedAt: s.updated_at } : null });
+    return json({ user: { username: user.username, createdAt: user.created_at }, badges: await userBadges(env, user.id), save: s ? { data: s.data, version: s.version, updatedAt: s.updated_at } : null });
   }
   if (p === "/api/save") {
     if (!user) return err("Sign in to save to the cloud.", 401);
