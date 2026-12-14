@@ -1377,6 +1377,7 @@ function showSummary() {
     <button class="btn" id="rip-another">Rip another ${esc(set.name)}</button>
     <button class="btn secondary" id="go-binder">View binder</button>`;
   if (adv && typeof Game !== "undefined") Game.renderSummary(area.querySelector(".summary"), packState.id);
+  if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id); // big hits go to trainer chat
   $("#rip-another").addEventListener("click", () => showPack(set));
   const gb = $("#go-binder"); if (gb) gb.addEventListener("click", () => switchView("binder"));
   const ga = $("#go-adv"); if (ga) ga.addEventListener("click", () => switchView("adventure"));

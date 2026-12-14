@@ -1,0 +1,20 @@
+# Cloudflare Worker + Static Assets + D1 deployment.
+# Deploy:  npx wrangler deploy   (runs the build below, then uploads)
+# Schema:  npx wrangler d1 execute ppo-db --remote --file worker/schema.sql
+name = "pokemon-pack-opening"
+main = "worker/index.js"
+compatibility_date = "2025-09-01"
+workers_dev = true
+
+[build]
+command = "node scripts/build-cf.mjs"
+
+[assets]
+directory = "./cf-public"
+binding = "ASSETS"
+not_found_handling = "404-page"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ppo-db"
+database_id = "d7bb7a98-2158-440b-adeb-b9d10f537611"
