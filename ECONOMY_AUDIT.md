@@ -31,7 +31,7 @@ already tuned) unchanged.
 - **McDonald's composition:** 3 normal + 1 holo (real pack structure).
   POP: first card normal.
 - **Per-set prices** (148 of 152 changed) targeting EV/price ~1.05-1.35,
-  vintage ~1.0, Base Set $100 mountain-top premium. Unpriced-data eras
+  vintage ~1.0, Base Set $150 mountain-top premium (matches ERA/override values in app.js). Unpriced-data eras
   (DP/XY/late EX) drop to $3 bargain packs — honest to what pulls sell for.
 
 ## Philosophy change (same day, owner): real-life odds
@@ -212,3 +212,25 @@ above 1.0 ratio after nudging five borderline sets. McDonald's:
 | Pitch Black | me | $5 | $6 | $6.65 | $2.30 | 15% | 1.11 |
 | 30th Celebration | me | $15 | $110 | $145.86 | $32.84 | 22% | 1.33 |
 | Delta Reign | me | $5 | $6 | $8.16 | $1.23 | 12% | 1.36 |
+
+
+## 2026-12-14 (evening) — Scarlet & Violet / Mega Evolution pull rates
+
+**Problem:** a 20k-pack simulation on Surging Sparks showed Illustration Rare 1 in 9.4,
+Ultra Rare 1 in 10.5, Special Illustration Rare 1 in 19.5 and Hyper Rare 1 in 38.5, versus
+real-world ~1/13, ~1/15, ~1/87 and ~1/189. Cause: the "holo rare" group was empty for SV
+sets (its weight silently dropped out) and every Double-Rare-and-up card was pooled into one
+uniform "hit" group, so rarer tiers were drawn in proportion to how many cards the set
+printed rather than how often they print.
+
+**Fix:** SV/ME packs now use the real slot layout (4 C, 3 U, 1 reverse holo, 1 "reverse slot"
+that upgrades to IR/SIR/HR, 1 rare slot) and roll the rarity first, then a card within it
+(`SV_ODDS` in `app.js`). Re-simulated at 20,000 packs: Surging Sparks IR 1 in 13.2, SIR 1 in 80.6,
+HR 1 in 202; SV base set SIR 1 in 37, HR 1 in 65. Reverse holo slots in the other modern
+eras also drew only commons (the `fallback()` helper returns the first non-empty group); they now draw
+C/U/R (50/35/15). Net EV change for non-SV eras is under 6%, so their prices are unchanged.
+
+**Repricing (SV/ME only, 6,000-pack sims on live TCGdex prices, target EV/price 0.72-0.89):**
+see the table in the PR description; packs fall from $5-$24 to $3-$10 (30th Celebration $98,
+Black Bolt $14). Cheaper packs are intentional: SV hit rarities are now realistically rare, so
+the old prices were 2-6x EV.
