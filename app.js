@@ -1486,276 +1486,279 @@ function renderBinderStats() {
    In-game dollars only. Daily wheel -> buy packs -> sell pulls at market. */
 /* Per-set Adventure prices from the 2026-12-14 economy audit
    (ECONOMY_AUDIT.md): 3,000 simulated packs/set with the real draw
-   logic and outlier-robust card values. Target EV/price ~1.05-1.35
-   (vintage ~1.0, Base Set a mountain-top premium). Sets whose cards
+   logic and outlier-robust card values. Owner philosophy (same day):
+   real-life odds — packs mostly even-or-loss, target EV/price ~0.70-0.90
+   (vintage ~0.65, Base Set a mountain-top premium); the daily wheel is
+   the income engine. Promo Vault stays the one generous daily ritual.
+   Sets whose cards
    have no market data in TCGdex (DP, most XY, late EX) price at
    bargain-bin levels because their pulls only sell at rarity floors. */
 const PACK_PRICE_OVERRIDES = {
   // base
-  "base1": 100,
-  "base2": 45,
-  "base3": 35,
-  "base4": 35,
-  "base5": 75,
+  "base1": 150,
+  "base2": 70,
+  "base3": 55,
+  "base4": 60,
+  "base5": 120,
 
   // gym
-  "gym1": 115,
-  "gym2": 100,
+  "gym1": 180,
+  "gym2": 160,
 
   // neo
-  "neo1": 25,
-  "neo2": 40,
-  "si1": 115,
-  "neo3": 60,
-  "neo4": 70,
+  "neo1": 40,
+  "neo2": 65,
+  "si1": 185,
+  "neo3": 95,
+  "neo4": 120,
 
   // lc
-  "lc": 95,
+  "lc": 155,
 
   // ecard
-  "ecard1": 175,
-  "ecard2": 265,
-  "ecard3": 310,
+  "ecard1": 275,
+  "ecard2": 395,
+  "ecard3": 500,
 
   // ex
-  "ex1": 30,
-  "ex2": 50,
-  "ex3": 55,
-  "ex4": 120,
-  "ex5": 40,
-  "ex6": 75,
+  "ex1": 45,
+  "ex2": 80,
+  "ex3": 85,
+  "ex4": 175,
+  "ex5": 60,
+  "ex6": 120,
 
   // pop
-  "pop1": 60,
+  "pop1": 90,
 
   // ex
-  "ex7": 195,
-  "ex8": 75,
-  "ex9": 50,
+  "ex7": 285,
+  "ex8": 115,
+  "ex9": 75,
 
   // pop
-  "pop2": 60,
+  "pop2": 85,
 
   // ex
-  "ex10": 90,
-  "ex11": 3,
-  "ex12": 3,
+  "ex10": 140,
+  "ex11": 4,
+  "ex12": 4,
 
   // pop
-  "pop3": 65,
+  "pop3": 100,
 
   // ex
-  "ex13": 3,
+  "ex13": 4,
 
   // pop
-  "pop4": 200,
+  "pop4": 295,
 
   // ex
-  "ex14": 3,
-  "ex15": 3,
-  "ex16": 3,
+  "ex14": 4,
+  "ex15": 4,
+  "ex16": 4,
 
   // pop
-  "pop5": 140,
+  "pop5": 200,
 
   // dp
-  "dp1": 3,
-  "dp2": 3,
+  "dp1": 4,
+  "dp2": 4,
 
   // pop
-  "pop6": 25,
+  "pop6": 35,
 
   // dp
-  "dp3": 3,
-  "dp4": 3,
+  "dp3": 4,
+  "dp4": 4,
 
   // pop
-  "pop7": 20,
+  "pop7": 30,
 
   // dp
-  "dp5": 3,
-  "dp6": 3,
+  "dp5": 4,
+  "dp6": 4,
 
   // pop
-  "pop8": 15,
+  "pop8": 25,
 
   // dp
-  "dp7": 3,
+  "dp7": 4,
 
   // pl
-  "pl1": 20,
+  "pl1": 35,
 
   // pop
-  "pop9": 20,
+  "pop9": 25,
 
   // pl
-  "pl2": 35,
-  "pl3": 35,
-  "pl4": 45,
+  "pl2": 50,
+  "pl3": 55,
+  "pl4": 65,
 
   // hgss
-  "hgss1": 55,
-  "hgss2": 20,
-  "hgss3": 45,
-  "hgss4": 16,
+  "hgss1": 80,
+  "hgss2": 30,
+  "hgss3": 70,
+  "hgss4": 25,
 
   // col
-  "col1": 110,
+  "col1": 165,
 
   // bw
-  "bw1": 10,
+  "bw1": 16,
 
   // mc
   "2011bw": 2,
 
   // bw
-  "bw2": 7,
-  "bw3": 9,
-  "bw4": 13,
-  "bw5": 25,
+  "bw2": 11,
+  "bw3": 14,
+  "bw4": 20,
+  "bw5": 40,
 
   // mc
-  "2012bw": 10,
+  "2012bw": 14,
 
   // bw
-  "bw6": 16,
-  "dv1": 360,
-  "bw7": 20,
-  "bw8": 30,
-  "bw9": 20,
-  "bw10": 17,
-  "bw11": 45,
+  "bw6": 25,
+  "dv1": 480,
+  "bw7": 30,
+  "bw8": 45,
+  "bw9": 35,
+  "bw10": 25,
+  "bw11": 70,
 
   // xy
-  "xy1": 3,
-  "xy2": 3,
+  "xy1": 4,
+  "xy2": 4,
 
   // mc
-  "2014xy": 7,
+  "2014xy": 10,
 
   // xy
-  "xy3": 3,
-  "xy4": 3,
-  "xy5": 3,
-  "dc1": 3,
-  "xy6": 3,
-  "xy7": 3,
-  "xy8": 3,
+  "xy3": 4,
+  "xy4": 4,
+  "xy5": 4,
+  "dc1": 4,
+  "xy6": 4,
+  "xy7": 4,
+  "xy8": 4,
 
   // mc
-  "2015xy": 6,
+  "2015xy": 10,
 
   // xy
-  "xy9": 3,
-  "g1": 3,
-  "xy10": 3,
-  "xy11": 3,
+  "xy9": 4,
+  "g1": 4,
+  "xy10": 4,
+  "xy11": 4,
 
   // mc
-  "2016xy": 3,
+  "2016xy": 4,
 
   // xy
-  "xy12": 10,
+  "xy12": 14,
 
   // sm
-  "sm1": 4,
-  "sm2": 4,
+  "sm1": 6,
+  "sm2": 6,
 
   // mc
-  "2017sm": 6,
+  "2017sm": 10,
 
   // sm
-  "sm3": 12,
-  "sm3.5": 4,
-  "sm4": 4,
-  "sm5": 4,
-  "sm6": 4,
-  "sm7": 4,
-  "sm7.5": 4,
+  "sm3": 15,
+  "sm3.5": 6,
+  "sm4": 6,
+  "sm5": 6,
+  "sm6": 6,
+  "sm7": 6,
+  "sm7.5": 6,
 
   // mc
-  "2018sm": 3,
+  "2018sm": 4,
 
   // sm
-  "sm8": 4,
-  "sm9": 4,
-  "det1": 3,
-  "sm10": 4,
-  "sm11": 4,
-  "sm115": 3,
+  "sm8": 6,
+  "sm9": 6,
+  "det1": 4,
+  "sm10": 6,
+  "sm11": 6,
+  "sm115": 5,
 
   // mc
-  "2019sm": 5,
+  "2019sm": 7,
 
   // sm
-  "sm12": 4,
+  "sm12": 6,
 
   // swsh
-  "swsh1": 3,
-  "swsh2": 3,
-  "swsh3": 3,
-  "swsh3.5": 5,
-  "swsh4": 3,
+  "swsh1": 5,
+  "swsh2": 5,
+  "swsh3": 4,
+  "swsh3.5": 8,
+  "swsh4": 4,
 
   // mc
-  "2021swsh": 10,
+  "2021swsh": 15,
 
   // swsh
-  "swsh4.5": 3,
-  "swsh5": 4,
-  "swsh6": 4,
-  "swsh7": 16,
-  "cel25": 12,
-  "swsh8": 8,
-  "swsh9": 4,
-  "swsh10": 3,
-  "swsh10.5": 7,
+  "swsh4.5": 5,
+  "swsh5": 6,
+  "swsh6": 7,
+  "swsh7": 21,
+  "cel25": 15,
+  "swsh8": 11,
+  "swsh9": 5,
+  "swsh10": 4,
+  "swsh10.5": 10,
 
   // mc
   "2022swsh": 1,
 
   // swsh
-  "swsh11": 4,
-  "swsh12": 3,
-  "swsh12.5": 3,
+  "swsh11": 7,
+  "swsh12": 5,
+  "swsh12.5": 4,
 
   // sv
-  "sv01": 5,
-  "sv02": 6,
+  "sv01": 8,
+  "sv02": 10,
 
   // mc
   "2023sv": 1,
 
   // sv
-  "sv03": 3,
-  "sv03.5": 11,
-  "sv04": 4,
-  "sv04.5": 5,
-  "sv05": 8,
-  "sv06": 7,
-  "sv06.5": 7,
-  "sv07": 6,
-  "sv08": 5,
+  "sv03": 5,
+  "sv03.5": 17,
+  "sv04": 6,
+  "sv04.5": 10,
+  "sv05": 13,
+  "sv06": 10,
+  "sv06.5": 10,
+  "sv07": 9,
+  "sv08": 7,
 
   // mc
   "2024sv": 1,
 
   // sv
-  "sv08.5": 16,
-  "sv09": 6,
-  "sv10": 16,
-  "sv10.5b": 11,
-  "sv10.5w": 9,
+  "sv08.5": 24,
+  "sv09": 9,
+  "sv10": 24,
+  "sv10.5b": 16,
+  "sv10.5w": 15,
 
   // me
-  "me01": 8,
-  "me02": 9,
-  "me02.5": 11,
-  "me03": 15,
-  "me04": 6,
-  "me05": 6,
-  "30th": 110,
-  "me06": 6,
+  "me01": 12,
+  "me02": 13,
+  "me02.5": 18,
+  "me03": 23,
+  "me04": 9,
+  "me05": 8,
+  "30th": 180,
+  "me06": 10,
   "promovault": 15,
 };
 /* Prices sit close to expected pack value (~1.2-1.6x typical EV), so a good
@@ -2617,8 +2620,8 @@ async function init() {
   $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 167 boosters…</p></div>`;
   try {
     const [res, fbRes] = await Promise.all([
-      fetch("data/sets.json?v=20261214-fix10"),
-      fetch("data/image-fallbacks.json?v=20261214-fix10").catch(() => null),
+      fetch("data/sets.json?v=20261214-fix11"),
+      fetch("data/image-fallbacks.json?v=20261214-fix11").catch(() => null),
     ]);
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();

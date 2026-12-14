@@ -34,7 +34,21 @@ already tuned) unchanged.
   vintage ~1.0, Base Set $100 mountain-top premium. Unpriced-data eras
   (DP/XY/late EX) drop to $3 bargain packs — honest to what pulls sell for.
 
-## After (3,000 packs/set re-simulation)
+## Philosophy change (same day, owner): real-life odds
+
+Owner: "It's still always a net gain... You should mostly always be even
+or loss like real life." Prices re-targeted to EV/price ~0.70-0.90
+(vintage ~0.65, Base Set $150 mountain premium); the daily wheel is the
+income engine. Promo Vault stays $15/1-day as the one generous ritual
+(mean ~$23.41 by its own tuning sim; flag: ~$25 would make it ~0.94).
+
+Re-simulation after: EV/price p10 0.64, median 0.79, p90 0.87;
+114/153 sets in 0.70-0.90; median profit rate 17.4%; only Promo Vault
+above 1.0 ratio after nudging five borderline sets. McDonald's:
+2016 $4 EV $3.33 profit 25%, 2021 $15 EV $12.22 profit 20%,
+2014/2015/2017 $10, 2022/2023 $1 (no price data, known pits).
+
+## After fix10 (superseded by philosophy change above)
 
 - EV/price ratio: p10 0.86, median 1.16, p90 1.28; 114/153 sets in 1.05-1.35.
 - No set above 1.62 ratio (30th, since raised to $110 -> ~1.33).

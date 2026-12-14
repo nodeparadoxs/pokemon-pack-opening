@@ -47,10 +47,11 @@ Adventure player.
   - **Pack shop**: packs are priced close to expected pack value (~1.2–1.6× typical EV), so a
     good pull actually moves you up the ladder and the daily wheel is a boost rather than the whole
     engine — per-set prices from the 2026-12-14 economy audit (`ECONOMY_AUDIT.md`):
-    3,000 simulated packs/set, target EV/price ~1.05–1.35. TCG Pocket $2, McDonald's
-    $1–10 by year, modern sets $3–16, vintage climbing to Skyridge $310 / Dragon Vault
-    $360, Base Set $100. Eras with no market data in TCGdex (DP, most XY, late EX)
-    are $3 bargain packs, honest to what their pulls sell for. Packs you can't afford are locked with a
+    3,000 simulated packs/set, real-life odds: target EV/price ~0.70–0.90 (packs mostly
+    even-or-loss; the daily wheel is the income engine). TCG Pocket $2, McDonald's
+    $1–15 by year, modern sets $4–24, vintage climbing to Skyridge $500 / Dragon Vault
+    $480, Base Set $150. Eras with no market data in TCGdex (DP, most XY, late EX)
+    are $4 bargain packs, honest to what their pulls sell for. Packs you can't afford are locked with a
     "need $X more" label. A typical $25–75 wheel spin buys a satisfying session of modern packs.
   - **Selling**: Adventure pulls sell at 100% of TCGplayer market price — individually, duplicates-only,
     bulk (under $5), or everything. Cards with no market listing in the data source sell at a
