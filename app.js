@@ -894,6 +894,7 @@ function commitPack(set, pulls, mode, price) {
   savePendingPack();
   applyPendingPayment();
   const isNew = recordPulls(set, pulls, mode, id);
+  notePulled(set, pulls, mode);
   pulls.forEach((p) => { p.isNew = isNew.has(p.card.id); });
   pendingPack.pulls = serializePulls(pulls);
   pendingPack.credited = true;
@@ -947,7 +948,20 @@ function updateStatsChip() {
   const seg = $("#seg-balance");
   if (seg) seg.textContent = "· " + money(adventure.balance);
   const dot = $("#spin-dot");
-  if (dot) dot.hidden = !canSpinToday();
+  if (dot) dot.hidden = !canSpinWheel();
+  syncLevelBonusSpins();
+  updateWheelBanner();
+}
+/* Rip tab (where players land): a daily-wheel strip near the top. */
+function updateWheelBanner() {
+  const wb = $("#rip-wheel-banner");
+  if (!wb) return;
+  const ready = canSpinWheel();
+  wb.hidden = false;
+  wb.classList.toggle("ready", ready);
+  $("#wb-title").textContent = canSpinToday() ? "Daily wheel — your free spin is ready!" : bonusSpins() ? `Daily wheel — ${bonusSpins()} bonus spin${bonusSpins() === 1 ? "" : "s"} ready!` : "Daily wheel";
+  $("#wb-sub").innerHTML = ready ? `Balance ${money(adventure.balance)} · prizes $25–$500` : `Balance ${money(adventure.balance)} · next free spin in ${fmtCountdown(msUntilMidnight())}`;
+  $("#wb-cta").textContent = ready ? "Spin" : "View";
 }
 function updateBinderProgress() {
   if (!currentSet) return;
@@ -1120,6 +1134,18 @@ function updateStageBackdrop(set) {
   const art = packArt(set);
   if (stage && art.image) stage.style.setProperty("--stage-art", `url("${sizedImage(art.image, "high")}")`);
 }
+let tearPending = null, tearFrame = 0;
+function applyTearFrame() {
+  tearFrame = 0;
+  const t = tearPending; if (!t) return;
+  tearPending = null;
+  const e = 1 - Math.pow(1 - t.progress, 1.6); // eased: quick start, gentle pull
+  if (t.flap) t.flap.style.transform = `translate3d(${(t.dirX * e * 46).toFixed(1)}px, ${(-e * 34 + t.dirY * e * 20).toFixed(1)}px, 0) rotate(${(t.dirX * e * 14).toFixed(2)}deg)`;
+  if (t.guide) {
+    t.guide.style.transform = `rotate(${Math.max(-0.6, Math.min(0.6, t.angle)).toFixed(3)}rad)`;
+    t.guide.style.opacity = String(0.85 - t.progress * 0.5);
+  }
+}
 function attachTear(packEl) {
   let dragging = false, last = null, dist = 0, dirX = 1, dirY = 0, lastTick = 0;
   const flap = packEl.querySelector(".pack-flap");
@@ -1141,9 +1167,9 @@ function attachTear(packEl) {
     const width = packEl.getBoundingClientRect().width;
     const progress = Math.min(1, dist / (width * 0.95));
     const angle = Math.atan2(dirY, Math.abs(dirX) < 0.15 ? 0.15 * Math.sign(dirX || 1) : dirX);
-    flap.style.transform = `translate(${dirX * progress * 46}px, ${-progress * 34 + dirY * progress * 20}px) rotate(${dirX * progress * 14}deg)`;
-    guide.style.transform = `rotate(${Math.max(-0.6, Math.min(0.6, angle))}rad)`;
-    guide.style.opacity = String(0.85 - progress * 0.5);
+    // write transforms once per frame (GPU-composited translate3d) instead of on every pointer event
+    tearPending = { flap, guide, dirX, dirY, progress, angle };
+    if (!tearFrame) tearFrame = requestAnimationFrame(applyTearFrame);
     if (progress - lastTick > 0.07) { lastTick = progress; crinkle(0.35 + progress * 0.6); buzz(4); }
     if (progress >= 0.72) { dragging = false; startRip(dirX, dirY); }
   });
@@ -1190,10 +1216,10 @@ async function startRip(dirX, dirY) {
   $("#stage-actions").innerHTML = "";
   $("#stage-hint").textContent = "Ripping…";
   crinkle(1, 0.28); setTimeout(() => crinkle(0.8, 0.2), 90); buzz([18, 30, 26]);
-  if (scene) scene.classList.add("torn");
+  if (scene) { scene.classList.add("torn"); scene.classList.add("ripping"); }
   if (flap) {
-    flap.style.transition = "transform .55s cubic-bezier(.2,.8,.3,1), opacity .55s";
-    flap.style.transform = `translate(${dirX * 260}px, ${-190 + dirY * 120}px) rotate(${dirX * 52}deg)`;
+    flap.style.transition = "transform .62s cubic-bezier(.22,.9,.3,1), opacity .5s .12s";
+    flap.style.transform = `translate3d(${dirX * 260}px, ${-190 + dirY * 120}px, 0) rotate(${dirX * 52}deg)`;
     flap.style.opacity = "0";
   }
   let cards;
@@ -1521,7 +1547,7 @@ function showSummary() {
     <button class="btn" id="rip-another">Rip another ${esc(set.name)}</button>
     <button class="btn secondary" id="go-binder">View binder</button>`;
   if (adv && typeof Game !== "undefined") Game.renderSummary(area.querySelector(".summary"), packState.id);
-  if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id); // big hits go to trainer chat
+  if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id, packState.mode); // big hits go to trainer chat
   $("#rip-another").addEventListener("click", () => {
     showPack(set);
     if (adv) startRip(1, -0.25); // "Buy another" buys and rips in one tap (startRip handles a short balance)
@@ -1793,13 +1819,185 @@ function renderOwnHits() {
   }).join("");
 }
 
+
+/* ---------------- set-completion badges ----------------
+   Pulling every card in a set earns a round badge cropped from that set's pack art.
+   Adventure completions are announced in chat (registered players); free-play
+   completions earn the badge quietly. One "main" badge shows next to your name. */
+const LS_BADGES = "ppo-badges-v1";
+let badges = (() => {
+  const b = loadJSON(LS_BADGES, null);
+  return b && typeof b === "object" ? { pulled: b.pulled || {}, earned: b.earned || {}, main: b.main || null, announced: b.announced || {} }
+    : { pulled: {}, earned: {}, main: null, announced: {} };
+})();
+function saveBadges() { try { localStorage.setItem(LS_BADGES, JSON.stringify(badges)); } catch { /* ignore */ } }
+function seedPulled() {
+  for (const [id, o] of Object.entries(collection.owned)) { const k = o.setId; if (!k) continue; const a = new Set(badges.pulled[k] || []); a.add(id); badges.pulled[k] = [...a]; }
+  for (const c of adventure.cards) { const k = c.setId; if (!k) continue; const a = new Set(badges.pulled[k] || []); a.add(c.id); badges.pulled[k] = [...a]; }
+  saveBadges();
+}
+function notePulled(set, pulls, mode) {
+  if (!set || !pulls) return;
+  const key = mode === "adventure" ? "adv" : "free";
+  const have = new Set(badges.pulled[set.id] || []);
+  const before = have.size;
+  for (const p of pulls) if (p.card && p.card.id) have.add(p.card.id);
+  badges.pulled[set.id] = [...have];
+  saveBadges();
+  if (have.size !== before || !badges.earned[set.id]) checkSetComplete(set, mode).catch(() => {});
+}
+async function checkSetComplete(set, mode) {
+  if (badges.earned[set.id]) return;
+  let cards;
+  try { cards = await fetchCardsForSet(set); } catch { return; }
+  if (!cards.length) return;
+  const have = new Set(badges.pulled[set.id] || []);
+  // cards already owned before badge tracking existed still count
+  for (const c of cards) if (collection.owned[c.id] || adventure.cards.some((a) => a.id === c.id)) have.add(c.id);
+  badges.pulled[set.id] = [...have];
+  const done = cards.every((c) => have.has(c.id));
+  if (!done) { saveBadges(); return; }
+  badges.earned[set.id] = { at: Date.now(), mode: mode === "adventure" ? "adventure" : "free", name: set.name };
+  if (!badges.main) badges.main = set.id; // default: the first badge earned
+  saveBadges();
+  adventure.bonusSpins = bonusSpins() + 1;
+  saveAdventure();
+  toast(`🏅 Set complete — you earned the ${set.name} badge and +1 bonus spin!`);
+  chime(3);
+  if (typeof Cloud !== "undefined" && Cloud.badgeEarned) Cloud.badgeEarned(set.id, badges.earned[set.id].mode, badges.pulled[set.id] || []);
+  renderBadgeShelf();
+}
+function badgeArt(set) {
+  const art = packArt(set);
+  return art.image ? sizedImage(art.image, "low") : (set.logo ? set.logo + ".webp" : "");
+}
+function badgeHTML(setId, cls = "") {
+  const set = SETS.find((s) => s.id === setId);
+  if (!set) return "";
+  const src = badgeArt(set);
+  return `<span class="set-badge ${cls}" title="${esc(set.name)} set complete" aria-label="${esc(set.name)} badge">${src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<span class="set-badge-name">${esc(set.name)}</span></span>`;
+}
+function mainBadgeId() { return badges.main && badges.earned[badges.main] ? badges.main : (Object.keys(badges.earned)[0] || null); }
+function renderBadgeShelf() {
+  for (const box of [document.getElementById("badge-shelf"), document.getElementById("profile-badges")]) renderBadgeBox(box);
+}
+window.PPOBadges = { html: badgeHTML, render: renderBadgeShelf,
+  // merge server badges for a registered player (server is the source of truth for earned badges + main choice)
+  merge(srv) {
+    if (!srv || !Array.isArray(srv.earned)) return;
+    for (const id of srv.earned) if (!badges.earned[id]) badges.earned[id] = { at: Date.now(), mode: "adventure", name: (SETS.find((s) => s.id === id) || {}).name || id };
+    if (srv.main) badges.main = srv.main;
+    saveBadges(); renderBadgeShelf();
+  },
+  // on sign-in: push locally earned badges the server doesn't have yet (server verifies completion)
+  async sync() {
+    if (typeof Cloud === "undefined" || !Cloud.user || !Cloud.getBadges) return;
+    const srv = await Cloud.getBadges();
+    if (!srv) return;
+    const have = new Set(srv.earned || []);
+    for (const id of Object.keys(badges.earned)) if (!have.has(id)) await Cloud.badgeEarned(id, badges.earned[id].mode, badges.pulled[id] || []);
+    window.PPOBadges.merge(await Cloud.getBadges());
+  } };
+function renderBadgeBox(box) {
+  if (!box) return;
+  const ids = Object.keys(badges.earned).sort((a, b) => badges.earned[a].at - badges.earned[b].at);
+  const main = mainBadgeId();
+  box.innerHTML = `<div class="section-head"><h3>Set badges</h3><span>${ids.length} earned · pull every card in a set to earn its badge</span></div>` +
+    (ids.length ? `<div class="badge-grid">${ids.map((id) => `<button type="button" class="badge-pick${id === main ? " main" : ""}" data-main-badge="${esc(id)}" aria-pressed="${id === main}" title="${id === main ? "Your main badge" : "Make this your main badge"}">${badgeHTML(id)}${id === main ? '<span class="badge-main-tag">MAIN</span>' : ""}</button>`).join("")}</div>
+      <p class="hint">Tap a badge to make it your main badge — it shows next to your name in chat and on the leaderboard.</p>`
+    : `<p class="muted">No badges yet. Complete a set in the Binder to earn one.</p>`);
+  box.querySelectorAll("[data-main-badge]").forEach((b) => b.addEventListener("click", () => {
+    badges.main = b.dataset.mainBadge; saveBadges();
+    if (typeof Cloud !== "undefined" && Cloud.setMainBadge) Cloud.setMainBadge(badges.main);
+    renderBadgeShelf();
+    toast("Main badge updated.");
+  }));
+}
+
 /* ---------------- binder ---------------- */
 let binderToken = 0;
+let binderPages = [], binderPage = 0, binderPageKey = "", binderTurning = false, binderSetShown = null;
+/* 3×3 pocket pages with a page-turn animation (arrows, swipe, ←/→ keys). */
+function renderBinderPage(dir) {
+  const grid = $("#binder-grid");
+  const page = binderPages[binderPage] || [];
+  const padded = [...page];
+  if (binderPages.length) while (padded.length < 9) padded.push(`<div class="binder-tile pocket-blank" aria-hidden="true"><div class="thumb"><div class="pocket-empty blank"></div></div></div>`);
+  const paint = () => {
+    grid.innerHTML = padded.join("");
+    if (binderSetShown) bindBinderTiles(grid, binderSetShown);
+    grid.querySelectorAll("[data-bfav]").forEach((el) => el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const on = toggleFav(el.dataset.bfav);
+      toast(on ? "Locked ♥ — your Adventure copies are protected from bulk selling." : "Unlocked.");
+      renderBinder();
+    }));
+  };
+  if (dir && !REDUCED_MOTION) {
+    binderTurning = true;
+    grid.classList.remove("turn-next", "turn-prev"); void grid.offsetWidth;
+    grid.classList.add(dir > 0 ? "turn-out-next" : "turn-out-prev");
+    setTimeout(() => {
+      paint();
+      grid.classList.remove("turn-out-next", "turn-out-prev");
+      grid.classList.add(dir > 0 ? "turn-next" : "turn-prev");
+      setTimeout(() => { grid.classList.remove("turn-next", "turn-prev"); binderTurning = false; }, 420);
+    }, 200);
+  } else paint();
+  const label = $("#binder-page-label");
+  if (label) label.textContent = binderPages.length ? `Page ${binderPage + 1} / ${binderPages.length}` : "";
+  const prev = $("#binder-prev"), next = $("#binder-next");
+  if (prev) prev.disabled = binderPage <= 0;
+  if (next) next.disabled = binderPage >= binderPages.length - 1;
+}
+function turnBinder(dir) {
+  const to = binderPage + dir;
+  if (binderTurning || to < 0 || to >= binderPages.length) return;
+  binderPage = to;
+  renderBinderPage(dir);
+  crinkle(0.35, 0.12);
+}
+function bindBinderTiles(grid, set) {
+  binderSetShown = set;
+  grid.querySelectorAll("[data-missing]").forEach((el) => {
+    const go = async () => {
+      // take the player to the pack that contains this card
+      if (playMode === "adventure") setPlayMode("adventure", false);
+      await selectSet(set.id);
+      renderSelector();
+      switchView("rip");
+      toast(`Rip ${set.name} packs to pull this card.`);
+    };
+    el.addEventListener("click", go);
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  });
+}
+function initBinderPager() {
+  const prev = $("#binder-prev"), next = $("#binder-next"), book = $("#binder-book");
+  if (prev) prev.addEventListener("click", () => turnBinder(-1));
+  if (next) next.addEventListener("click", () => turnBinder(1));
+  if (!book) return;
+  let sx = null, sy = null;
+  book.addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+  book.addEventListener("touchend", (e) => {
+    if (sx == null) return;
+    if (!e.changedTouches || !e.changedTouches.length) { sx = null; return; }
+    const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.3) turnBinder(dx < 0 ? 1 : -1);
+  }, { passive: true });
+  document.addEventListener("keydown", (e) => {
+    if (!$("#view-binder").classList.contains("active") || /input|select|textarea/i.test(document.activeElement.tagName)) return;
+    if (e.key === "ArrowRight" && binderPages.length) { e.preventDefault(); e.stopImmediatePropagation(); turnBinder(1); }
+    if (e.key === "ArrowLeft" && binderPages.length) { e.preventDefault(); e.stopImmediatePropagation(); turnBinder(-1); }
+  }, true);
+}
 async function renderBinder() {
   const setId = $("#binder-set").value || (currentSet && currentSet.id);
   const set = SETS.find((s) => s.id === setId);
   renderBinderStats();
   renderOwnHits();
+  renderBadgeShelf();
   if (!set) return;
   const token = ++binderToken;
   const grid = $("#binder-grid");
@@ -1843,13 +2041,20 @@ async function renderBinder() {
     }).map((c) => {
       const owned = ownedOf(c.id);
       const fav = owned && owned.adv ? `<button class="fav-btn binder-fav${isLocked(c) ? " on" : ""}" data-bfav="${esc(c.id)}" aria-pressed="${isLocked(c)}" title="${isLocked(c) ? "Locked — never bulk-sold. Tap to unlock" : "Lock your Adventure copies (never bulk-sold)"}">${isLocked(c) ? "♥" : "♡"}</button>` : "";
-      return `<div class="binder-tile${owned ? "" : " missing"}">
-        <div class="thumb">${owned ? cardFrontHTML(c, "low") : cardBackHTML(set)}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}${owned && owned.adv ? `<span class="adv-flag" title="${owned.adv} in your Adventure collection">ADV</span>` : ""}${fav}</div>
+      return `<div class="binder-tile${owned ? "" : " missing"}"${owned ? "" : ` data-missing="${esc(c.id)}" role="button" tabindex="0" title="Not pulled yet — go rip ${esc(set.name)}" aria-label="${esc(c.name)} — not pulled yet. Go to the ${esc(set.name)} pack."`}>
+        <div class="thumb">${owned ? cardFrontHTML(c, "low") : `<div class="pocket-empty"><span class="pocket-num">#${esc(c.localId)}</span><span class="pocket-go">Go pull it →</span></div>`}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}${owned && owned.adv ? `<span class="adv-flag" title="${owned.adv} in your Adventure collection">ADV</span>` : ""}${fav}</div>
         <div class="pname">${esc(c.name)}</div>
         <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned ? ` · ${money(cardValue(owned.price, c.rarity, set.serie))}${owned.price == null && set.serie !== "tcgp" ? " est." : ""}` : ""}</div>
       </div>`;
     });
-    grid.innerHTML = tiles.length ? tiles.join("") : `<p class="muted">Nothing here yet for this filter.</p>`;
+    binderPages = [];
+    for (let i = 0; i < tiles.length; i += 9) binderPages.push(tiles.slice(i, i + 9));
+    const pageKey = [set.id, source, filter, sortBy].join("|");
+    if (pageKey !== binderPageKey) { binderPageKey = pageKey; binderPage = 0; }
+    binderPage = Math.max(0, Math.min(binderPage, binderPages.length - 1));
+    renderBinderPage(0);
+    if (!tiles.length) grid.innerHTML = `<p class="muted">Nothing here yet for this filter.</p>`;
+    bindBinderTiles(grid, set);
     grid.querySelectorAll("[data-bfav]").forEach((el) => el.addEventListener("click", (e) => {
       e.stopPropagation();
       const on = toggleFav(el.dataset.bfav);
@@ -2259,9 +2464,14 @@ function renderWheel() {
   const btn = $("#wheel-spin");
   const status = $("#wheel-status");
   if (wheelSpinning) { btn.disabled = true; btn.textContent = "···"; return; }
+  const bonus = bonusSpins();
+  const bonusTxt = bonus ? `<span class="bonus-spins">${bonus} bonus spin${bonus === 1 ? "" : "s"}</span>` : "";
   if (canSpinToday()) {
     btn.disabled = false; btn.textContent = "SPIN";
-    status.innerHTML = "Your free spin is ready. Prizes $25–$500.";
+    status.innerHTML = "Your free spin is ready. Prizes $25–$500." + (bonus ? " · " + bonusTxt + " banked" : "");
+  } else if (bonus) {
+    btn.disabled = false; btn.textContent = "SPIN";
+    status.innerHTML = `${bonusTxt} · next free spin in <b data-countdown>${fmtCountdown(msUntilMidnight())}</b>`;
   } else {
     btn.disabled = true; btn.textContent = "DONE";
     status.innerHTML = `Next free spin in <b data-countdown>${fmtCountdown(msUntilMidnight())}</b>`;
@@ -2283,12 +2493,31 @@ function animateBalance(from, to) {
   };
   requestAnimationFrame(step);
 }
+/* ---------- bonus wheel spins ----------
+   +1 bonus spin for every 5 trainer levels and +1 for every set badge earned.
+   They stack, work after the daily spin is used, and live in the Adventure save. */
+function bonusSpins() { return Math.max(0, Math.floor(adventure.bonusSpins || 0)); }
+function grantBonusSpins(n, why) {
+  adventure.bonusSpins = bonusSpins() + n;
+  saveAdventure();
+  toast(`🎡 +${n} bonus spin${n === 1 ? "" : "s"}${why ? " — " + why : ""}!`);
+  renderWheel(); updateStatsChip();
+}
+function syncLevelBonusSpins() {
+  if (typeof Game === "undefined" || !Game.levelInfo) return;
+  const lvl = Game.levelInfo().lvl;
+  const due = Math.floor(lvl / 5);
+  const got = Math.floor(adventure.lvlSpinGrants || 0);
+  if (due > got) { adventure.lvlSpinGrants = due; grantBonusSpins(due - got, `level ${due * 5}`); }
+}
+function canSpinWheel() { return canSpinToday() || bonusSpins() > 0; }
 function spinWheel() {
-  if (wheelSpinning || !canSpinToday()) return;
+  if (wheelSpinning || !canSpinWheel()) return;
   wheelSpinning = true;
   const spinBtn = $("#wheel-spin");
   if (spinBtn) { spinBtn.classList.add("pressed"); spinBtn.disabled = true; spinBtn.textContent = "···"; }
-  adventure.lastSpin = localDateKey();
+  if (!canSpinToday()) adventure.bonusSpins = bonusSpins() - 1; // daily spin first, then bonus spins
+  else adventure.lastSpin = localDateKey();
   adventure.spins = (adventure.spins || 0) + 1;
   saveAdventure(); updateStatsChip();
   const prize = weightedPick(WHEEL_PRIZES.map((p) => [p.weight, p]));
@@ -2352,7 +2581,6 @@ setInterval(() => {
   document.querySelectorAll("[data-countdown]").forEach((el) => {
     el.textContent = fmtCountdown(msUntilMidnight());
   });
-  updateXmasCountdown();
   if (canSpinToday()) {
     const dot = $("#spin-dot"); if (dot) dot.hidden = false;
     const btn = $("#wheel-spin");
@@ -2367,10 +2595,6 @@ function renderAdventure(scrollWheel) {
   if (!wheelSpinning) bal.textContent = money(adventure.balance);
   $("#adv-networth").textContent = `Net worth ${money(adventureNetWorth())} · collection ${money(adventureCollectionValue())}`;
   $("#adv-rank").textContent = advRank();
-  if (!adventure.onboarded && (adventure.spins > 0 || adventure.packsOpened > 0 || localStorage.getItem("ppo-onboarded") === "1")) {
-    adventure.onboarded = true; saveAdventure(); // you've clearly got it — don't nag on every visit
-  }
-  $("#adv-onboard").hidden = !!adventure.onboarded;
   const stats = [
     [money(adventure.balance), "BALANCE"],
     [adventure.packsOpened, "PACKS OPENED"],
@@ -2717,228 +2941,90 @@ function checkSharedHash() {
 }
 
 
-/* ---------------- leaderboard + Christmas giveaway ---------------- */
-let lbBoard = "networth"; // "networth" | "bestpull"
-let lbState = { configured: null, entries: [], yourRank: null, loading: false };
-
-function playerIdentity() {
-  let p = loadJSON(LS_PLAYER, null);
-  if (!p || !p.id) {
-    const rand = (typeof crypto !== "undefined" && crypto.randomUUID)
-      ? crypto.randomUUID().replace(/-/g, "")
-      : Math.random().toString(36).slice(2) + Date.now().toString(36);
-    p = { id: "p_" + rand.slice(0, 32), nickname: "", bestNetWorth: 0, submitted: false };
-    try { localStorage.setItem(LS_PLAYER, JSON.stringify(p)); } catch { /* in-memory only */ }
-  }
-  return p;
+/* ---------------- leaderboard (registered players, ranked by Adventure earnings) ----------------
+   Earnings = balance + value of Adventure cards still held + total spent on packs.
+   That equals every dollar the run has taken in (wheel, card sales, quests, level-ups,
+   encounters, streak bonuses), so buying packs never lowers it. The server computes it
+   from each account's cloud save and applies plausibility caps (worker/index.js). */
+let lbState = { entries: [], me: null, signedIn: false, available: null, loading: false, total: 0 };
+const LB_TOP = 25;
+function lbEarningsLocal() {
+  return Math.max(0, adventure.balance + adventureCollectionValue() + (adventure.totalSpent || 0));
 }
-function savePlayer(p) {
-  try { localStorage.setItem(LS_PLAYER, JSON.stringify(p)); } catch { /* ignore */ }
-}
-function notePersonalBest() {
-  const p = playerIdentity();
-  const nw = adventureNetWorth();
-  if (nw > (p.bestNetWorth || 0)) { p.bestNetWorth = nw; savePlayer(p); }
-  return p;
-}
-
-function xmasDeadline(now = new Date()) {
-  const c = LEADERBOARD_CONFIG;
-  // Dec 25 11:59pm ET. In December ET is EST (UTC-5), so 04:59 UTC on Dec 26.
-  let year = now.getUTCFullYear();
-  let target = new Date(Date.UTC(year, c.deadlineMonth, c.deadlineDay + 1, c.deadlineHourUTC, c.deadlineMinuteUTC));
-  // After Christmas week, roll to next year's event so the banner never looks stale.
-  if (now > target && now.getUTCMonth() === 0) {
-    target = new Date(Date.UTC(year, c.deadlineMonth, c.deadlineDay + 1, c.deadlineHourUTC, c.deadlineMinuteUTC));
-  }
-  return target;
-}
-function updateXmasCountdown() {
-  const el = typeof document !== "undefined" && document.querySelector("#xmas-countdown");
-  if (!el) return;
-  const ms = xmasDeadline() - Date.now();
-  const label = document.querySelector("#xmas-countdown-label");
-  if (ms <= 0) {
-    el.textContent = "Standings locked";
-    if (label) label.textContent = "winner being verified";
-    return;
-  }
-  const d = Math.floor(ms / 86400000);
-  const h = Math.floor((ms % 86400000) / 3600000);
-  const m = Math.floor((ms % 3600000) / 60000);
-  const sec = Math.floor((ms % 60000) / 1000);
-  el.textContent = d > 0 ? `${d}d ${h}h ${String(m).padStart(2, "0")}m`
-    : `${h}h ${String(m).padStart(2, "0")}m ${String(sec).padStart(2, "0")}s`;
-  if (label) label.textContent = "until standings lock · Dec 25, 11:59pm ET";
-}
-
-function renderLeaderboardStatic() {
-  const c = LEADERBOARD_CONFIG;
-  $("#xmas-eyebrow").textContent = c.eventName;
-  $("#xmas-title").textContent = c.headline;
-  $("#xmas-body").textContent = `${c.prizeText} ${c.deadlineText}`;
-  $("#lb-rules-body").innerHTML =
-    `<ul class="lb-rules-list">${c.rules.map((r) => `<li>${r}</li>`).join("")}</ul>`;
-  updateXmasCountdown();
-}
-
-function renderLeaderboardStats() {
-  const p = notePersonalBest();
-  const nw = adventureNetWorth();
-  const bp = adventure.bestPull;
-  const stats = [
-    [money(nw), "YOUR NET WORTH"],
-    [money(p.bestNetWorth || nw), "PERSONAL BEST"],
-    [bp ? money(bp.price) : "—", "BEST PULL" + (bp ? " · " + bp.name.toUpperCase() : "")],
-    [adventure.packsOpened, "PACKS OPENED"],
-  ];
-  $("#lb-your-stats").innerHTML = stats.map(([v, l]) =>
-    `<div class="stat"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("");
-  const nick = $("#lb-nickname");
-  if (nick && !nick.value && p.nickname) nick.value = p.nickname;
-  $("#lb-your-rank").textContent = lbState.yourRank
-    ? `You're #${lbState.yourRank} on the ${lbBoard === "bestpull" ? "best pull" : "net worth"} board`
-    : (p.submitted ? "Score posted — resubmit to update" : "Not posted yet");
-}
-
 function lbSkeleton() {
   return `<div class="lb-rows">${'<div class="skeleton lb-skeleton"></div>'.repeat(6)}</div>`;
 }
-
+function renderLeaderboardMe() {
+  const box = $("#lb-me");
+  if (!box) return;
+  const cloud = typeof Cloud !== "undefined" && Cloud.enabled;
+  if (!cloud) {
+    box.innerHTML = `<div class="lb-guest"><b>The leaderboard lives on the online version of the game.</b> Your Adventure earnings so far: ${money(lbEarningsLocal())}.</div>`;
+    return;
+  }
+  if (!Cloud.user) {
+    box.innerHTML = `<div class="lb-guest"><div><b>Register to appear on the leaderboard.</b> Only registered players are ranked. Your Adventure earnings so far: <b>${money(lbEarningsLocal())}</b> — they come with you when you sign up.</div>
+      <div class="lb-guest-actions"><button class="btn small" type="button" data-lb-auth="register">Create account</button><button class="btn secondary small" type="button" data-lb-auth="login">Sign in</button></div></div>`;
+    box.querySelectorAll("[data-lb-auth]").forEach((btn) => btn.addEventListener("click", () => Cloud.authForm(btn.dataset.lbAuth)));
+    return;
+  }
+  const me = lbState.me;
+  box.innerHTML = me
+    ? `<div class="lb-you-card"><span>You · <b>${esc(Cloud.user.username)}</b></span><span>${me.rank ? `Rank <b>#${me.rank}</b> of ${lbState.total}` : "Not ranked yet"}</span><span>Earnings <b>${money(me.earnings)}</b></span></div>`
+    : `<div class="lb-you-card"><span>You · <b>${esc(Cloud.user.username)}</b></span><span>Earnings <b>${money(lbEarningsLocal())}</b></span></div>`;
+}
 function renderLeaderboardList() {
   const list = $("#lb-list");
   if (!list) return;
-  $("#lb-board-title").textContent = lbBoard === "bestpull" ? "Biggest Single Pulls" : "Top Adventurers";
-  if (lbState.loading) { list.innerHTML = lbSkeleton(); return; }
-  if (lbState.configured === false) {
-    list.innerHTML = `<div class="lb-warming">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7"/></svg>
-      <h4>Leaderboard warming up</h4>
-      <p>The board is built and ready — storage just needs to be switched on. Keep climbing in Adventure; your personal best above is saved in this browser and ready to post the moment it opens.</p>
-    </div>`;
+  if (lbState.loading && !lbState.entries.length) { list.innerHTML = lbSkeleton(); return; }
+  if (lbState.available === false) {
+    list.innerHTML = `<div class="empty-state">The leaderboard isn't available right now — check back soon.</div>`;
     return;
   }
   if (!lbState.entries.length) {
-    list.innerHTML = `<div class="empty-state">No entries yet — the top spot is wide open.<br>Post your Adventure score and claim it.</div>`;
+    list.innerHTML = `<div class="empty-state">No ranked players yet — the top spot is wide open.</div>`;
     return;
   }
-  const me = playerIdentity();
-  list.innerHTML = `<div class="lb-rows">` + lbState.entries.map((e, i) => {
-    const isYou = lbState.yourRank === e.rank && me.submitted;
-    const medal = e.rank <= 3 ? ` medal-${e.rank}` : "";
-    const headline = lbBoard === "bestpull" ? money(e.bestPullValue) : money(e.netWorth);
-    const sub = lbBoard === "bestpull"
-      ? `${esc(e.bestPullName || "Best pull")} · net worth ${money(e.netWorth)}`
-      : `${e.bestPullName ? `Best pull ${esc(e.bestPullName)} ${money(e.bestPullValue)} · ` : ""}${e.packsOpened} packs`;
-    return `<div class="lb-row${medal}${isYou ? " you" : ""}" style="animation-delay:${Math.min(i, 20) * 35}ms">
+  const meName = typeof Cloud !== "undefined" && Cloud.user ? Cloud.user.username.toLowerCase() : null;
+  const row = (e, i) => {
+    const isYou = !!meName && e.username.toLowerCase() === meName;
+    return `<div class="lb-row${e.rank <= 3 ? " medal-" + e.rank : ""}${isYou ? " you" : ""}" style="animation-delay:${Math.min(i, 20) * 35}ms">
       <span class="lb-rank">${e.rank}</span>
-      <span class="lb-who"><b>${esc(e.nickname)}${isYou ? ' <em class="lb-you-tag">you</em>' : ""}</b><small>${sub}</small></span>
-      ${e.showcase ? `<a class="lb-showcase-link" href="${esc(e.showcase)}" target="_blank" rel="noopener" aria-label="View ${esc(e.nickname)}'s showcase binder" title="Showcase binder (verification)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg></a>` : ""}
-      <span class="lb-score">${headline}</span>
+      <span class="lb-who"><b>${e.badge ? badgeHTML(e.badge, "mini") : ""}${esc(e.username)}${isYou ? ' <em class="lb-you-tag">you</em>' : ""}</b></span>
+      <span class="lb-score">${money(e.earnings)}</span>
     </div>`;
-  }).join("") + `</div>`;
+  };
+  let html = `<div class="lb-head"><span>#</span><span>Player</span><span>Earnings</span></div><div class="lb-rows">` + lbState.entries.map(row).join("") + `</div>`;
+  const me = lbState.me;
+  if (me && me.rank && me.rank > lbState.entries.length) {
+    html += `<div class="lb-gap" aria-hidden="true">···</div><div class="lb-rows">` + row({ ...me, username: Cloud.user.username }, 0) + `</div>`;
+  }
+  list.innerHTML = html;
 }
-
 async function fetchLeaderboard() {
+  const cloud = typeof Cloud !== "undefined" && Cloud.enabled;
+  if (!cloud) { lbState.available = false; renderLeaderboardMe(); renderLeaderboardList(); return; }
   lbState.loading = true;
-  renderLeaderboardList();
+  renderLeaderboardMe(); renderLeaderboardList();
   try {
-    const me = playerIdentity().id;
-    const res = await fetch(`/api/leaderboard?board=${lbBoard}&me=${encodeURIComponent(me)}`,
-      { headers: { Accept: "application/json" } });
+    if (Cloud.user) { try { await Cloud.uploadSave(); } catch { /* rank from the last save */ } }
+    const res = await fetch(`/api/leaderboard?top=${LB_TOP}`, { credentials: "same-origin", headers: { Accept: "application/json" } });
     const data = await res.json();
-    lbState.configured = !!data.configured;
+    if (!res.ok || !data.ok) throw new Error("leaderboard");
+    lbState.available = true;
     lbState.entries = Array.isArray(data.entries) ? data.entries : [];
-    lbState.yourRank = data.yourRank ?? null;
+    lbState.me = data.me || null;
+    lbState.signedIn = !!data.signedIn;
+    lbState.total = data.total || lbState.entries.length;
   } catch {
-    lbState.configured = false;
+    lbState.available = false;
     lbState.entries = [];
-    lbState.yourRank = null;
+    lbState.me = null;
   }
   lbState.loading = false;
-  renderLeaderboardList();
-  renderLeaderboardStats();
-  updateLeaderboardFormState();
+  renderLeaderboardMe(); renderLeaderboardList();
 }
-
-function updateLeaderboardFormState() {
-  const btn = $("#lb-submit");
-  const note = $("#lb-form-note");
-  if (!btn) return;
-  if (lbState.configured === false) {
-    btn.disabled = true;
-    btn.textContent = "Posting opens soon";
-    note.textContent = "The board is warming up — your nickname and personal best are saved here so you can post in one tap when it opens. Contact info is only for prize delivery and is never displayed.";
-  } else {
-    btn.disabled = false;
-    btn.textContent = playerIdentity().submitted ? "Update my score" : "Post my score";
-    note.textContent = "Your highest net worth is kept — resubmitting updates your entry. Contact info is only used to deliver a prize and is never displayed.";
-  }
-}
-
-function setLeaderboardBoard(board) {
-  lbBoard = board;
-  $("#lb-board-networth").classList.toggle("active", board === "networth");
-  $("#lb-board-bestpull").classList.toggle("active", board === "bestpull");
-  $("#lb-board-networth").setAttribute("aria-pressed", board === "networth" ? "true" : "false");
-  $("#lb-board-bestpull").setAttribute("aria-pressed", board === "bestpull" ? "true" : "false");
-  fetchLeaderboard();
-}
-
-function renderLeaderboard() {
-  renderLeaderboardStatic();
-  renderLeaderboardStats();
-  fetchLeaderboard();
-}
-
-async function submitLeaderboard(ev) {
-  ev.preventDefault();
-  const p = playerIdentity();
-  const nickname = $("#lb-nickname").value.trim();
-  const contact = $("#lb-contact").value.trim();
-  if (nickname.length < 2 || nickname.length > 20) {
-    toast("Nickname needs to be 2–20 characters.");
-    $("#lb-nickname").focus();
-    return;
-  }
-  const includeShowcase = $("#lb-include-showcase").checked;
-  const showcase = includeShowcase && top32Cards().length ? showcaseShareUrl() : "";
-  if (includeShowcase && !showcase) {
-    toast("Rip a few packs first — a showcase link is needed for prize eligibility.");
-  }
-  const btn = $("#lb-submit");
-  btn.disabled = true;
-  btn.textContent = "Posting…";
-  try {
-    const res = await fetch("/api/leaderboard", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        playerId: p.id,
-        nickname,
-        contact,
-        showcase,
-        netWorth: Math.round(adventureNetWorth() * 100) / 100,
-        balance: Math.round(adventure.balance * 100) / 100,
-        bestPullValue: adventure.bestPull ? adventure.bestPull.price : 0,
-        bestPullName: adventure.bestPull ? adventure.bestPull.name : "",
-        packsOpened: adventure.packsOpened,
-      }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || "Posting failed — try again shortly.");
-    p.nickname = nickname;
-    p.submitted = true;
-    savePlayer(p);
-    lbState.yourRank = data.rank;
-    toast(data.rank ? `Posted — you're #${data.rank} on the leaderboard.` : "Score posted.");
-    await fetchLeaderboard();
-  } catch (err) {
-    toast(err.message || "Posting failed — try again shortly.");
-  } finally {
-    updateLeaderboardFormState();
-  }
-}
+function renderLeaderboard() { fetchLeaderboard(); }
 
 /* ---------------- views & init ---------------- */
 /* Jump straight to the daily wheel: scroll it into view, flash it, and focus SPIN. */
@@ -3036,6 +3122,8 @@ async function init() {
   $("#boosters-search").addEventListener("input", renderBoosters);
   $("#boosters-era").addEventListener("change", renderBoosters);
   $("#binder-filter").addEventListener("change", renderBinder);
+  initBinderPager();
+  seedPulled(); renderBadgeShelf();
   for (const id of ["#binder-source", "#binder-sort"]) { const el = $(id); if (el) el.addEventListener("change", renderBinder); }
   $("#binder-set").addEventListener("change", renderBinder);
   const changePackBtn = $("#change-pack");
@@ -3052,17 +3140,16 @@ async function init() {
   spinBtn.addEventListener("click", spinWheel);
   $("#adv-go-rip").addEventListener("click", () => setPlayMode("adventure"));
   $("#adv-go-leaderboard").addEventListener("click", () => switchView("leaderboard"));
-  $("#lb-form").addEventListener("submit", submitLeaderboard);
-  $("#lb-board-networth").addEventListener("click", () => setLeaderboardBoard("networth"));
-  $("#lb-board-bestpull").addEventListener("click", () => setLeaderboardBoard("bestpull"));
+  const howTo = $("#how-to");
+  if (howTo) {
+    try { howTo.open = localStorage.getItem("ppo-howto-v1") === "open"; } catch { /* closed */ }
+    howTo.addEventListener("toggle", () => { try { localStorage.setItem("ppo-howto-v1", howTo.open ? "open" : "closed"); } catch { /* ignore */ } });
+  }
+  const wb = $("#rip-wheel-banner");
+  if (wb) wb.addEventListener("click", goToWheel);
   $("#wheel-odds-btn").addEventListener("click", () => {
     const o = $("#wheel-odds");
     o.hidden = !o.hidden;
-  });
-  $("#adv-onboard-dismiss").addEventListener("click", () => {
-    adventure.onboarded = true; saveAdventure();
-    try { localStorage.setItem("ppo-onboarded", "1"); } catch { /* ignore */ }
-    $("#adv-onboard").hidden = true;
   });
   fillEraSelect($("#shop-era"));
   $("#shop-search").addEventListener("input", renderShop);
@@ -3168,7 +3255,7 @@ async function init() {
       resetSpin() { adventure.lastSpin = null; saveAdventure(); renderAdventure(false); },
       setBalance(n) { adventure.balance = n; saveAdventure(); renderAdventure(false); updateStatsChip(); },
       spinWheel, packPrice, sellValue, cardValue, top32Cards, encodeShowcase, decodeShowcase, showcaseShareUrl,
-      sellAdventureCards, setPlayMode, switchView, renderLeaderboard, playerIdentity,
+      sellAdventureCards, setPlayMode, switchView, renderLeaderboard,
       get pendingPack() { return pendingPack; },
       get packState() { return packState; },
       selectSet, startRip, showReveal, showSummary, resumePendingPack, revealAll, openZoom, toggleFav, isLocked, priceFromVariants, repriceStoredCards, get PACK_STATS() { return PACK_STATS; },
@@ -3187,5 +3274,5 @@ if (typeof document !== "undefined" && document.querySelector("#pack-area")) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { tier, bucket, packSize, drawPack, weightedPick, sample,
     packPrice, WHEEL_PRIZES, wheelSegments, sellValue, encodeShowcase, decodeShowcase,
-    LEADERBOARD_CONFIG, xmasDeadline, VAULT_VALUES, VAULT_ANCIENT_MEW_ODDS };
+    VAULT_VALUES, VAULT_ANCIENT_MEW_ODDS };
 }

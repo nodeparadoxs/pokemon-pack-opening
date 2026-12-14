@@ -232,3 +232,145 @@ body.modal-open{overflow:hidden}
 /* modern chase cards carry name / Tera rule text across their top: lift the art so
    that strip sits behind the logo, and fade it out there so no card text bleeds through */
 .pack-art.modern img{top:3%;-webkit-mask-image:linear-gradient(180deg,transparent 0,transparent 19%,#000 28%,#000 47%,transparent 55%);mask-image:linear-gradient(180deg,transparent 0,transparent 19%,#000 28%,#000 47%,transparent 55%)}
+
+/* ---------- round 3: wheel on top, How to play, simple leaderboard, obvious sign-in ---------- */
+.adv-top{margin-bottom:1rem}
+.adv-top-head{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;margin-bottom:.9rem}
+.adv-top-head h2{margin:0;font-size:1.6rem}
+.adv-top-head .wallet{flex:none}
+.adv-top-grid{margin-top:0}
+.how-to{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);margin:0 0 1rem;overflow:hidden}
+.how-to summary{cursor:pointer;list-style:none;padding:.75rem 1rem;font-weight:800;display:flex;align-items:center;gap:.5rem;user-select:none}
+.how-to summary::-webkit-details-marker{display:none}
+.how-to summary::after{content:"▾";margin-left:auto;transition:transform .2s;color:var(--muted)}
+.how-to[open] summary::after{transform:rotate(180deg)}
+.how-to summary:hover{color:var(--accent)}
+.how-to-body{padding:.2rem 1rem 1rem;display:grid;gap:.7rem}
+.how-to-body p{margin:0;color:var(--muted)}
+.how-to .adv-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.6rem}
+.how-to .adv-steps>div{background:var(--surface-2);border:1px solid var(--line);border-radius:var(--r-md);padding:.6rem .75rem;display:grid;gap:.2rem}
+.how-to .adv-steps span{color:var(--muted);font-size:.85rem}
+.adv-hero-actions{display:flex;gap:.6rem;flex-wrap:wrap}
+/* Rip tab daily-wheel strip */
+.wheel-banner{width:100%;display:flex;align-items:center;gap:.8rem;text-align:left;margin:0 0 1rem;padding:.65rem 1rem;border-radius:var(--r-lg);
+  border:1px solid var(--line-strong);background:linear-gradient(90deg,rgba(245,197,24,.12),var(--surface) 60%);color:var(--text);cursor:pointer;transition:border-color .2s,transform .15s var(--spring)}
+.wheel-banner:hover{border-color:var(--accent);transform:translateY(-1px)}
+.wheel-banner.ready{border-color:rgba(245,197,24,.6);box-shadow:0 0 0 1px rgba(245,197,24,.25),0 8px 26px rgba(245,197,24,.12)}
+.wb-icon{font-size:1.6rem}
+.wb-text{display:grid;gap:.1rem;min-width:0}
+.wb-text b{font-size:.98rem}
+.wheel-banner.ready .wb-text b{color:var(--accent)}
+.wb-text small{color:var(--muted);font-size:.78rem}
+.wb-cta{margin-left:auto;flex:none;padding:.4rem .95rem;border-radius:999px;font-weight:800;background:var(--surface-2);border:1px solid var(--line-strong)}
+.wheel-banner.ready .wb-cta{background:linear-gradient(180deg,#ffd84a,#f5c518);color:#1c1200;border-color:transparent}
+/* leaderboard */
+.lb-simple{max-width:720px;margin:0 auto}
+.lb-def{color:var(--muted);font-size:.88rem;line-height:1.5;margin-bottom:.9rem}
+.lb-def b{color:var(--text)}
+.lb-guest{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;padding:.9rem 1rem;border-radius:var(--r-md);
+  border:1px solid rgba(245,197,24,.45);background:linear-gradient(135deg,rgba(245,197,24,.12),rgba(80,140,255,.1));margin-bottom:.9rem}
+.lb-guest-actions{display:flex;gap:.5rem}
+.lb-you-card{display:flex;gap:1.2rem;flex-wrap:wrap;align-items:center;padding:.75rem 1rem;border-radius:var(--r-md);border:1px solid rgba(245,197,24,.5);background:rgba(245,197,24,.08);margin-bottom:.9rem}
+.lb-head,.lb-row{display:grid;grid-template-columns:3rem 1fr auto;align-items:center;gap:.6rem}
+.lb-head{padding:.2rem .9rem;color:var(--muted);font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.lb-head span:last-child{text-align:right}
+.lb-row .lb-score{text-align:right}
+.lb-gap{text-align:center;color:var(--muted);padding:.3rem 0}
+@media (max-width:640px){
+  .adv-top-head{gap:.6rem}
+  .adv-top-head h2{font-size:1.3rem}
+  .adv-top-head .wallet{width:auto;text-align:right;padding:.5rem .8rem}
+  .adv-top-head .wallet-amount{font-size:1.4rem}
+  .wheel-banner{padding:.55rem .8rem}
+}
+/* balance stays in view while scrolling the Adventure tab */
+.adv-top-head{position:sticky;top:60px;z-index:30;padding:.45rem .2rem;background:linear-gradient(180deg,rgba(11,14,22,.96),rgba(11,14,22,.88));backdrop-filter:blur(10px);border-radius:0 0 var(--r-md) var(--r-md)}
+@media (max-width:640px){.adv-top-head{top:54px}}
+
+/* ---------- vivid foil booster packs ---------- */
+.pack-body,.pack-flap{background:linear-gradient(165deg,color-mix(in srgb,var(--foil1,#2b5cff) 100%,#fff 6%),color-mix(in srgb,var(--foil2,#101c5e) 82%,var(--foil1,#2b5cff)) 78%);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.28),inset 14px 0 26px rgba(255,255,255,.22),inset -16px 0 30px rgba(0,0,0,.3)}
+.pack-art img{filter:saturate(1.5) contrast(1.12) brightness(1.05)}
+.pack-art.modern img{filter:saturate(1.45) contrast(1.1) brightness(1.04)}
+/* lighter tint: keep the foil colour without greying the art out */
+.pack-tint{background:
+    linear-gradient(180deg,rgba(5,8,26,.42) 0%,rgba(5,8,26,.08) 22%,transparent 40%,transparent 66%,rgba(5,8,26,.34) 90%,rgba(5,8,26,.6) 100%),
+    linear-gradient(165deg,color-mix(in srgb,var(--foil1,#2b5cff) 30%,transparent),transparent 46%,color-mix(in srgb,var(--foil2,#101c5e) 38%,transparent) 100%)}
+.pack-band{background:
+    linear-gradient(180deg,rgba(5,8,26,.62),rgba(5,8,26,.34) 72%,rgba(5,8,26,0)),
+    linear-gradient(165deg,color-mix(in srgb,var(--foil1,#2b5cff) 78%,#05081a),color-mix(in srgb,var(--foil2,#101c5e) 80%,#05081a));
+  border-bottom:1px solid rgba(255,214,60,.6)}
+/* holographic foil: rainbow bands that follow the pointer + a moving diagonal shine */
+.pack-sheen{mix-blend-mode:screen;background:
+    radial-gradient(340px 340px at var(--mx,50%) var(--my,32%),rgba(255,255,255,.5),transparent 62%),
+    linear-gradient(112deg,transparent 30%,rgba(255,255,255,.34) 45%,rgba(170,230,255,.22) 52%,transparent 66%)}
+.pack-sheen::before{content:"";position:absolute;inset:0;mix-blend-mode:color-dodge;opacity:.42;
+  background:linear-gradient(115deg,rgba(255,60,140,.55) 0%,rgba(255,210,60,.5) 14%,rgba(60,255,170,.5) 28%,rgba(60,170,255,.55) 42%,rgba(180,60,255,.5) 56%,rgba(255,60,140,.55) 70%,rgba(255,210,60,.5) 84%,rgba(60,255,170,.5) 100%);
+  background-size:260% 260%;background-position:var(--mx,50%) var(--my,32%);transition:background-position .25s ease-out}
+.pack-sheen::after{content:"";position:absolute;top:-20%;bottom:-20%;left:-60%;width:45%;transform:skewX(-18deg);
+  background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);animation:foil-sweep 5.5s ease-in-out infinite}
+@keyframes foil-sweep{0%,55%{left:-60%}80%,100%{left:130%}}
+.crinkle{background:
+    linear-gradient(180deg,rgba(255,255,255,.65),rgba(255,255,255,.08) 42%,rgba(0,0,0,.36) 88%),
+    repeating-linear-gradient(90deg,#eef2fa 0 3px,#9aa5bd 3px 5px,#ffffff 5px 8px,#7a85a0 8px 10px)}
+.mini-pack .pack-art img,.shop-card .pack-art img{filter:saturate(1.45) contrast(1.1) brightness(1.04)}
+@media (prefers-reduced-motion:reduce){.pack-sheen::after{animation:none;opacity:0}}
+
+/* ---------- smoother rip ---------- */
+.pack-flap{will-change:transform,opacity;backface-visibility:hidden;-webkit-backface-visibility:hidden}
+.pack-peek{will-change:transform;transition:transform .7s cubic-bezier(.2,.8,.25,1)}
+.pack-scene.ripping{animation-play-state:paused}   /* stop the idle bob while tearing so motion stays smooth */
+.pack,.pack-scene{transform-style:flat}
+
+/* ---------- binder book: 3×3 pocket pages ---------- */
+.binder-book{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:.6rem;perspective:1800px}
+.binder-arrow{width:44px;height:64px;padding:0;font-size:1.8rem;border-radius:14px}
+.binder-arrow[disabled]{opacity:.3;cursor:default}
+.binder-page{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem;padding:1rem;border-radius:18px;transform-style:preserve-3d;
+  background:linear-gradient(90deg,rgba(0,0,0,.35),transparent 4%,transparent 96%,rgba(0,0,0,.35)),linear-gradient(160deg,#1d2440,#12172b);
+  border:1px solid var(--line-strong);box-shadow:inset 0 0 0 6px rgba(255,255,255,.025),0 18px 40px rgba(0,0,0,.45);touch-action:pan-y}
+.binder-page .binder-tile{background:linear-gradient(160deg,rgba(255,255,255,.07),rgba(255,255,255,.02));border:1px solid rgba(255,255,255,.09);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.binder-page .binder-tile.missing{cursor:pointer}
+.binder-page .binder-tile.missing:hover{border-color:rgba(245,197,24,.5)}
+.pocket-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.3rem;border-radius:8px;
+  background:linear-gradient(160deg,#3a3f4d,#262a35);border:1px dashed rgba(255,255,255,.14);color:#8b92a6;filter:grayscale(1)}
+.pocket-empty .pocket-num{font-weight:800;font-size:.9rem;opacity:.8}
+.pocket-empty .pocket-go{font-size:.62rem;font-weight:800;letter-spacing:.04em;color:#c9b46a;opacity:0;transition:opacity .2s}
+.binder-tile.missing:hover .pocket-go,.binder-tile.missing:focus .pocket-go{opacity:1}
+.pocket-empty.blank{background:linear-gradient(160deg,#2c303b,#1f222b);border-style:solid;opacity:.6}
+.binder-tile.pocket-blank{background:transparent;border-color:transparent;box-shadow:none}
+.binder-tile.missing .pname,.binder-tile.missing .pmeta{opacity:.55}
+.binder-pager{display:flex;justify-content:center;align-items:center;gap:1rem;flex-wrap:wrap;margin:.7rem 0 0;font-weight:800}
+.binder-pager .hint{font-weight:500}
+@keyframes turn-out-next{to{transform:rotateY(-70deg);opacity:.25}}
+@keyframes turn-out-prev{to{transform:rotateY(70deg);opacity:.25}}
+@keyframes turn-in-next{from{transform:rotateY(70deg);opacity:.25}to{transform:none;opacity:1}}
+@keyframes turn-in-prev{from{transform:rotateY(-70deg);opacity:.25}to{transform:none;opacity:1}}
+.binder-page.turn-out-next{animation:turn-out-next .2s ease-in forwards;transform-origin:left center}
+.binder-page.turn-out-prev{animation:turn-out-prev .2s ease-in forwards;transform-origin:right center}
+.binder-page.turn-next{animation:turn-in-next .4s cubic-bezier(.2,.8,.3,1);transform-origin:right center}
+.binder-page.turn-prev{animation:turn-in-prev .4s cubic-bezier(.2,.8,.3,1);transform-origin:left center}
+@media (max-width:640px){
+  .binder-book{grid-template-columns:1fr;gap:.5rem}
+  .binder-arrow{display:none}
+  .binder-page{padding:.55rem;gap:.45rem}
+  .pocket-empty .pocket-go{opacity:.85}
+}
+@media (prefers-reduced-motion:reduce){.binder-page{animation:none!important}}
+
+/* ---------- set-completion badges ---------- */
+.set-badge{position:relative;display:inline-grid;place-items:center;width:72px;height:72px;border-radius:50%;overflow:hidden;flex:none;
+  border:3px solid #f5c518;box-shadow:0 0 0 2px #8a6a00,0 6px 16px rgba(0,0,0,.5),inset 0 0 12px rgba(255,255,255,.35);
+  background:radial-gradient(circle at 35% 30%,#ffe58a,#c99700)}
+.set-badge img{position:absolute;width:230%;max-width:none;left:-65%;top:-38%;filter:saturate(1.45) contrast(1.1)}
+.set-badge::after{content:"";position:absolute;inset:0;border-radius:50%;background:linear-gradient(135deg,rgba(255,255,255,.45),transparent 40%,rgba(0,0,0,.25));pointer-events:none}
+.set-badge-name{position:absolute;left:0;right:0;bottom:0;padding:.1rem 0 .25rem;font-size:.5rem;font-weight:900;text-align:center;color:#fff;background:linear-gradient(180deg,transparent,rgba(0,0,0,.75));z-index:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.set-badge.mini{width:20px;height:20px;border-width:1.5px;box-shadow:0 0 0 1px #8a6a00;vertical-align:-5px;margin-right:.25rem}
+.set-badge.mini .set-badge-name{display:none}
+.badge-grid{display:flex;flex-wrap:wrap;gap:.8rem;margin-top:.6rem}
+.badge-pick{position:relative;border:0;background:transparent;padding:.2rem;cursor:pointer;border-radius:50%;transition:transform .15s}
+.badge-pick:hover{transform:scale(1.06)}
+.badge-pick.main .set-badge{box-shadow:0 0 0 3px #fff,0 0 0 6px #f5c518,0 6px 18px rgba(245,197,24,.45)}
+.badge-main-tag{position:absolute;top:-4px;right:-6px;font-size:.55rem;font-weight:900;background:#f5c518;color:#1c1200;border-radius:6px;padding:.05rem .3rem}
+.bonus-spins{display:inline-block;padding:.08rem .5rem;border-radius:999px;background:rgba(245,197,24,.18);border:1px solid rgba(245,197,24,.5);color:#ffd84a;font-weight:800;font-size:.8rem}
+.chat-badge-tag{display:inline-block;font-size:.62rem;font-weight:900;letter-spacing:.06em;padding:.08rem .35rem;border-radius:5px;background:linear-gradient(180deg,#ffd84a,#f5c518);color:#1c1200;margin-right:.35rem}

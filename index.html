@@ -10,9 +10,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261214-fix14">
-<link rel="stylesheet" href="game.css?v=20261214-fix14">
-<link rel="stylesheet" href="cloud.css?v=20261214-fix14">
+<link rel="stylesheet" href="styles.css?v=20261214-fix17">
+<link rel="stylesheet" href="game.css?v=20261214-fix17">
+<link rel="stylesheet" href="cloud.css?v=20261214-fix17">
 </head>
 <body>
 <header class="topbar">
@@ -32,7 +32,7 @@
     <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span>Leaderboard</span></button>
   </nav>
   <div class="stats-chip" id="stats-chip" title="Your free-play collection">0 packs · $0</div>
-  <button class="account-btn" id="account-btn" type="button" hidden aria-label="Sign in or create an account"><span class="acct-avatar guest">?</span><span class="acct-name">Sign in</span></button>
+  <button class="account-btn" id="account-btn" type="button" hidden aria-label="Sign in or create an account"><span class="acct-avatar guest" aria-hidden="true">👤</span><span class="acct-name">Sign in / Register</span></button>
   <button class="sound-toggle" id="sound-toggle" type="button" aria-pressed="true" aria-label="Sound on — tap to mute" title="Sound &amp; haptics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="slash" d="M17 9l4 6M21 9l-4 6"/></svg></button>
 </header>
 
@@ -66,6 +66,12 @@
       </div>
       <p class="mode-note" id="mode-note"><b class="mode-pill free">FREE PLAY</b> Unlimited rips, every set — no balance, pulls go to your binder.</p>
     </div>
+
+    <button class="wheel-banner" id="rip-wheel-banner" type="button" hidden>
+      <span class="wb-icon" aria-hidden="true">🎡</span>
+      <span class="wb-text"><b id="wb-title">Daily wheel</b><small id="wb-sub"></small></span>
+      <span class="wb-cta" id="wb-cta">Spin</span>
+    </button>
 
     <div class="stage-wrap">
       <div class="set-heading">
@@ -125,42 +131,15 @@
 
   <!-- ADVENTURE VIEW -->
   <section id="view-adventure" class="view">
-    <div class="adv-hero">
-      <div>
-        <p class="eyebrow">Adventure mode</p>
-        <h2>Spin. Rip. Sell. Level up.</h2>
-        <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, clear daily quests, meet wild encounters, sell your hits at market price and level up your trainer. No real money, ever.</p>
-        <p class="adv-hub-note">This tab is your Adventure hub — wheel, shop, and collection. Ripping happens on the Rip tab in Adventure mode, where packs are paid from this balance.</p>
-        <div class="adv-hero-actions">
-          <button class="btn small" id="adv-go-rip">Rip packs in Adventure mode</button>
-          <button class="btn secondary small" id="adv-go-leaderboard">Post to leaderboard</button>
+    <div class="adv-top-head">
+        <h2>Adventure</h2>
+        <div class="wallet" aria-live="polite">
+          <span class="wallet-label">Balance</span>
+          <span class="wallet-amount" id="adv-balance">$0</span>
+          <span class="wallet-net" id="adv-networth"></span>
         </div>
       </div>
-      <div class="wallet" aria-live="polite">
-        <span class="wallet-label">Balance</span>
-        <span class="wallet-amount" id="adv-balance">$0</span>
-        <span class="wallet-net" id="adv-networth"></span>
-      </div>
-    </div>
-
-    <div class="adv-onboard" id="adv-onboard" hidden>
-      <div class="adv-steps">
-        <div><b>1 · Spin</b><span>Free wheel spin every day, $25–$500.</span></div>
-        <div><b>2 · Buy packs</b><span>Modern packs are cheap. Vintage is the goal.</span></div>
-        <div><b>3 · Sell hits</b><span>Adventure pulls sell at full market price.</span></div>
-        <div><b>4 · Climb</b><span>Save up for vintage — Base Set is the goal.</span></div>
-      </div>
-      <button class="btn small" id="adv-onboard-dismiss">Got it</button>
-    </div>
-
-    <div class="cloud-cta" id="cloud-cta" hidden>
-      <div><b>Playing as a guest.</b> Create a free account to save your cash, cards, quests and stats across devices — your current progress comes with you.</div>
-      <div class="cloud-cta-actions"><button class="btn small" id="cloud-cta-btn" type="button">Save my progress</button><button class="link-btn" id="cloud-cta-login" type="button">I have an account</button></div>
-    </div>
-
-    <section class="panel game-panel" id="adv-game" aria-label="Trainer progress, daily quests and achievements"></section>
-
-    <div class="adv-grid">
+      <div class="adv-grid adv-top-grid">
       <section class="panel wheel-panel">
         <div class="section-head">
           <h3>Daily wheel</h3>
@@ -180,7 +159,32 @@
         <div class="adv-stats" id="adv-stats"></div>
         <div class="adv-broke" id="adv-broke" hidden></div>
       </section>
+      </div>
+
+    <details class="how-to" id="how-to">
+      <summary><span class="how-to-icon" aria-hidden="true">❔</span> How to play</summary>
+      <div class="how-to-body">
+        <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, clear daily quests, meet wild encounters, sell your hits at market price and level up your trainer. No real money, ever.</p>
+        <p class="adv-hub-note">This tab is your Adventure hub — wheel, shop, and collection. Ripping happens on the Rip tab in Adventure mode, where packs are paid from this balance.</p>
+        <div class="adv-steps">
+          <div><b>1 · Spin</b><span>Free wheel spin every day, $25–$500.</span></div>
+          <div><b>2 · Buy packs</b><span>Modern packs are cheap. Vintage is the goal.</span></div>
+          <div><b>3 · Sell hits</b><span>Adventure pulls sell at full market price.</span></div>
+          <div><b>4 · Climb</b><span>Save up for vintage — Base Set is the goal.</span></div>
+        </div>
+        <div class="adv-hero-actions">
+          <button class="btn small" id="adv-go-rip">Rip packs in Adventure mode</button>
+          <button class="btn secondary small" id="adv-go-leaderboard">See the leaderboard</button>
+        </div>
+      </div>
+    </details>
+
+    <div class="cloud-cta" id="cloud-cta" hidden>
+      <div><b>Playing as a guest.</b> Create a free account to save your cash, cards, quests and stats across devices — your current progress comes with you.</div>
+      <div class="cloud-cta-actions"><button class="btn small" id="cloud-cta-btn" type="button">Save my progress</button><button class="link-btn" id="cloud-cta-login" type="button">I have an account</button></div>
     </div>
+
+    <section class="panel game-panel" id="adv-game" aria-label="Trainer progress, daily quests and achievements"></section>
 
     <section class="panel">
       <div class="section-head">
@@ -235,6 +239,8 @@
     </div>
     <div class="binder-stats" id="binder-stats"></div>
 
+    <section class="panel badge-shelf" id="badge-shelf" aria-label="Set-completion badges"></section>
+
     <section class="best-hits">
       <div class="section-head"><h3>Your Best Pulls</h3><span>Top 5 by market price</span></div>
       <div class="hits-rail" id="own-hits"></div>
@@ -261,7 +267,12 @@
         <option value="name">Name</option>
       </select>
     </div>
-    <div class="binder-grid" id="binder-grid"></div>
+    <div class="binder-book" id="binder-book">
+      <button class="btn secondary binder-arrow" id="binder-prev" type="button" aria-label="Previous binder page">‹</button>
+      <div class="binder-grid binder-page" id="binder-grid"></div>
+      <button class="btn secondary binder-arrow" id="binder-next" type="button" aria-label="Next binder page">›</button>
+    </div>
+    <div class="binder-pager"><span id="binder-page-label" aria-live="polite"></span><span class="hint">Swipe or use the arrows to flip pages · tap a missing card to go pull it</span></div>
 
     <div class="danger-zone">
       <button class="btn ghost danger" id="reset-set">Reset this set</button>
@@ -302,61 +313,14 @@
   <section id="view-leaderboard" class="view">
     <div class="section-head big">
       <h2>Leaderboard</h2>
-      <span>Adventure net worth — balance plus collection value.</span>
+      <span>Registered players ranked by Adventure earnings.</span>
     </div>
-
-    <div class="xmas-banner" id="xmas-banner">
-      <svg class="xmas-tree" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l4.5 6h-2.6L18 13h-3.4L19 18H5l4.4-5H6l4.1-5H7.5L12 2z"/><path d="M11 18h2v4h-2z"/></svg>
-      <div class="xmas-text">
-        <p class="eyebrow" id="xmas-eyebrow">Christmas giveaway</p>
-        <h3 id="xmas-title">Top verified player takes home real cards</h3>
-        <p id="xmas-body"></p>
+    <section class="panel lb-simple">
+      <div class="lb-def">
+        <b>Earnings</b> = everything your Adventure run has earned: your balance + the cards you still hold + everything you spent on packs. It adds up the daily wheel, sold cards, quests, level-ups, encounters and streak bonuses — buying packs doesn't lower it.
       </div>
-      <div class="xmas-countdown" aria-live="off">
-        <span id="xmas-countdown">—</span>
-        <small id="xmas-countdown-label">until Christmas night</small>
-      </div>
-    </div>
-
-    <div class="lb-grid">
-      <section class="panel lb-submit-panel">
-        <div class="section-head"><h3>Your entry</h3><span id="lb-your-rank"></span></div>
-        <div class="lb-your-stats" id="lb-your-stats"></div>
-        <form id="lb-form" novalidate>
-          <label class="lb-field">
-            <span>Nickname</span>
-            <input type="text" id="lb-nickname" maxlength="20" autocomplete="nickname"
-              placeholder="2–20 characters" aria-label="Leaderboard nickname">
-          </label>
-          <label class="lb-field">
-            <span>Contact for prize delivery <em>(optional, never shown publicly)</em></span>
-            <input type="text" id="lb-contact" maxlength="80" autocomplete="email"
-              placeholder="email or @handle" aria-label="Contact for prize delivery">
-          </label>
-          <label class="lb-check">
-            <input type="checkbox" id="lb-include-showcase" checked>
-            <span>Attach my Showcase Binder link <em>(required to be prize-eligible)</em></span>
-          </label>
-          <button class="btn" id="lb-submit" type="submit">Post my score</button>
-          <p class="lb-form-note" id="lb-form-note">Your highest net worth is kept — resubmitting updates your entry. Contact info is only used to deliver a prize and is never displayed.</p>
-        </form>
-      </section>
-
-      <section class="panel lb-board-panel">
-        <div class="section-head">
-          <h3 id="lb-board-title">Top Adventurers</h3>
-          <div class="segmented small" role="group" aria-label="Leaderboard board">
-            <button id="lb-board-networth" class="seg active" aria-pressed="true">Net worth</button>
-            <button id="lb-board-bestpull" class="seg" aria-pressed="false">Best pull</button>
-          </div>
-        </div>
-        <div id="lb-list" aria-live="polite"></div>
-      </section>
-    </div>
-
-    <section class="panel lb-rules">
-      <div class="section-head"><h3>Giveaway rules &amp; verification</h3></div>
-      <div id="lb-rules-body"></div>
+      <div id="lb-me" class="lb-me" aria-live="polite"></div>
+      <div id="lb-list" aria-live="polite"></div>
     </section>
   </section>
 </main>
@@ -369,9 +333,9 @@
 </footer>
 
 <div class="toast" id="toast" hidden></div>
-<script type="module" src="shared/filter.js?v=20261214-fix14"></script>
-<script src="app.js?v=20261214-fix14"></script>
-<script src="game.js?v=20261214-fix14"></script>
-<script src="cloud.js?v=20261214-fix14"></script>
+<script type="module" src="shared/filter.js?v=20261214-fix17"></script>
+<script src="app.js?v=20261214-fix17"></script>
+<script src="game.js?v=20261214-fix17"></script>
+<script src="cloud.js?v=20261214-fix17"></script>
 </body>
 </html>

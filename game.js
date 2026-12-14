@@ -76,6 +76,7 @@ const Game = (() => {
       gainCash(cash);
       let charm = false;
       if (l % 5 === 0 && s.charms < CHARM_CAP) { s.charms++; charm = true; }
+      if (l % 5 === 0 && typeof syncLevelBonusSpins === "function") setTimeout(syncLevelBonusSpins, 0); // every 5 levels: +1 bonus wheel spin
       const lu = { lvl: l, title: titleFor(l), cash, charm };
       if (rep) rep.levelUps.push(lu); else announceLevel(lu);
     }
