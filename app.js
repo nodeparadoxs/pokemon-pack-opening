@@ -498,9 +498,12 @@ function drawPack(set, cards) {
     ];
   } else if (set.serie === "pop") {
     pulls = [...take(fallback("common", "uncommon"), 1), ...take(fallback("rare", "holoRare", "uncommon"), 1)];
-    if (Math.random() < 0.35) pulls[1].finish = "holo";
+    pulls[0].finish = "normal";
+    pulls[1].finish = Math.random() < 0.35 ? "holo" : "normal";
   } else if (set.serie === "mc") {
-    pulls = take(cards, 4);
+    // Real McDonald's pack: 4 cards, only the last is holo. TCGdex lists
+    // only the holo variant, so finishes must be forced explicitly.
+    pulls = take(cards, 4, "normal");
     pulls[3].finish = "holo";
   } else if (SPECIAL_PACKS[set.id] === "celebrations") {
     const main = cards.filter((c) => c.setId === "cel25");
@@ -573,35 +576,43 @@ async function fetchCardsForSet(set) {
 }
 async function fetchPrice(card, finish, firstEdition) {
   if (!card || card.setId === undefined) return null;
-  const key = card.id + "|" + (finish || "normal") + (firstEdition ? "|1st" : "");
+  const key = card.id + "|" + (finish || "normal") + (firstEdition ? "|1st" : "") + "|v2";
   const cached = priceCache[key];
   if (cached && Date.now() - cached.ts < PRICE_TTL) return cached.price;
   try {
     const res = await fetch(`${REST}/cards/${encodeURIComponent(card.id)}`);
     if (!res.ok) return null;
     const detail = await res.json();
-    let price = null;
     const variants = detail.variants_detailed || [];
-    const want = firstEdition ? ["1stEditionHolofoil", "1stEditionNormal", "holofoil", "normal"]
+    /* Finish-strict + outlier-robust pricing (2026-12-14 economy audit):
+       a normal-finish pull never inherits the holofoil price (that made
+       every McDonald's card sell as a holo), TCGplayer marketPrice is
+       capped when it wildly exceeds its own mid price, and Cardmarket
+       trend (EUR->USD) caps scarce-listing blowouts and fills gaps. */
+    const want = firstEdition ? ["1stEditionHolofoil", "1stEditionNormal"]
       : finish === "holo" ? ["holofoil", "normal"]
-      : finish === "reverse" ? ["reverseHolofoil", "normal", "holofoil"]
-      : ["normal", "holofoil", "reverseHolofoil"];
-    outer: for (const w of want) {
-      for (const v of variants) {
-        const tp = v.pricing && v.pricing.tcgplayer;
-        if (tp && tp[w] && tp[w].marketPrice != null) { price = tp[w].marketPrice; break outer; }
+      : finish === "reverse" ? ["reverseHolofoil", "normal"]
+      : ["normal"];
+    const sane = (x) => (x.midPrice > 0 && x.marketPrice > 3 * x.midPrice) ? x.midPrice : x.marketPrice;
+    let price = null, cm = null;
+    for (const v of variants) {
+      const pr = v.pricing || {};
+      if (pr.cardmarket) {
+        const c = pr.cardmarket;
+        const vcm = finish === "normal" && !firstEdition
+          ? (c.trend ?? c.avg)
+          : (c["trend-holo"] ?? c["avg-holo"] ?? c.trend ?? c.avg);
+        if (vcm != null) cm = vcm * 1.08;
       }
-    }
-    if (price == null) {
-      for (const v of variants) {
-        const tp = v.pricing && v.pricing.tcgplayer;
-        if (!tp) continue;
-        for (const k of Object.keys(tp)) {
-          if (tp[k] && typeof tp[k] === "object" && tp[k].marketPrice != null) { price = tp[k].marketPrice; break; }
+      if (price == null && pr.tcgplayer) {
+        for (const w of want) {
+          const x = pr.tcgplayer[w];
+          if (x && x.marketPrice != null) { price = sane(x); break; }
         }
-        if (price != null) break;
       }
     }
+    if (price != null && cm > 0 && price > 4 * cm) price = Math.round(cm * 1.5 * 100) / 100;
+    if (price == null && cm > 0) price = Math.round(cm * 100) / 100;
     priceCache[key] = { price, ts: Date.now() };
     savePrices();
     return price;
@@ -1473,25 +1484,286 @@ function renderBinderStats() {
 
 /* ---------------- adventure mode ----------------
    In-game dollars only. Daily wheel -> buy packs -> sell pulls at market. */
+/* Per-set Adventure prices from the 2026-12-14 economy audit
+   (ECONOMY_AUDIT.md): 3,000 simulated packs/set with the real draw
+   logic and outlier-robust card values. Target EV/price ~1.05-1.35
+   (vintage ~1.0, Base Set a mountain-top premium). Sets whose cards
+   have no market data in TCGdex (DP, most XY, late EX) price at
+   bargain-bin levels because their pulls only sell at rarity floors. */
 const PACK_PRICE_OVERRIDES = {
-  base1: 200, base2: 110, base3: 100, base4: 85, base5: 95,
-  gym1: 90, gym2: 100, neo1: 130, neo2: 85, neo3: 95, neo4: 140,
-  lc: 115, ecard1: 105, ecard2: 135, ecard3: 175,
-  ex1: 75, ex3: 80, ex7: 80, ex10: 75,
-  dp1: 50, hgss1: 50, col1: 45, bw1: 35, xy12: 25, xy6: 30,
-  sm115: 15, "sm3.5": 12, "sm7.5": 10, sm9: 14, sm10: 12,
-  swsh7: 28, swsh6: 18, swsh11: 15, swsh12: 13, "swsh12.5": 14,
-  cel25: 12, "swsh4.5": 15, "swsh3.5": 11,
-  "sv03.5": 10, "sv08.5": 12, sv08: 7, sv10: 8, "sv04.5": 7,
-  me01: 5, me02: 6, "30th": 15,
-  promovault: 15,
+  // base
+  "base1": 100,
+  "base2": 45,
+  "base3": 35,
+  "base4": 35,
+  "base5": 75,
+
+  // gym
+  "gym1": 115,
+  "gym2": 100,
+
+  // neo
+  "neo1": 25,
+  "neo2": 40,
+  "si1": 115,
+  "neo3": 60,
+  "neo4": 70,
+
+  // lc
+  "lc": 95,
+
+  // ecard
+  "ecard1": 175,
+  "ecard2": 265,
+  "ecard3": 310,
+
+  // ex
+  "ex1": 30,
+  "ex2": 50,
+  "ex3": 55,
+  "ex4": 120,
+  "ex5": 40,
+  "ex6": 75,
+
+  // pop
+  "pop1": 60,
+
+  // ex
+  "ex7": 195,
+  "ex8": 75,
+  "ex9": 50,
+
+  // pop
+  "pop2": 60,
+
+  // ex
+  "ex10": 90,
+  "ex11": 3,
+  "ex12": 3,
+
+  // pop
+  "pop3": 65,
+
+  // ex
+  "ex13": 3,
+
+  // pop
+  "pop4": 200,
+
+  // ex
+  "ex14": 3,
+  "ex15": 3,
+  "ex16": 3,
+
+  // pop
+  "pop5": 140,
+
+  // dp
+  "dp1": 3,
+  "dp2": 3,
+
+  // pop
+  "pop6": 25,
+
+  // dp
+  "dp3": 3,
+  "dp4": 3,
+
+  // pop
+  "pop7": 20,
+
+  // dp
+  "dp5": 3,
+  "dp6": 3,
+
+  // pop
+  "pop8": 15,
+
+  // dp
+  "dp7": 3,
+
+  // pl
+  "pl1": 20,
+
+  // pop
+  "pop9": 20,
+
+  // pl
+  "pl2": 35,
+  "pl3": 35,
+  "pl4": 45,
+
+  // hgss
+  "hgss1": 55,
+  "hgss2": 20,
+  "hgss3": 45,
+  "hgss4": 16,
+
+  // col
+  "col1": 110,
+
+  // bw
+  "bw1": 10,
+
+  // mc
+  "2011bw": 2,
+
+  // bw
+  "bw2": 7,
+  "bw3": 9,
+  "bw4": 13,
+  "bw5": 25,
+
+  // mc
+  "2012bw": 10,
+
+  // bw
+  "bw6": 16,
+  "dv1": 360,
+  "bw7": 20,
+  "bw8": 30,
+  "bw9": 20,
+  "bw10": 17,
+  "bw11": 45,
+
+  // xy
+  "xy1": 3,
+  "xy2": 3,
+
+  // mc
+  "2014xy": 7,
+
+  // xy
+  "xy3": 3,
+  "xy4": 3,
+  "xy5": 3,
+  "dc1": 3,
+  "xy6": 3,
+  "xy7": 3,
+  "xy8": 3,
+
+  // mc
+  "2015xy": 6,
+
+  // xy
+  "xy9": 3,
+  "g1": 3,
+  "xy10": 3,
+  "xy11": 3,
+
+  // mc
+  "2016xy": 3,
+
+  // xy
+  "xy12": 10,
+
+  // sm
+  "sm1": 4,
+  "sm2": 4,
+
+  // mc
+  "2017sm": 6,
+
+  // sm
+  "sm3": 12,
+  "sm3.5": 4,
+  "sm4": 4,
+  "sm5": 4,
+  "sm6": 4,
+  "sm7": 4,
+  "sm7.5": 4,
+
+  // mc
+  "2018sm": 3,
+
+  // sm
+  "sm8": 4,
+  "sm9": 4,
+  "det1": 3,
+  "sm10": 4,
+  "sm11": 4,
+  "sm115": 3,
+
+  // mc
+  "2019sm": 5,
+
+  // sm
+  "sm12": 4,
+
+  // swsh
+  "swsh1": 3,
+  "swsh2": 3,
+  "swsh3": 3,
+  "swsh3.5": 5,
+  "swsh4": 3,
+
+  // mc
+  "2021swsh": 10,
+
+  // swsh
+  "swsh4.5": 3,
+  "swsh5": 4,
+  "swsh6": 4,
+  "swsh7": 16,
+  "cel25": 12,
+  "swsh8": 8,
+  "swsh9": 4,
+  "swsh10": 3,
+  "swsh10.5": 7,
+
+  // mc
+  "2022swsh": 1,
+
+  // swsh
+  "swsh11": 4,
+  "swsh12": 3,
+  "swsh12.5": 3,
+
+  // sv
+  "sv01": 5,
+  "sv02": 6,
+
+  // mc
+  "2023sv": 1,
+
+  // sv
+  "sv03": 3,
+  "sv03.5": 11,
+  "sv04": 4,
+  "sv04.5": 5,
+  "sv05": 8,
+  "sv06": 7,
+  "sv06.5": 7,
+  "sv07": 6,
+  "sv08": 5,
+
+  // mc
+  "2024sv": 1,
+
+  // sv
+  "sv08.5": 16,
+  "sv09": 6,
+  "sv10": 16,
+  "sv10.5b": 11,
+  "sv10.5w": 9,
+
+  // me
+  "me01": 8,
+  "me02": 9,
+  "me02.5": 11,
+  "me03": 15,
+  "me04": 6,
+  "me05": 6,
+  "30th": 110,
+  "me06": 6,
+  "promovault": 15,
 };
 /* Prices sit close to expected pack value (~1.2-1.6x typical EV), so a good
    pull moves you up the ladder and the daily wheel is a boost, not the engine. */
 const ERA_PACK_PRICE = {
-  base: 100, gym: 95, neo: 100, lc: 115, ecard: 125, ex: 60, pop: 12,
-  dp: 40, pl: 42, hgss: 45, col: 45, bw: 28, mc: 4, xy: 22, sm: 14,
-  swsh: 10, sv: 5, tcgp: 2, me: 5, promo: 15,
+  base: 75, gym: 100, neo: 60, lc: 95, ecard: 250, ex: 40, pop: 60,
+  dp: 3, pl: 35, hgss: 40, col: 110, bw: 20, mc: 6, xy: 3, sm: 4,
+  swsh: 4, sv: 6, tcgp: 2, me: 8, promo: 15,
 };
 function packPrice(set) {
   if (!set) return 0;
@@ -2345,8 +2617,8 @@ async function init() {
   $("#pack-area").innerHTML = `<div class="stage-msg" style="width:min(320px,80vw)"><div class="skeleton" style="aspect-ratio:.62"></div><p>Loading 167 boosters…</p></div>`;
   try {
     const [res, fbRes] = await Promise.all([
-      fetch("data/sets.json?v=20261213-fix9"),
-      fetch("data/image-fallbacks.json?v=20261213-fix9").catch(() => null),
+      fetch("data/sets.json?v=20261214-fix10"),
+      fetch("data/image-fallbacks.json?v=20261214-fix10").catch(() => null),
     ]);
     if (!res.ok) throw new Error("sets.json " + res.status);
     SETS = await res.json();

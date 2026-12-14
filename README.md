@@ -46,11 +46,11 @@ Adventure player.
     $75 (12%), $100 (7%), $150 (4%), $250 (3%), $500 jackpot (2%).
   - **Pack shop**: packs are priced close to expected pack value (~1.2–1.6× typical EV), so a
     good pull actually moves you up the ladder and the daily wheel is a boost rather than the whole
-    engine — TCG Pocket $2, modern Scarlet & Violet / Mega Evolution $5–6, Sword & Shield $9–14,
-    Sun & Moon $13–18, XY ~$22, Black & White ~$28, Diamond & Pearl / Platinum / HGSS $40–45,
-    EX $55–70, WOTC $85–200 (Base Set at the top, $200, Skyridge just under at $175). Iconic sets
-    carry curated premiums (Neo Destiny $140, Evolving Skies $28, Hidden Fates $15, 151 $10,
-    Prismatic Evolutions $12, Celebrations $12…). Packs you can't afford are locked with a
+    engine — per-set prices from the 2026-12-14 economy audit (`ECONOMY_AUDIT.md`):
+    3,000 simulated packs/set, target EV/price ~1.05–1.35. TCG Pocket $2, McDonald's
+    $1–10 by year, modern sets $3–16, vintage climbing to Skyridge $310 / Dragon Vault
+    $360, Base Set $100. Eras with no market data in TCGdex (DP, most XY, late EX)
+    are $3 bargain packs, honest to what their pulls sell for. Packs you can't afford are locked with a
     "need $X more" label. A typical $25–75 wheel spin buys a satisfying session of modern packs.
   - **Selling**: Adventure pulls sell at 100% of TCGplayer market price — individually, duplicates-only,
     bulk (under $5), or everything. Cards with no market listing in the data source sell at a
