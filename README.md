@@ -167,3 +167,34 @@ That's it — the board starts accepting entries immediately. No secrets are sto
 Vercel serves the static files as-is, plus `api/leaderboard.js` as a serverless function. The production URL will be based on the project name,
 e.g. `https://pokemon-pack-opening.vercel.app` (exact subdomain depends on availability).
 Every future push to `main` redeploys automatically.
+
+## Bot trainers (chat + leaderboard)
+
+A Cloudflare Cron Trigger runs the Worker every 5 minutes (`[triggers] crons = ["*/5 * * * *"]` in `wrangler.toml`).
+Bot trainers live in the D1 `bots` table, have no login, and only post big-hit and badge announcements to chat.
+Registration cannot take a bot username.
+
+Bots also appear on the leaderboard with slowly growing earnings, **unless** `BOTS_ON_LEADERBOARD` is turned off.
+The D1 setting wins over the Worker env var. If neither is set, bots are shown.
+
+Drop all bots off the leaderboard (they keep posting to chat):
+
+```sh
+npx wrangler d1 execute ppo-db --remote --command "INSERT INTO bot_state (k, v) VALUES ('BOTS_ON_LEADERBOARD', '0') ON CONFLICT(k) DO UPDATE SET v = '0'"
+```
+
+Put them back:
+
+```sh
+npx wrangler d1 execute ppo-db --remote --command "INSERT INTO bot_state (k, v) VALUES ('BOTS_ON_LEADERBOARD', '1') ON CONFLICT(k) DO UPDATE SET v = '1'"
+```
+
+## Daily login calendar
+
+The 7-day login calendar opens as a popup on a player's first visit each US Eastern day, and does not pop up again that day. "See calendar" in the account panel (or the sign-in dialog for guests) opens it any time. A red dot on the account button means today's reward is still unclaimed.
+
+Rewards: Day 1 free wheel spin, Day 2 $100, Day 3 free wheel spin, Day 4 $200, Day 5 Lucky Charm, Day 6 two free wheel spins, Day 7 a free Base Set pack plus $300. After Day 7 it loops to Day 1. Missing a day resets to Day 1. Claimed spins are bonus spins.
+
+Registered players claim through `/api/calendar/claim`, which allows one claim per Eastern day and applies the reward to the cloud save. Guests track the calendar in their browser. The `login_calendar` table is in `worker/schema.sql`.
+
+Testing dates: run `wrangler dev` with `CALENDAR_TEST = "1"` in `.dev.vars` (not set on the live Worker, so live ignores test dates). Then open the site with `?test`, and in the console call `PPOLogin.setDate("2027-01-05")`. The server accepts `testDate` on the calendar endpoints only when `CALENDAR_TEST` is `1`.

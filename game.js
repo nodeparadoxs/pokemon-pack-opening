@@ -500,6 +500,6 @@ const Game = (() => {
   }
 
   return { render, onPack, onSell, onSpin, renderSummary, afterShowPack, charmArmed, betterPack, titleLine, levelInfo,
-           state: S, ensureQuests, evaluate, achievements: A, encounters: ENCOUNTERS, showEncounter, QUEST_TYPES };
+           addCharm: (n = 1) => { const s = S(); s.charms = Math.min(CHARM_CAP, (s.charms || 0) + n); render(); }, state: S, ensureQuests, evaluate, achievements: A, encounters: ENCOUNTERS, showEncounter, QUEST_TYPES };
 })();
 if (typeof window !== "undefined") window.Game = Game;

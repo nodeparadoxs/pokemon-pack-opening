@@ -1,3 +1,4 @@
+import { runBots, isBotName } from "./bots.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
@@ -124,6 +125,7 @@ async function register(request, env) {
   if (email && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) return err("That email doesn't look right (it's optional — you can leave it blank).");
   if (await limited(env, "reg:" + await sha256(ipOf(request)), 6, 3600)) return err("Too many sign-ups from this network — try again later.", 429);
   const exists = await env.DB.prepare("SELECT 1 FROM users WHERE username = ?1 COLLATE NOCASE").bind(username).first();
+  if (await isBotName(env, username)) return err("That username is taken.", 409);
   if (exists) return err("That username is taken.", 409);
   const salt = new Uint8Array(16); crypto.getRandomValues(salt);
   const hash = await pbkdf2(password, salt);
@@ -163,13 +165,14 @@ async function logout(request, env) {
 }
 
 /* ---------- chat ---------- */
+function botBadge(r) { try { const m = r.meta ? JSON.parse(r.meta) : null; return (m && m.botBadge) || null; } catch { return null; } }
 async function chatList(request, env) {
   const url = new URL(request.url);
   const after = Math.max(0, parseInt(url.searchParams.get("after") || "0", 10) || 0);
   const rows = after
     ? (await env.DB.prepare("SELECT id, kind, username, text, meta, created_at, (SELECT p.main_badge FROM profiles p WHERE p.user_id = chat.user_id) AS badge FROM chat WHERE id > ?1 ORDER BY id ASC LIMIT 60").bind(after).all()).results
     : (await env.DB.prepare("SELECT id, kind, username, text, meta, created_at, (SELECT p.main_badge FROM profiles p WHERE p.user_id = chat.user_id) AS badge FROM chat ORDER BY id DESC LIMIT 40").all()).results.reverse();
-  return json({ messages: rows.map((r) => ({ id: r.id, kind: r.kind, user: r.username, text: r.text, meta: r.meta ? JSON.parse(r.meta) : null, at: r.created_at, badge: r.badge || null })), now: now() });
+  return json({ messages: rows.map((r) => ({ id: r.id, kind: r.kind, user: r.username, text: r.text, meta: r.meta ? JSON.parse(r.meta) : null, at: r.created_at, badge: r.badge || botBadge(r) })), now: now() });
 }
 async function insertChat(env, kind, user, text, meta) {
   const row = await env.DB.prepare("INSERT INTO chat (kind, user_id, username, text, meta, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id")
@@ -225,6 +228,7 @@ const LBP = {
   baseCardValue: 2000,
   baseCash: 1500,          // cash-in ceiling = base + per day + per pack
   perDayCash: 800,
+  perDayCalendar: 300,
   perPackCash: 40,
   hardMax: 1000000,
 };
@@ -273,17 +277,40 @@ function lbEarnings(saveData, createdAt, nowMs) {
   if (cards.length > packs * LBP.perPackCards + 5) { capped = true; held = held * ((packs * LBP.perPackCards + 5) / cards.length); }
   held = cap(held, LBP.baseCardValue + packs * LBP.perPackCardValue);
   // cash taken in can't exceed what the wheel, rewards and packs could plausibly have produced
-  const cashIn = cap(balance + spent, LBP.baseCash + days * LBP.perDayCash + packs * LBP.perPackCash);
+  // login calendar: at most $300 per day (Day 4 $200, Day 7 $300), so allow one calendar reward per account day
+  const cashIn = cap(balance + spent, LBP.baseCash + days * (LBP.perDayCash + LBP.perDayCalendar) + packs * LBP.perPackCash);
   // nothing earned before a first spin or pack
   let earnings = cashIn + held;
   if (!spins && !packs && earnings > 0) { capped = true; earnings = 0; }
   earnings = cap(earnings, LBP.hardMax);
   return { earnings: Math.round(earnings * 100) / 100, capped };
 }
+async function botsOnLeaderboard(env) {
+  try {
+    const row = await env.DB.prepare("SELECT v FROM bot_state WHERE k = 'BOTS_ON_LEADERBOARD'").first();
+    if (row && row.v != null) return String(row.v) !== "0";
+  } catch { /* no table */ }
+  if (env.BOTS_ON_LEADERBOARD != null) return String(env.BOTS_ON_LEADERBOARD) !== "0";
+  return true;
+}
+/* Bot earnings grow slowly and smoothly from a per-bot base and daily rate (no cron writes needed). */
+function botEarnings(b, t) {
+  const days = Math.max(0, (t - (Number(b.started_at) || t)) / 86400000);
+  const wobble = 1 + 0.04 * Math.sin(days * 1.7 + b.id);
+  return Math.round((Number(b.base_earnings) || 0) + (Number(b.daily_rate) || 0) * days * wobble);
+}
+
 async function lbStandings(env) {
   const rows = (await env.DB.prepare("SELECT u.id, u.username, u.created_at, s.data FROM users u LEFT JOIN saves s ON s.user_id = u.id").all()).results;
   const t = now();
   const list = rows.map((r) => ({ id: r.id, username: r.username, ...lbEarnings(r.data, r.created_at, t) }));
+  // bot trainers: shown while BOTS_ON_LEADERBOARD is on (D1 bot_state wins over the env var; default on)
+  if (await botsOnLeaderboard(env)) {
+    try {
+      const bs = (await env.DB.prepare("SELECT id, username, main_badge, base_earnings, daily_rate, started_at FROM bots").all()).results;
+      for (const b of bs) list.push({ id: "bot:" + b.id, username: b.username, earnings: botEarnings(b, t), capped: false, botBadge: b.main_badge });
+    } catch { /* bots table missing */ }
+  }
   list.sort((a, b) => b.earnings - a.earnings || a.username.localeCompare(b.username));
   const ranked = list.filter((e) => e.earnings > 0); // nothing earned yet = not ranked
   ranked.forEach((e, i) => { e.rank = i + 1; });
@@ -301,7 +328,7 @@ async function leaderboard(request, env) {
     const ps = (await env.DB.prepare("SELECT p.user_id, p.main_badge FROM profiles p WHERE p.main_badge IS NOT NULL AND EXISTS (SELECT 1 FROM badges b WHERE b.user_id = p.user_id AND b.set_id = p.main_badge)").all()).results;
     for (const r of ps) mains.set(r.user_id, r.main_badge);
   }
-  const pub = (e) => ({ rank: e.rank, username: e.username, earnings: e.earnings, badge: mains.get(e.id) || null });
+  const pub = (e) => ({ rank: e.rank, username: e.username, earnings: e.earnings, badge: e.botBadge || mains.get(e.id) || null });
   return json({ ok: true, configured: true, total: list.length, entries: list.slice(0, top).map(pub),
     signedIn: !!user, me: mine ? { ...pub(mine), capped: mine.capped } : null });
 }
@@ -397,13 +424,94 @@ async function clampBonusSpins(env, userId, data) {
     if (!adv || typeof adv !== "object" || adv.bonusSpins == null) return data;
     const lvl = levelFromXP(adv.game && adv.game.xp);
     const n = await env.DB.prepare("SELECT COUNT(*) AS c FROM badges WHERE user_id = ?1").bind(userId).first();
-    const max = Math.floor(lvl / 5) + (n ? n.c : 0);
+    const cal = await env.DB.prepare("SELECT spins_granted FROM login_calendar WHERE user_id = ?1").bind(userId).first().catch(() => null);
+    const max = Math.floor(lvl / 5) + (n ? n.c : 0) + (cal ? cal.spins_granted || 0 : 0);
     const cur = Math.max(0, Math.floor(Number(adv.bonusSpins) || 0));
     if (cur <= max) return data;
     adv.bonusSpins = max;
     keys["ppo-adventure-v1"] = JSON.stringify(adv);
     return JSON.stringify(snap);
   } catch { return data; }
+}
+
+
+/* ---------- 7-day daily login calendar (registered players) ----------
+   One claim per US Eastern day. Missing a day resets to Day 1; Day 7 rolls back to Day 1.
+   Rewards are applied to the account's cloud save here, so the client can't pick them. */
+const LOGIN_REWARDS = [
+  { day: 1, label: "Free wheel spin", spins: 1 },
+  { day: 2, label: "$100", cash: 100 },
+  { day: 3, label: "Free wheel spin", spins: 1 },
+  { day: 4, label: "$200", cash: 200 },
+  { day: 5, label: "Lucky Charm", charm: 1 },
+  { day: 6, label: "2 free wheel spins", spins: 2 },
+  { day: 7, label: "Free Base Set pack + $300", cash: 300, pack: 1 },
+];
+function easternDay(ms = Date.now()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(ms));
+}
+function dayGap(a, b) { return Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 86400000); }
+async function calendarToday(request, env, body) {
+  const url = new URL(request.url);
+  const t = (body && body.testDate) || url.searchParams.get("testDate");
+  if (t && env.CALENDAR_TEST === "1" && /^\d{4}-\d{2}-\d{2}$/.test(t)) return t;
+  return easternDay();
+}
+async function calendarRow(env, userId) {
+  return env.DB.prepare("SELECT last_day, next_day, spins_granted FROM login_calendar WHERE user_id = ?1").bind(userId).first();
+}
+function calendarState(row, today) {
+  const last = row ? row.last_day : null, next = row ? row.next_day : 1;
+  if (last === today) return { last, next, claimed: true, day: ((next + 5) % 7) + 1, reset: false };
+  const gap = last ? dayGap(last, today) : null;
+  if (gap != null && gap < 0) return { last, next, claimed: true, day: ((next + 5) % 7) + 1, reset: false };
+  const day = gap === 1 ? next : 1;
+  return { last, next, claimed: false, day, reset: gap != null && gap > 1 && next !== 1 };
+}
+async function calendarGet(request, env, user) {
+  if (!user) return err("Sign in to use the cloud calendar.", 401);
+  const today = await calendarToday(request, env, null);
+  const st = calendarState(await calendarRow(env, user.id), today);
+  return json({ ok: true, today, state: { last: st.last, next: st.next }, claimed: st.claimed, day: st.day, reset: st.reset });
+}
+async function calendarClaim(request, env, user) {
+  if (!user) return err("Sign in to claim on your account.", 401);
+  const body = (await readJSON(request)) || {};
+  const today = await calendarToday(request, env, body);
+  const row = await calendarRow(env, user.id);
+  const st = calendarState(row, today);
+  if (st.claimed) {
+    return json({ ok: false, error: "Today's reward is already claimed. Come back tomorrow!", state: { last: st.last, next: st.next } }, 409);
+  }
+  const reward = LOGIN_REWARDS[st.day - 1];
+  const nextDay = (st.day % 7) + 1;
+  // the primary key + conditional update makes a second claim on the same day fail
+  const res = await env.DB.prepare(
+    "INSERT INTO login_calendar (user_id, last_day, next_day, spins_granted, claims) VALUES (?1, ?2, ?3, ?4, 1) " +
+    "ON CONFLICT(user_id) DO UPDATE SET last_day = ?2, next_day = ?3, spins_granted = spins_granted + ?4, claims = claims + 1 " +
+    "WHERE login_calendar.last_day IS NULL OR login_calendar.last_day < ?2"
+  ).bind(user.id, today, nextDay, reward.spins || 0).run();
+  if (!res.meta || !res.meta.changes) {
+    const s2 = calendarState(await calendarRow(env, user.id), today);
+    return json({ ok: false, error: "Today's reward is already claimed. Come back tomorrow!", state: { last: s2.last, next: s2.next } }, 409);
+  }
+  // apply the reward to the cloud save
+  const s = await env.DB.prepare("SELECT data, version FROM saves WHERE user_id = ?1").bind(user.id).first();
+  let snap = { v: 1, keys: {} };
+  try { if (s && s.data) snap = JSON.parse(s.data); } catch { snap = { v: 1, keys: {} }; }
+  if (!snap.keys || typeof snap.keys !== "object") snap.keys = {};
+  let adv = {};
+  try { const raw = snap.keys["ppo-adventure-v1"]; adv = typeof raw === "string" ? JSON.parse(raw) : (raw || {}); } catch { adv = {}; }
+  if (!adv || typeof adv !== "object") adv = {};
+  if (reward.cash) adv.balance = Math.round(((Number(adv.balance) || 0) + reward.cash) * 100) / 100;
+  if (reward.spins) adv.bonusSpins = Math.max(0, Math.floor(Number(adv.bonusSpins) || 0)) + reward.spins;
+  if (reward.charm) { adv.game = adv.game && typeof adv.game === "object" ? adv.game : {}; adv.game.charms = Math.min(5, Math.max(0, Math.floor(Number(adv.game.charms) || 0)) + reward.charm); }
+  if (reward.pack) adv.freeBasePacks = Math.max(0, Math.floor(Number(adv.freeBasePacks) || 0)) + reward.pack;
+  snap.keys["ppo-adventure-v1"] = JSON.stringify(adv);
+  const version = (s ? s.version : 0) + 1;
+  await env.DB.prepare("INSERT INTO saves (user_id, data, version, updated_at) VALUES (?1, ?2, ?3, ?4) " +
+    "ON CONFLICT(user_id) DO UPDATE SET data = ?2, version = ?3, updated_at = ?4").bind(user.id, JSON.stringify(snap), version, now()).run();
+  return json({ ok: true, day: st.day, reward, reset: st.reset, state: { last: today, next: nextDay }, adventure: adv, version });
 }
 
 /* ---------- router ---------- */
@@ -417,6 +525,8 @@ async function api(request, env) {
   }
   if (p === "/api/health") return json({ ok: true, chat: true, accounts: true });
   if (p === "/api/leaderboard") return leaderboard(request, env);
+  if (p === "/api/calendar" && m === "GET") return calendarGet(request, env, await currentUser(request, env));
+  if (p === "/api/calendar/claim" && m === "POST") return calendarClaim(request, env, await currentUser(request, env));
   if (p === "/api/register" && m === "POST") return register(request, env);
   if (p === "/api/login" && m === "POST") return login(request, env);
   if (p === "/api/logout" && m === "POST") return logout(request, env);
@@ -453,6 +563,10 @@ async function api(request, env) {
 }
 
 export default {
+  async scheduled(event, env, ctx) {
+    try { const r = await runBots(env); console.log("bots", JSON.stringify(r)); }
+    catch (e) { console.error("bots error", e && e.stack || e); }
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {

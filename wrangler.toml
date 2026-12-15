@@ -18,3 +18,6 @@ not_found_handling = "404-page"
 binding = "DB"
 database_name = "ppo-db"
 database_id = "d7bb7a98-2158-440b-adeb-b9d10f537611"
+
+[triggers]
+crons = ["*/5 * * * *"]

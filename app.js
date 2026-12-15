@@ -39,7 +39,7 @@ const ERAS = [
   ["ecard", "E-Card"], ["ex", "EX"], ["pop", "POP"], ["dp", "Diamond & Pearl"],
   ["pl", "Platinum"], ["hgss", "HeartGold & SoulSilver"], ["col", "Call of Legends"],
   ["bw", "Black & White"], ["mc", "McDonald's"], ["xy", "XY"], ["sm", "Sun & Moon"],
-  ["swsh", "Sword & Shield"], ["sv", "Scarlet & Violet"], ["tcgp", "TCG Pocket"],
+  ["swsh", "Sword & Shield"], ["sv", "Scarlet & Violet"],
   ["me", "Mega Evolution"], ["promo", "Promos"],
 ];
 const ERA_NAME = Object.fromEntries(ERAS);
@@ -55,6 +55,8 @@ const FOIL = {
 
 /* ---------------- state ---------------- */
 let SETS = [];
+let ALL_SETS = [], DIGITAL_SETS = [];
+const findSet = (id) => ALL_SETS.find((s) => s.id === id) || ALL_SETS.find((s) => (s.subs || []).includes(id)) || null;
 let currentSet = null;
 let cardsCache = new Map(); // setId -> cards[]
 let collection = loadCollection();
@@ -83,6 +85,8 @@ function loadCollection() {
   const c = loadJSON(LS_KEY, null);
   if (c && c.owned) {
     if (!Array.isArray(c.countedPacks)) c.countedPacks = [];
+    if (!c.packsBySet) c.packsBySet = {};
+    if (!Array.isArray(c.pulls)) c.pulls = [];
     return c;
   }
   return { owned: {}, packsBySet: {}, totalPacks: 0, pulls: [], countedPacks: [] };
@@ -916,6 +920,7 @@ function applyPendingPayment() {
   if (adventure.balance < pendingPack.price) return false;
   adventure.balance -= pendingPack.price;
   adventure.totalSpent += pendingPack.price;
+  if (pendingPack.setId === "base1" && pendingPack.price === 0 && (adventure.freeBasePacks || 0) > 0) adventure.freeBasePacks -= 1;
   adventure.pendingPaidId = pendingPack.id;
   if (pendingPack.setId === "promovault") {
     adventure.lastPromoVaultBuy = pendingPack.buyDate || localDateKey();
@@ -927,7 +932,7 @@ function applyPendingPayment() {
 }
 function collectionValue() {
   return Object.values(collection.owned).reduce((a, o) => {
-    const set = SETS.find((s) => s.id === o.setId);
+    const set = findSet(o.setId);
     return a + cardValue(o.price, o.rarity, set && set.serie) * o.count;
   }, 0);
 }
@@ -1017,7 +1022,8 @@ function packHTML(set, mini = false) {
         ${symbol}
       </div>
     </div>
-    <div class="crinkle bottom"></div>`;
+    <div class="crinkle bottom"></div>
+    <div class="pack-pillow"></div>`;
 }
 function packStyle(set) {
   const art = packArt(set);
@@ -1032,6 +1038,7 @@ function showPack(set) {
   ripToken++;
   packState = { set, phase: "sealed", pulls: [], index: 0, mode: playMode,
                 price: playMode === "adventure" ? packPrice(set) : 0, paid: false, id: null, flipped: false };
+  if (playMode === "adventure" && set.id === "base1" && (adventure.freeBasePacks || 0) > 0) packState.price = 0; // Day 7 login reward
   const revealArea = $("#reveal-area");
   revealArea.hidden = true; revealArea.innerHTML = "";
   const summaryArea = $("#summary-area");
@@ -1046,7 +1053,7 @@ function showPack(set) {
     <div class="pack-scene" id="pack-scene">
       <div class="pack-shadow"></div>
       <div class="pack untouched${packLocked ? " locked" : ""}" id="pack" style="${packStyle(set)}" role="button" aria-label="${dailyLockedPack ? "Promo Vault bought today, back tomorrow" : `Swipe to rip the ${esc(set.name)} pack`}" tabindex="0">
-        ${playMode === "adventure" ? `<div class="pack-price-tag${packLocked ? " locked" : ""}">${money0(packPrice(set))}${set.id === "promovault" ? " · 1/day" : ""}</div>` : ""}
+        ${playMode === "adventure" ? `<div class="pack-price-tag${packLocked ? " locked" : ""}">${set.id === "base1" && (adventure.freeBasePacks || 0) > 0 ? "FREE · login reward" : money0(packPrice(set))}${set.id === "promovault" ? " · 1/day" : ""}</div>` : ""}
         <div class="pack-peek">${cardBackHTML(set)}</div>
         <div class="pack-body">${packHTML(set)}</div>
         <div class="pack-flap">${packHTML(set)}</div>
@@ -1349,7 +1356,7 @@ function showReveal() {
         <div class="rname">${esc(p.card.name)}${finishBadges(p)} <button class="zoom-btn" id="zoom-card" type="button" aria-label="Zoom in on ${esc(p.card.name)}">🔍</button></div>
         <div class="rmeta">${esc(set.id === "promovault" ? (PROMO_SET_NAMES[p.card.setId] || "Promo") : set.name)} · #${esc(p.card.localId)} · ${esc(p.card.rarity)}</div>
         ${pullOddsLabel(set, p.card) ? `<div class="odds-badge">${esc(pullOddsLabel(set, p.card))}</div>` : ""}
-        ${p.price != null ? `<div class="rprice">${money(p.price)}</div>` : (set.serie === "tcgp" ? `<div class="rmeta">Digital card — no market price</div>` : `<div class="rprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}`;
+        ${p.price != null ? `<div class="rprice">${money(p.price)}</div>` : (false ? `` : `<div class="rprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}`;
       $("#stage-actions").innerHTML = index < pulls.length - 1
         ? `<button class="btn" id="next-card">Next card →</button><button class="btn secondary" id="reveal-all">Reveal all</button>`
         : `<button class="btn" id="see-summary">See pack summary</button>`;
@@ -1532,7 +1539,7 @@ function showSummary() {
             <div class="thumb">${cardFrontHTML(p.card, "low")}${p.finish !== "normal" ? `<div class="holo-shine"></div>` : ""}</div>
             <div class="pname">${esc(p.card.name)}${p.isNew ? `<span class="badge new">NEW</span>` : ""}</div>
             <div class="prarity">${set.id === "promovault" ? esc(PROMO_SET_NAMES[p.card.setId] || "Promo") + " · " : ""}#${esc(p.card.localId)} · ${esc(p.card.rarity)}${p.firstEdition ? " · 1st Ed" : FIRST_ED_SETS.has(set.id) ? " · Unlimited" : ""}${p.finish === "holo" && !MODERN_SERIES.has(set.serie) ? " · Holo" : p.finish === "reverse" ? " · Reverse" : ""}</div>
-            ${p.price != null ? `<div class="pprice">${money(p.price)}</div>` : (set.serie === "tcgp" ? "" : `<div class="pprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}
+            ${p.price != null ? `<div class="pprice">${money(p.price)}</div>` : (false ? "" : `<div class="pprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}
           </div>`).join("")}
       </div>
     </div>`;
@@ -1801,7 +1808,7 @@ async function loadBestHits(set) {
 function renderOwnHits() {
   const rail = $("#own-hits");
   if (!rail) return;
-  const pullVal = (p) => { const st = SETS.find((s) => s.id === p.setId); return cardValue(p.price, p.rarity, st && st.serie); };
+  const pullVal = (p) => { const st = findSet(p.setId); return cardValue(p.price, p.rarity, st && st.serie); };
   const best = [...collection.pulls].filter((p) => pullVal(p) > 0)
     .sort((a, b) => pullVal(b) - pullVal(a)).slice(0, 5);
   if (!best.length) {
@@ -1809,7 +1816,7 @@ function renderOwnHits() {
     return;
   }
   rail.innerHTML = best.map((p, i) => {
-    const set = SETS.find((s) => s.id === p.setId);
+    const set = findSet(p.setId);
     return `<div class="hit-tile">
       <div class="thumb"><span class="rank">#${i + 1}</span>${cardFrontHTML(p, "low")}</div>
       <div class="pname">${esc(p.name)}${p.firstEdition ? `<span class="badge first">1ST ED</span>` : ""}</div>
@@ -1994,7 +2001,7 @@ function initBinderPager() {
 }
 async function renderBinder() {
   const setId = $("#binder-set").value || (currentSet && currentSet.id);
-  const set = SETS.find((s) => s.id === setId);
+  const set = findSet(setId);
   renderBinderStats();
   renderOwnHits();
   renderBadgeShelf();
@@ -2044,7 +2051,7 @@ async function renderBinder() {
       return `<div class="binder-tile${owned ? "" : " missing"}"${owned ? "" : ` data-missing="${esc(c.id)}" role="button" tabindex="0" title="Not pulled yet — go rip ${esc(set.name)}" aria-label="${esc(c.name)} — not pulled yet. Go to the ${esc(set.name)} pack."`}>
         <div class="thumb">${owned ? cardFrontHTML(c, "low") : `<div class="pocket-empty"><span class="pocket-num">#${esc(c.localId)}</span><span class="pocket-go">Go pull it →</span></div>`}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}${owned && owned.adv ? `<span class="adv-flag" title="${owned.adv} in your Adventure collection">ADV</span>` : ""}${fav}</div>
         <div class="pname">${esc(c.name)}</div>
-        <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned ? ` · ${money(cardValue(owned.price, c.rarity, set.serie))}${owned.price == null && set.serie !== "tcgp" ? " est." : ""}` : ""}</div>
+        <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned ? ` · ${money(cardValue(owned.price, c.rarity, set.serie))}${owned.price == null ? (set.serie === "tcgp" ? " digital" : " est.") : ""}` : ""}</div>
       </div>`;
     });
     binderPages = [];
@@ -2069,7 +2076,7 @@ async function renderBinder() {
 function renderBinderStats() {
   const unique = Object.keys(collection.owned).length;
   const totalCards = Object.values(collection.owned).reduce((a, o) => a + o.count, 0);
-  const bestVal = (p) => { const st = p && SETS.find((s) => s.id === p.setId); return p ? cardValue(p.price, p.rarity, st && st.serie) : 0; };
+  const bestVal = (p) => { const st = p && findSet(p.setId); return p ? cardValue(p.price, p.rarity, st && st.serie) : 0; };
   const best = collection.pulls.reduce((a, p) => (bestVal(p) > bestVal(a) ? p : a), null);
   $("#binder-stats").innerHTML = `
     <div class="stat"><b>${collection.totalPacks}</b><span>PACKS RIPPED</span></div>
@@ -2379,6 +2386,12 @@ function packPrice(set) {
   if (set.serie === "ex") base = year <= 2004 ? 70 : year === 2005 ? 62 : 55;
   return base;
 }
+/* Sell/display value of an owned Adventure card; kept TCG Pocket cards use their small digital value. */
+function cardSell(c) {
+  const st = typeof findSet === "function" ? findSet(c.setId) : null;
+  if ((st && st.serie === "tcgp") || /^(A\d|B\d)/.test(c.setId || "")) return pocketValue(c.rarity);
+  return sellValue(c.price, c.rarity);
+}
 function sellValue(price, rarity) {
   if (price != null && price > 0) return price;
   // No market listing in the data source: rarity-based floor so hits still sell for something.
@@ -2393,11 +2406,16 @@ function sellValue(price, rarity) {
    has no listing — an unpriced promo is never worth $0. TCG Pocket cards
    are digital-only and stay priceless in free-play displays. */
 function cardValue(price, rarity, serie) {
-  if (price == null && serie === "tcgp") return 0;
+  // TCG Pocket cards kept from older saves get a small flat digital-card value so they never show blank.
+  if (serie === "tcgp") return pocketValue(rarity);
   return sellValue(price, rarity);
 }
+function pocketValue(rarity) {
+  const t = tier(rarity);
+  return t >= 95 ? 1 : t >= 85 ? 0.5 : t >= 70 ? 0.25 : 0.1;
+}
 function adventureCollectionValue() {
-  return adventure.cards.reduce((a, c) => a + sellValue(c.price, c.rarity), 0);
+  return adventure.cards.reduce((a, c) => a + cardSell(c), 0);
 }
 function adventureNetWorth() { return adventure.balance + adventureCollectionValue(); }
 function advRank() {
@@ -2683,7 +2701,7 @@ function renderShop() {
 function renderAdventureCollection() {
   const wrap = $("#adv-coll");
   if (!wrap) return;
-  const cards = [...adventure.cards].sort((a, b) => (isLocked(b) - isLocked(a)) || sellValue(b.price, b.rarity) - sellValue(a.price, a.rarity));
+  const cards = [...adventure.cards].sort((a, b) => (isLocked(b) - isLocked(a)) || cardSell(b) - sellValue(a.price, a.rarity));
   $("#adv-coll-sub").textContent = cards.length
     ? `${cards.length} cards · worth ${money(adventureCollectionValue())} · sells at 100% of market (unpriced: rarity floor)`
     : "Sell at 100% of TCGplayer market. Unpriced cards get a rarity-based floor ($0.10–$15).";
@@ -2692,15 +2710,15 @@ function renderAdventureCollection() {
     return;
   }
   wrap.innerHTML = cards.map((c, i) => {
-    const set = SETS.find((s) => s.id === c.setId);
+    const set = findSet(c.setId);
     return `<div class="adv-tile" style="animation-delay:${Math.min(i, 20) * 30}ms">
       <div class="thumb">${cardFrontHTML(c, "low")}</div>
       <div class="pname">${esc(c.name)}${c.firstEdition ? `<span class="badge first">1ST ED</span>` : ""}</div>
       <div class="pmeta">${esc(set ? set.name : c.setId)} · #${esc(c.localId)}${c.finish === "holo" ? " · Holo" : c.finish === "reverse" ? " · Reverse" : ""}${!c.firstEdition && FIRST_ED_SETS.has(c.setId) ? " · Unlimited" : ""}</div>
-      <div class="pprice">${money(sellValue(c.price, c.rarity))}${c.price == null ? " (est. floor)" : ""}</div>
+      <div class="pprice">${money(cardSell(c))}${c.price == null ? (cardSell(c) === pocketValue(c.rarity) && /^(A\d|B\d)/.test(c.setId || "") ? " (digital)" : " (est. floor)") : ""}</div>
       <div class="adv-tile-actions">
         <button class="fav-btn${isLocked(c) ? " on" : ""}" data-fav="${esc(c.id)}" aria-pressed="${isLocked(c)}" aria-label="${isLocked(c) ? "Unlock" : "Lock"} ${esc(c.name)}" title="${isLocked(c) ? "Locked — tap to unlock" : "Lock as a favorite (never bulk-sold)"}">${isLocked(c) ? "♥" : "♡"}</button>
-        ${isLocked(c) ? `<button class="sell-btn" disabled aria-label="${esc(c.name)} is locked">🔒 Locked</button>` : `<button class="sell-btn" data-sell="${esc(c.uid)}" aria-label="Sell ${esc(c.name)} for ${money(sellValue(c.price, c.rarity))}">Sell · ${money(sellValue(c.price, c.rarity))}</button>`}
+        ${isLocked(c) ? `<button class="sell-btn" disabled aria-label="${esc(c.name)} is locked">🔒 Locked</button>` : `<button class="sell-btn" data-sell="${esc(c.uid)}" aria-label="Sell ${esc(c.name)} for ${money(cardSell(c))}">Sell · ${money(cardSell(c))}</button>`}
       </div>
     </div>`;
   }).join("");
@@ -2762,7 +2780,7 @@ function sellAdventureCards(cards, single = false) {
   }
   if (!cards.length) { if (!single) return 0; toast("Nothing to sell there."); return 0; }
   const uids = new Set(cards.map((c) => c.uid));
-  const total = cards.reduce((a, c) => a + sellValue(c.price, c.rarity), 0);
+  const total = cards.reduce((a, c) => a + cardSell(c), 0);
   const before = adventure.balance;
   adventure.cards = adventure.cards.filter((c) => !uids.has(c.uid));
   adventure.balance += total;
@@ -2789,13 +2807,13 @@ function top32Cards() {
   }
   for (const c of adventure.cards) {
     const existing = byId.get(c.id);
-    if (!existing || sellValue(c.price, c.rarity) > sellValue(existing.price, existing.rarity)) {
+    if (!existing || cardSell(c) > sellValue(existing.price, existing.rarity)) {
       byId.set(c.id, { id: c.id, name: c.name, image: c.image, localId: c.localId,
                        rarity: c.rarity, setId: c.setId, price: c.price, source: "Adventure" });
     }
   }
   return [...byId.values()]
-    .sort((a, b) => sellValue(b.price, b.rarity) - sellValue(a.price, a.rarity))
+    .sort((a, b) => cardSell(b) - sellValue(a.price, a.rarity))
     .slice(0, 32);
 }
 function encodeShowcase(cards) {
@@ -2841,8 +2859,7 @@ function renderShowcasePage() {
         <div class="pmeta">Empty slot</div></div>`);
       continue;
     }
-    const set = SETS.find((s) => s.id === c.setId) ||
-      SETS.find((s) => (s.subs || []).includes(c.setId));
+    const set = findSet(c.setId);
     slots.push(`<div class="showcase-slot">
       <div class="thumb"><span class="rank">#${rank}</span>${cardFrontHTML(c, "low")}</div>
       <div class="pname">${esc(c.name || c.id)}</div>
@@ -3124,6 +3141,8 @@ async function init() {
   $("#binder-filter").addEventListener("change", renderBinder);
   initBinderPager();
   seedPulled(); renderBadgeShelf();
+  setTimeout(() => syncLoginCalendar().catch(() => {}), 1200);
+  setInterval(() => { updateLoginDot(); }, 60000);
   for (const id of ["#binder-source", "#binder-sort"]) { const el = $(id); if (el) el.addEventListener("change", renderBinder); }
   $("#binder-set").addEventListener("change", renderBinder);
   const changePackBtn = $("#change-pack");
@@ -3157,18 +3176,18 @@ async function init() {
   $("#shop-sort").addEventListener("change", renderShop);
   $("#sell-dupes").addEventListener("click", () => {
     const seen = new Set(); const dupes = [];
-    for (const c of [...adventure.cards].sort((a, b) => sellValue(b.price, b.rarity) - sellValue(a.price, a.rarity))) {
+    for (const c of [...adventure.cards].sort((a, b) => cardSell(b) - sellValue(a.price, a.rarity))) {
       if (seen.has(c.id) && !isLocked(c)) dupes.push(c); else seen.add(c.id);
     }
     if (!dupes.length) { toast("No duplicates to sell."); return; }
-    const dv = dupes.reduce((a, c) => a + sellValue(c.price, c.rarity), 0);
+    const dv = dupes.reduce((a, c) => a + cardSell(c), 0);
     if (!confirm(`Sell ${dupes.length} duplicate card${dupes.length === 1 ? "" : "s"} for ${money(dv)}? You keep one copy of each.`)) return;
     sellAdventureCards(dupes);
   });
   $("#sell-bulk").addEventListener("click", () => {
-    const bulk = unlocked(adventure.cards).filter((c) => sellValue(c.price, c.rarity) < 5);
+    const bulk = unlocked(adventure.cards).filter((c) => cardSell(c) < 5);
     if (!bulk.length) { toast("No bulk under $5 right now."); return; }
-    const bv = bulk.reduce((a, c) => a + sellValue(c.price, c.rarity), 0);
+    const bv = bulk.reduce((a, c) => a + cardSell(c), 0);
     if (!confirm(`Sell ${bulk.length} bulk card${bulk.length === 1 ? "" : "s"} (under $5 each) for ${money(bv)}?`)) return;
     sellAdventureCards(bulk);
   });
@@ -3176,7 +3195,7 @@ async function init() {
     const all = unlocked(adventure.cards);
     if (!all.length) { toast(adventure.cards.length ? "Everything left is locked ♥." : "Nothing to sell."); return; }
     const locked = adventure.cards.length - all.length;
-    if (!confirm(`Sell ${all.length} Adventure card${all.length === 1 ? "" : "s"} for ${money(all.reduce((a, c) => a + sellValue(c.price, c.rarity), 0))}?${locked ? ` Your ${locked} locked ♥ card${locked === 1 ? " stays" : "s stay"}.` : ""}`)) return;
+    if (!confirm(`Sell ${all.length} Adventure card${all.length === 1 ? "" : "s"} for ${money(all.reduce((a, c) => a + cardSell(c), 0))}?${locked ? ` Your ${locked} locked ♥ card${locked === 1 ? " stays" : "s stay"}.` : ""}`)) return;
     sellAdventureCards(all);
   });
   $("#showcase-share").addEventListener("click", shareShowcase);
@@ -3216,7 +3235,11 @@ async function init() {
     ]);
     if (psRes && psRes.ok) { try { PACK_STATS = await psRes.json(); } catch { PACK_STATS = {}; } }
     if (!res.ok) throw new Error("sets.json " + res.status);
-    SETS = await res.json();
+    ALL_SETS = await res.json();
+    // Pokémon TCG Pocket is digital-only (no real market), so it leaves the shop, Adventure and pack pools.
+    // DIGITAL_SETS stays available so Pocket cards already in a save still show in the Binder.
+    DIGITAL_SETS = ALL_SETS.filter((s) => s.serie === "tcgp");
+    SETS = ALL_SETS.filter((s) => s.serie !== "tcgp");
     if (fbRes && fbRes.ok) { try { IMAGE_FALLBACKS = await fbRes.json(); } catch { IMAGE_FALLBACKS = {}; } }
   } catch (err) {
     $("#pack-area").innerHTML = `<div class="stage-msg">Couldn't load the booster catalog.<br><button class="btn" onclick="location.reload()">Reload</button></div>`;
@@ -3224,7 +3247,9 @@ async function init() {
     return;
   }
   $("#brand-sub").textContent = `${SETS.length} boosters · Base Set → Mega Evolution`;
-  $("#binder-set").innerHTML = SETS.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc((s.release || "").slice(0, 4))})</option>`).join("");
+  const ownedPocket = DIGITAL_SETS.filter((s) => Object.values(collection.owned).some((o) => o.setId === s.id) || adventure.cards.some((c) => c.setId === s.id));
+  $("#binder-set").innerHTML = SETS.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc((s.release || "").slice(0, 4))})</option>`).join("") +
+    ownedPocket.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (TCG Pocket · digital)</option>`).join("");
   // Safari can restore stale form values on reload — a leftover era filter
   // silently narrowed the selector to Base-era packs only. Always start
   // unfiltered; filters are a deliberate in-session choice.
@@ -3276,3 +3301,126 @@ if (typeof module !== "undefined" && module.exports) {
     packPrice, WHEEL_PRIZES, wheelSegments, sellValue, encodeShowcase, decodeShowcase,
     VAULT_VALUES, VAULT_ANCIENT_MEW_ODDS };
 }
+
+/* ---------------- 7-day daily login calendar ----------------
+   Cycles every 7 days; missing a day resets to Day 1. Days are US Eastern.
+   Claimed spins become bonus spins. Guests track locally; registered players
+   claim on the server (one claim per Eastern day, rewards applied to the cloud save). */
+const LS_LOGIN = "ppo-login-cal-v1";
+const LOGIN_REWARDS = [
+  { day: 1, label: "Free wheel spin", icon: "🎡", spins: 1 },
+  { day: 2, label: "$100", icon: "💵", cash: 100 },
+  { day: 3, label: "Free wheel spin", icon: "🎡", spins: 1 },
+  { day: 4, label: "$200", icon: "💵", cash: 200 },
+  { day: 5, label: "Lucky Charm", icon: "🍀", charm: 1 },
+  { day: 6, label: "2 free wheel spins", icon: "🎡", spins: 2 },
+  { day: 7, label: "Free Base Set pack + $300", icon: "🎁", cash: 300, pack: 1 },
+];
+let loginCal = (() => { const c = loadJSON(LS_LOGIN, null); return c && typeof c === "object" ? c : { last: null, next: 1, seen: null }; })();
+let loginTestDate = (() => { try { return new URLSearchParams(location.search).has("test") ? sessionStorage.getItem("ppo-cal-testdate") : null; } catch { return null; } })(); // test hook: pretend "today" is this Eastern date (YYYY-MM-DD)
+function saveLoginCal() { try { localStorage.setItem(LS_LOGIN, JSON.stringify(loginCal)); } catch { /* ignore */ } }
+function easternDayKey(d = new Date()) {
+  if (loginTestDate) return loginTestDate;
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+function dayDiff(a, b) { return Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 86400000); }
+/* Which day number is claimable today, and whether it was already claimed. */
+function loginStatus() {
+  const today = easternDayKey();
+  if (loginCal.last === today) return { today, claimed: true, day: ((loginCal.next + 5) % 7) + 1, reset: false };
+  const gap = loginCal.last ? dayDiff(loginCal.last, today) : null;
+  const reset = gap != null && gap > 1 && loginCal.next !== 1;
+  const day = gap === 1 ? (loginCal.next || 1) : 1;
+  return { today, claimed: false, day, reset };
+}
+function loginSignedIn() { return typeof Cloud !== "undefined" && Cloud.enabled && !!Cloud.user; }
+function applyLoginReward(r) {
+  if (r.cash) adventure.balance = Math.round((adventure.balance + r.cash) * 100) / 100;
+  if (r.spins) adventure.bonusSpins = bonusSpins() + r.spins;
+  if (r.charm && typeof Game !== "undefined" && Game.addCharm) Game.addCharm(r.charm);
+  else if (r.charm) { adventure.game = adventure.game || {}; adventure.game.charms = (adventure.game.charms || 0) + r.charm; }
+  if (r.pack) adventure.freeBasePacks = (adventure.freeBasePacks || 0) + r.pack;
+  saveAdventure();
+  if (typeof renderAdventure === "function") renderAdventure(false);
+  if (typeof renderWheel === "function") renderWheel();
+}
+async function claimLoginReward() {
+  const st = loginStatus();
+  if (st.claimed) return;
+  let reward = LOGIN_REWARDS[st.day - 1];
+  if (loginSignedIn() && Cloud.calendarClaim) {
+    try { await Cloud.uploadSave(true); } catch { /* ignore */ }
+    const res = await Cloud.calendarClaim(loginTestDate);
+    if (!res || !res.ok) { toast((res && res.error) || "Couldn't claim right now — try again."); if (res && res.state) { loginCal = { ...res.state, seen: loginCal.seen }; saveLoginCal(); } renderLoginCalendar(); return; }
+    loginCal = { ...res.state, seen: loginCal.seen }; saveLoginCal();
+    if (res.adventure) { Object.assign(adventure, res.adventure); saveAdventure(); }
+    else applyLoginReward(res.reward || reward);
+    reward = res.reward || reward;
+  } else {
+    applyLoginReward(reward);
+    loginCal = { last: st.today, next: (st.day % 7) + 1, seen: st.today };
+    saveLoginCal();
+  }
+  toast("Day " + st.day + " reward claimed: " + reward.label + "!");
+  chime(2);
+  renderLoginCalendar();
+  updateLoginDot();
+  if (typeof renderAdventure === "function") renderAdventure(false);
+}
+function loginCalendarHTML() {
+  const st = loginStatus();
+  const tomorrowDay = st.claimed ? (loginCal.next || 1) : (st.day % 7) + 1;
+  const cells = LOGIN_REWARDS.map((r) => {
+    const claimed = st.claimed ? (st.day === 7 ? true : r.day <= st.day) : r.day < st.day;
+    const today = !st.claimed && r.day === st.day;
+    return '<div class="lc-day' + (claimed ? " claimed" : "") + (today ? " today" : "") + (r.day === 7 ? " big" : "") + '">' +
+      '<span class="lc-n">Day ' + r.day + '</span><span class="lc-ico">' + (claimed ? "✓" : r.icon) + '</span><span class="lc-rew">' + esc(r.label) + "</span>" +
+      (today ? '<button type="button" class="btn lc-claim" id="lc-claim">Claim</button>' : "") + "</div>";
+  }).join("");
+  return '<h3 class="am-title" id="lc-title">Daily login calendar</h3>' +
+    '<p class="lc-sub">' + (st.claimed ? "Today's reward is claimed. Come back tomorrow!" : "Day " + st.day + " is ready to claim.") + "</p>" +
+    '<div class="lc-grid">' + cells + "</div>" +
+    '<p class="lc-next">Tomorrow: <b>Day ' + tomorrowDay + " · " + esc(LOGIN_REWARDS[tomorrowDay - 1].label) + "</b></p>" +
+    '<p class="lc-warn">⚠️ Miss a day and the calendar resets to Day 1. Days roll over at midnight US Eastern.</p>' +
+    (st.reset ? '<p class="lc-reset">You missed a day, so your calendar restarted at Day 1.</p>' : "") +
+    (loginSignedIn() ? "" : '<p class="hint">Playing as a guest: your calendar is saved in this browser only.</p>');
+}
+function renderLoginCalendar() {
+  const box = document.getElementById("login-cal");
+  if (!box) return;
+  box.innerHTML = loginCalendarHTML();
+  const b = document.getElementById("lc-claim");
+  if (b) b.addEventListener("click", async () => { b.disabled = true; await claimLoginReward(); });
+}
+function openLoginCalendar() {
+  let m = document.getElementById("login-cal-modal");
+  if (!m) {
+    m = document.createElement("div");
+    m.id = "login-cal-modal"; m.className = "lc-modal"; m.hidden = true;
+    m.innerHTML = '<div class="lc-card" role="dialog" aria-modal="true" aria-labelledby="lc-title"><button type="button" class="lc-close" aria-label="Close calendar">✕</button><div id="login-cal"></div></div>';
+    document.body.appendChild(m);
+    m.addEventListener("click", (e) => { if (e.target === m || e.target.classList.contains("lc-close")) closeLoginCalendar(); });
+  }
+  loginCal.seen = easternDayKey(); saveLoginCal();
+  renderLoginCalendar();
+  m.hidden = false;
+  updateLoginDot();
+}
+function closeLoginCalendar() { const m = document.getElementById("login-cal-modal"); if (m) m.hidden = true; }
+function updateLoginDot() {
+  const btn = document.getElementById("account-btn");
+  if (!btn) return;
+  const unclaimed = !loginStatus().claimed;
+  btn.classList.toggle("lc-dot", unclaimed);
+}
+async function syncLoginCalendar() {
+  if (loginSignedIn() && Cloud.calendarGet) {
+    const res = await Cloud.calendarGet(loginTestDate);
+    if (res && res.state) { loginCal = { ...res.state, seen: loginCal.seen }; saveLoginCal(); }
+  }
+  updateLoginDot();
+  if (loginCal.seen !== easternDayKey()) openLoginCalendar();
+  else renderLoginCalendar();
+}
+window.PPOLogin = { open: openLoginCalendar, sync: syncLoginCalendar, dot: updateLoginDot,
+  setDate(d) { try { if (d) sessionStorage.setItem("ppo-cal-testdate", d); else sessionStorage.removeItem("ppo-cal-testdate"); } catch {} loginTestDate = d || null; renderLoginCalendar(); updateLoginDot(); } };

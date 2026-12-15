@@ -179,7 +179,7 @@ const Cloud = (() => {
         if (!r.ok) { msg.textContent = r.data.error || "Something went wrong — try again."; return; }
         user = r.data.user;
         closeModal(); renderAccount(); renderChatForm();
-        setTimeout(() => { if (window.PPOBadges) window.PPOBadges.sync(); }, 1500);
+        setTimeout(() => { if (window.PPOBadges) window.PPOBadges.sync(); if (window.PPOLogin) window.PPOLogin.sync(); }, 1500);
         if (mode === "register") {
           if (r.data.save) setMeta({ username: user.username, version: r.data.save.version, hash: snapHash(body.save), syncedAt: Date.now() });
           else { setMeta({ username: user.username, version: null }); }
@@ -191,7 +191,7 @@ const Cloud = (() => {
           await reconcile(me.data.save, false);
         }
       };
-      b.append(ball, tabs, title, sub, form);
+      b.append(ball, tabs, title, sub, form, seeCalendarBtn());
     });
   }
   function accountPanel() {
@@ -207,7 +207,7 @@ const Cloud = (() => {
       const s = el("button", "btn", "Save now"); s.onclick = async () => { await uploadSave(true); closeModal(); toastMsg("Saved to the cloud ✓"); };
       const o = el("button", "btn secondary", "Sign out");
       o.onclick = async () => { await uploadSave(); await api("/api/logout", { method: "POST" }); user = null; setMeta({}); closeModal(); renderAccount(); renderChatForm(); toastMsg("Signed out — this browser keeps playing as a guest."); };
-      row.append(s, o); b.append(row);
+      row.append(seeCalendarBtn(), s, o); b.append(row);
     });
   }
   function renderAccount() {
@@ -406,9 +406,27 @@ const Cloud = (() => {
     const r = await api("/api/badges");
     return r.ok ? r.data : null;
   }
+  async function calendarGet(testDate) {
+    if (!user) return null;
+    const r = await api("/api/calendar" + (testDate ? "?testDate=" + encodeURIComponent(testDate) : ""));
+    return r.ok ? r.data : null;
+  }
+  async function calendarClaim(testDate) {
+    if (!user) return null;
+    try {
+      const r = await api("/api/calendar/claim", { method: "POST", body: testDate ? { testDate } : {} });
+      if (r.ok && r.data.version != null) { const m = meta(); setMeta({ ...m, username: user.username, version: r.data.version, syncedAt: Date.now() }); }
+      return { ...r.data, ok: r.ok && r.data.ok !== false };
+    } catch { return { ok: false, error: "Offline — try again when you're connected." }; }
+  }
+  function seeCalendarBtn() {
+    const b = el("button", "btn secondary lc-see", "📅 See calendar"); b.type = "button";
+    b.onclick = () => { closeModal(); if (window.PPOLogin) window.PPOLogin.open(); };
+    return b;
+  }
   // profile: full badge collection + main badge picker (rendered by app.js)
   function badgeProfileBox() { const d = el("div", "badge-shelf profile-badges"); d.id = "profile-badges"; return d; }
 
-  return { badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, authForm, get user() { return user; }, get enabled() { return enabled; }, snapshot };
+  return { badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
 })();
 if (typeof window !== "undefined") window.Cloud = Cloud;
