@@ -312,6 +312,7 @@ const Cloud = (() => {
     err.textContent = "";
     if (!text) return;
     if (text.length > 200) { err.textContent = "200 characters max."; return; }
+    if (window.PPOFilter && window.PPOFilter.containsLink && window.PPOFilter.containsLink(text)) { err.textContent = window.PPOFilter.LINK_MESSAGE || "Links aren't allowed in chat."; return; }
     q("#chat-send").disabled = true;
     const r = await api("/api/chat", { method: "POST", body: { text } });
     q("#chat-send").disabled = false;
@@ -330,8 +331,9 @@ const Cloud = (() => {
     input.addEventListener("input", () => {
       q("#chat-count").textContent = input.value.length + "/200";
       const w = q("#chat-error");
-      if (window.PPOFilter && window.PPOFilter.hasProfanity(input.value)) w.textContent = "Heads up: the language filter will mask some of that.";
-      else if (w.textContent.startsWith("Heads up")) w.textContent = "";
+      if (window.PPOFilter && window.PPOFilter.containsLink && window.PPOFilter.containsLink(input.value)) w.textContent = window.PPOFilter.LINK_MESSAGE || "Links aren't allowed in chat.";
+      else if (window.PPOFilter && window.PPOFilter.hasProfanity(input.value)) w.textContent = "Heads up: the language filter will mask some of that.";
+      else if (w.textContent.startsWith("Heads up") || w.textContent.startsWith("Links")) w.textContent = "";
     });
     let pref = null; try { pref = localStorage.getItem(CHAT_UI_KEY); } catch { /* ignore */ }
     setChatOpen(pref ? pref === "open" : !matchMedia("(max-width: 640px)").matches);

@@ -198,3 +198,9 @@ Rewards: Day 1 free wheel spin, Day 2 $100, Day 3 free wheel spin, Day 4 $200, D
 Registered players claim through `/api/calendar/claim`, which allows one claim per Eastern day and applies the reward to the cloud save. Guests track the calendar in their browser. The `login_calendar` table is in `worker/schema.sql`.
 
 Testing dates: run `wrangler dev` with `CALENDAR_TEST = "1"` in `.dev.vars` (not set on the live Worker, so live ignores test dates). Then open the site with `?test`, and in the console call `PPOLogin.setDate("2027-01-05")`. The server accepts `testDate` on the calendar endpoints only when `CALENDAR_TEST` is `1`.
+
+## Links in chat
+
+Player chat messages can't contain links. `POST /api/chat` rejects them with "Links aren't allowed in chat.", and the browser runs the same check from `shared/filter.js` (`containsLink`) for instant feedback. It catches http/https/www links, bare domains (site.com, x.gg, discord.gg/abc, bit.ly), IP addresses, and obfuscations like "site dot com", "site(.)com", "site . com" and "h t t p". Normal chat such as "lol...ok", "3.5", "Pokemon.", "e.g." and "Mr. Mime" is allowed. Chat messages are rendered with `textContent`, so nothing is turned into a link. Hit and badge announcements are built by the server and aren't checked.
+
+Unit tests: `node --test tests/links.test.mjs`

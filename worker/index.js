@@ -16,7 +16,7 @@ import SETS_DATA from "../data/sets.json";
      POST /api/hit       {card, set, rarity, price, image}
      GET|POST /api/leaderboard         (port of the Vercel/Upstash function)
      GET  /api/health */
-import { maskProfanity, usernameIsClean } from "../shared/filter.js";
+import { maskProfanity, usernameIsClean, containsLink, LINK_MESSAGE } from "../shared/filter.js";
 
 const SESSION_DAYS = 30;
 const PBKDF2_ITERS = 100000; // Workers' WebCrypto maximum
@@ -187,6 +187,7 @@ async function chatPost(request, env, user) {
   const raw = cleanText(body.text, 1000);
   if (!raw) return err("Say something first.");
   if (raw.length > CHAT_MAX) return err("Messages are limited to " + CHAT_MAX + " characters.");
+  if (containsLink(raw)) return err(LINK_MESSAGE, 400); // player chat can't contain links
   if (await limited(env, "chat-burst:" + user.id, 4, 10) || await limited(env, "chat-min:" + user.id, 30, 600)) {
     return err("Slow down a little — you're sending messages too fast.", 429);
   }
