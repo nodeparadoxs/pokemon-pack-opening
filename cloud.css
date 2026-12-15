@@ -123,7 +123,7 @@ h2{font-weight:700}
 /* ---------- mobile ---------- */
 @media (max-width:880px){.acct-name{display:none}.account-btn{padding:0 .35rem}}
 @media (max-width:640px){
-  :root{--chat-h:46vh}
+  :root{--chat-h:min(32vh,230px)}
   .chat{padding:0 .8rem;margin-top:.5rem}
   .chat-bar{padding:.5rem .8rem}
   .chat-count{display:none}

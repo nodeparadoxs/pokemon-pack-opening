@@ -1,6 +1,6 @@
 /* ---------- self-running bot trainers (chat announcements only) ----------
    A Cron Trigger calls runBots() every 5 minutes. Bots live in their own D1 table,
-   have no login, and never appear on the leaderboard. They only post hit and badge
+   have no login, and appear on the leaderboard while BOTS_ON_LEADERBOARD is on. They only post hit and badge
    announcements, shown exactly like real players' posts. */
 import SETS_DATA from "../data/sets.json";
 import { usernameIsClean } from "../shared/filter.js";
@@ -20,27 +20,95 @@ export async function isBotName(env, username) {
   return BOT_NAMES.some(([n]) => n.toLowerCase() === String(username).toLowerCase());
 }
 
-async function ensureBots(env) {
-  const n = await env.DB.prepare("SELECT COUNT(*) AS c FROM bots").first();
-  if (n && n.c >= BOT_TRAINERS.length) {
-    const unset = await env.DB.prepare("SELECT COUNT(*) AS c FROM bots WHERE started_at IS NULL").first();
-    if (!unset || !unset.c) return;
+/* ---- organic leaderboard earnings ----
+   Each bot has a start amount (with cents) and an average daily pace. Its earnings at any moment are
+   computed from those plus deterministic noise: every day gains a different amount, some days a pack
+   is "bought" and the total dips, now and then a hit adds a jump, and the amount drifts a little by the
+   hour. Nothing is written per tick, and the same inputs always give the same number. */
+function hash01(n) {
+  let x = (Math.imul(n | 0, 0x9e3779b1) ^ 0x85ebca6b) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x7feb352d) >>> 0;
+  x = Math.imul(x ^ (x >>> 15), 0x846ca68b) >>> 0;
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+export function botSeed(i) {
+  const base = 30 + 560 * Math.pow(hash01(i * 17 + 3), 1.7) + hash01(i * 29 + 5) * 0.99;   // about $30 - $590, with cents
+  const rate = 3.5 + 21 * Math.pow(hash01(i * 41 + 11), 1.3);                              // about $3.50 - $24.50 per day
+  return { base: Math.round(base * 100) / 100, rate: Math.round(rate * 100) / 100 };
+}
+/* Pack-by-pack earnings. Time is cut into 5-minute slots; in each slot a bot may open one pack
+   (more often in the evening). A pack costs a real-looking price and returns what its cards are
+   worth: usually 15-70% of the price, now and then 70-160%, rarely 1.6-4x, once in a long while
+   a big hit. Averaged out a bot loses a little on packs and earns its keep from the daily wheel
+   and quest cash, so the curve climbs unevenly with dips and jumps and never moves in round
+   steps. Everything is a pure function of the time, so every request sees the same board. */
+const SLOT_MS = 5 * 60000;
+const PACK_MENU = [1.5, 3.25, 4.5, 6, 8.25, 10.5, 13, 16.75, 24];
+function slotDelta(id, s, rate) {
+  const hour = ((s * SLOT_MS) / 3600000) % 24;
+  const hf = 0.4 + 1.2 * (0.5 + 0.5 * Math.sin(((hour - 14) / 24) * 2 * Math.PI));
+  const p = Math.min(0.5, (rate / 2 / 288) * hf);
+  if (hash01(id * 7919 + s * 31 + 1) >= p) return 0;
+  const top = Math.min(PACK_MENU.length, 3 + Math.floor(rate / 4));
+  const cost = PACK_MENU[Math.floor(hash01(id * 104729 + s * 17 + 2) * top)];
+  const u = hash01(id * 15485863 + s * 13 + 3), h = hash01(id * 32452843 + s * 7 + 4);
+  const ratio = u < 0.62 ? 0.15 + 0.55 * h : u < 0.9 ? 0.7 + 0.9 * h : u < 0.985 ? 1.6 + 2.4 * h : 4 + 9 * h;
+  return Math.round((cost * ratio - cost) * 100) / 100;
+}
+export function botEarnings(b, t) {
+  const id = Number(b.id) || 1;
+  const start = Number(b.started_at) || t;
+  const rate = Number(b.daily_rate) || 0;
+  let e = Number(b.base_earnings) || 0;
+  const days = Math.max(0, (t - start) / 86400000);
+  const WINDOW = 21;
+  let from = Math.floor(start / SLOT_MS);
+  const to = Math.floor(t / SLOT_MS);
+  if (days > WINDOW) { e += (days - WINDOW) * rate * 0.7; from = to - WINDOW * 288; }
+  for (let s = from; s <= to; s++) e += slotDelta(id, s, rate);
+  const d0 = Math.floor(start / 86400000), d1 = Math.floor(t / 86400000);
+  for (let d = Math.max(d0, d1 - WINDOW); d <= d1; d++) {
+    const at = (d + 0.2 + 0.7 * hash01(id * 61 + d * 3 + 5)) * 86400000;
+    if (at >= start && at <= t) e += Math.round((rate * (0.35 + 1.3 * hash01(id * 1009 + d * 7 + 1)) + 4 * hash01(id * 5 + d)) * 100) / 100;
+    if (hash01(id * 457 + d * 19 + 4) < 0.3) {
+      const at2 = (d + 0.1 + 0.8 * hash01(id * 83 + d * 11 + 6)) * 86400000;
+      if (at2 >= start && at2 <= t) e += Math.round((5 + 18 * hash01(id * 211 + d * 17 + 6)) * 100) / 100;
+    }
   }
+  return Math.max(5.13, Math.round(e * 100) / 100);
+}
+
+let synced = false;
+/* Seeds the bots, renames any whose name changed in bot-names.js (carrying their chat history across),
+   and re-seeds earnings once per ECON version. Cheap and idempotent; runs from the cron and the leaderboard. */
+const ECON_VERSION = "v3";
+export async function syncBots(env, force = false) {
+  if (synced && !force) return;
+  const rows = (await env.DB.prepare("SELECT id, username, started_at FROM bots").all()).results;
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const econ = await env.DB.prepare("SELECT v FROM bot_state WHERE k = 'BOT_ECON'").first();
+  const reseed = !econ || econ.v !== ECON_VERSION;
   const t = Date.now();
-  const stmts = BOT_TRAINERS.map(([u, b], i) => {
-    // spread-out starting earnings and slow daily growth, deterministic per bot
-    const base = 140 + ((i * 137) % 20) * 85 + (i % 3) * 20;   // about $140-$1,800
-    const rate = 18 + ((i * 7) % 9) * 5;                          // about $18-$58 per day
-    return env.DB.prepare("INSERT OR IGNORE INTO bots (id, username, main_badge, packs, hits, base_earnings, daily_rate, started_at) VALUES (?1, ?2, ?3, 0, 0, ?4, ?5, ?6)").bind(i + 1, u, b, base, rate, t);
+  const stmts = [];
+  BOT_TRAINERS.forEach(([name, badge], idx) => {
+    const id = idx + 1, seed = botSeed(id), row = byId.get(id);
+    if (!row) {
+      stmts.push(env.DB.prepare("INSERT OR IGNORE INTO bots (id, username, main_badge, packs, hits, base_earnings, daily_rate, started_at) VALUES (?1, ?2, ?3, 0, 0, ?4, ?5, ?6)").bind(id, name, badge, seed.base, seed.rate, t));
+      return;
+    }
+    if (row.username !== name) {
+      stmts.push(env.DB.prepare("UPDATE bots SET username = ?2, main_badge = ?3 WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM users WHERE username = ?2 COLLATE NOCASE)").bind(id, name, badge));
+      // history: the bot's posts keep their place in chat under the new name (only rows that belong to the bot, user_id NULL)
+      stmts.push(env.DB.prepare("UPDATE chat SET username = ?2, text = REPLACE(text, ?3, ?2) WHERE user_id IS NULL AND username = ?3 COLLATE NOCASE AND EXISTS (SELECT 1 FROM bots WHERE id = ?1 AND username = ?2)").bind(id, name, row.username));
+    }
+    if (reseed || row.started_at == null) {
+      stmts.push(env.DB.prepare("UPDATE bots SET base_earnings = ?2, daily_rate = ?3, started_at = ?4 WHERE id = ?1").bind(id, seed.base, seed.rate, t));
+    }
   });
-  await env.DB.batch(stmts);
-  // bots created before earnings existed: give them their spread-out base and growth
-  const ups = BOT_TRAINERS.map((_, i) => {
-    const base = 140 + ((i * 137) % 20) * 85 + (i % 3) * 20;
-    const rate = 18 + ((i * 7) % 9) * 5;
-    return env.DB.prepare("UPDATE bots SET base_earnings = ?2, daily_rate = ?3, started_at = ?4 WHERE id = ?1 AND started_at IS NULL").bind(i + 1, base, rate, t);
-  });
-  await env.DB.batch(ups);
+  if (reseed) stmts.push(env.DB.prepare("INSERT INTO bot_state (k, v) VALUES ('BOT_ECON', ?1) ON CONFLICT(k) DO UPDATE SET v = ?1").bind(ECON_VERSION));
+  if (stmts.length) await env.DB.batch(stmts);
+  synced = true;
 }
 
 function easternHour(d = new Date()) {
@@ -54,7 +122,8 @@ async function tcg(path) {
 }
 
 function priceOf(detail) {
-  const vs = detail.variants_detailed || [];
+  let vs = detail.variants_detailed || [];
+  if (!vs.some((v) => v.pricing) && detail.pricing) vs = [...vs, { pricing: detail.pricing }]; // newer cards price at card level
   let best = null;
   for (const v of vs) {
     const t = v.pricing && v.pricing.tcgplayer;
@@ -108,7 +177,7 @@ async function postChat(env, kind, bot, text, meta) {
 
 export { openPack };
 export async function runBots(env, opts = {}) {
-  await ensureBots(env);
+  await syncBots(env);
   const hour = easternHour();
   const night = hour >= 0 && hour < 7;
   const state = await env.DB.prepare("SELECT v FROM bot_state WHERE k = 'last_post'").first();

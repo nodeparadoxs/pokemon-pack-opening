@@ -1,4 +1,4 @@
-import { runBots, isBotName } from "./bots.js";
+import { runBots, isBotName, syncBots, botEarnings } from "./bots.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
@@ -17,6 +17,7 @@ import SETS_DATA from "../data/sets.json";
      GET|POST /api/leaderboard         (port of the Vercel/Upstash function)
      GET  /api/health */
 import { maskProfanity, usernameIsClean, containsLink, LINK_MESSAGE } from "../shared/filter.js";
+import { capLowRarity, unpricedFloor, pocketValue, isDigitalSetId, SELL_RATE } from "../shared/pricing.js";
 
 const SESSION_DAYS = 30;
 const PBKDF2_ITERS = 100000; // Workers' WebCrypto maximum
@@ -188,7 +189,8 @@ async function chatPost(request, env, user) {
   if (!raw) return err("Say something first.");
   if (raw.length > CHAT_MAX) return err("Messages are limited to " + CHAT_MAX + " characters.");
   if (containsLink(raw)) return err(LINK_MESSAGE, 400); // player chat can't contain links
-  if (await limited(env, "chat-burst:" + user.id, 4, 10) || await limited(env, "chat-min:" + user.id, 30, 600)) {
+  // 1 message per 3 seconds, 10 per minute per account
+  if (await limited(env, "chat-gap:" + user.id, 1, 3) || await limited(env, "chat-min:" + user.id, 10, 60)) {
     return err("Slow down a little — you're sending messages too fast.", 429);
   }
   const last = await env.DB.prepare("SELECT text, created_at FROM chat WHERE user_id = ?1 AND kind = 'chat' ORDER BY id DESC LIMIT 1").bind(user.id).first();
@@ -209,7 +211,7 @@ async function hitPost(request, env, user) {
   if (body.mode !== "adventure") return err("Only Adventure pulls are announced in chat.");
   if (!(price >= 20 || HIT_RARITY.test(rarity))) return err("Only big hits are announced.");
   const who = user ? "u:" + user.id : "ip:" + await sha256(ipOf(request));
-  if (await limited(env, "hit-burst:" + who, 1, 12) || await limited(env, "hit-hour:" + who, 30, 3600)) return err("Too many announcements.", 429);
+  if (await limited(env, "hit-burst:" + who, 1, 4) || await limited(env, "hit-hour:" + who, 60, 3600)) return err("Too many announcements.", 429);
   const name = user ? user.username : "A guest trainer";
   const c = maskProfanity(card).text, s = maskProfanity(set).text;
   const text = name + " pulled " + c + (rarity ? " (" + rarity + ")" : "") + " from " + s + (price > 0 ? " — $" + price.toFixed(2) : "") + "!";
@@ -233,7 +235,6 @@ const LBP = {
   perPackCash: 40,
   hardMax: 1000000,
 };
-const LB_TIER = [[90, 15], [80, 5], [70, 1], [40, 0.25], [0, 0.10]];
 function lbTier(rarity) {
   const r = String(rarity || "None").toLowerCase();
   const table = [["crown", 100], ["mega hyper rare", 99], ["hyper rare", 98], ["special illustration rare", 96], ["three star", 95],
@@ -249,14 +250,27 @@ function lbTier(rarity) {
   return 50;
 }
 const lbNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+/* Market value of one held card: its saved price, with Common/Uncommon prices limited to a
+   realistic ceiling (reverse-holo "market" prices on old commons had hit $40-$90), and the
+   rarity-tier floor when the card has no market price. Digital Pocket cards get a small value. */
 function lbCardValue(c) {
-  const p = Number(c && c.price);
-  if (Number.isFinite(p) && p > 0) return Math.min(p, LBP.maxCard);
-  const t = lbTier(c && c.rarity);
-  for (const [min, floor] of LB_TIER) if (t >= min) return floor;
-  return 0.10;
+  if (!c) return 0;
+  const t = lbTier(c.rarity);
+  if (isDigitalSetId(c.setId)) return pocketValue(t);
+  const p = Number(c.price);
+  if (Number.isFinite(p) && p > 0) return Math.min(capLowRarity(p, c.rarity, c.setId, !!c.firstEdition), LBP.maxCard);
+  return unpricedFloor(t);
 }
-/* Returns { earnings, capped } for one account. */
+/* EARNINGS = net gain = (cash on hand + market value of Adventure cards held) - (starting cash + cash that
+   didn't come from play). A new run starts at $0 and nothing is handed out except through play (daily
+   wheel, bonus spins, login calendar, quests, level-ups, selling), so earnings = balance + held card value.
+   Buying a pack moves money out of "balance" and into whatever the pack returned, so spending can never
+   raise earnings. Selling a card swaps its value for cash and changes nothing.
+   Plausibility caps (a hand-edited save can't top the board):
+     - Cash from rewards = balance + spent - sold, limited to base + days x (wheel + calendar) + packs x quests.
+     - Value pulled = held + sold, limited per pack opened.
+   earnings = cappedRewards + cappedPulledValue - spent  (== balance + held on an honest save).
+   Returns { earnings, capped, held, rewards } for one account. */
 function lbEarnings(saveData, createdAt, nowMs) {
   let adv = null;
   try {
@@ -267,24 +281,23 @@ function lbEarnings(saveData, createdAt, nowMs) {
   if (!adv || typeof adv !== "object") return { earnings: 0, capped: false };
   const balance = lbNum(adv.balance);
   const spent = lbNum(adv.totalSpent);
+  const sold = lbNum(adv.totalSold);
   const packs = Math.floor(lbNum(adv.packsOpened));
   const spins = Math.floor(lbNum(adv.spins));
   const cards = Array.isArray(adv.cards) ? adv.cards : [];
-  let held = cards.reduce((a, c) => a + lbCardValue(c), 0);
+  let held = cards.reduce((a, c) => a + lbCardValue(c), 0) * SELL_RATE; // held cards count at what the shop pays for them
   const days = Math.max(1, Math.ceil((nowMs - (Number(createdAt) || nowMs)) / 86400000) + 1);
   let capped = false;
   const cap = (v, max) => { if (v > max) { capped = true; return max; } return v; };
   // you can't hold more cards than your packs contained
   if (cards.length > packs * LBP.perPackCards + 5) { capped = true; held = held * ((packs * LBP.perPackCards + 5) / cards.length); }
-  held = cap(held, LBP.baseCardValue + packs * LBP.perPackCardValue);
-  // cash taken in can't exceed what the wheel, rewards and packs could plausibly have produced
-  // login calendar: at most $300 per day (Day 4 $200, Day 7 $300), so allow one calendar reward per account day
-  const cashIn = cap(balance + spent, LBP.baseCash + days * (LBP.perDayCash + LBP.perDayCalendar) + packs * LBP.perPackCash);
+  const pulled = cap(held + sold, LBP.baseCardValue + packs * LBP.perPackCardValue);
+  const rewards = cap(Math.max(0, balance + spent - sold), LBP.baseCash + days * (LBP.perDayCash + LBP.perDayCalendar) + packs * LBP.perPackCash);
+  let earnings = rewards + pulled - spent;
   // nothing earned before a first spin or pack
-  let earnings = cashIn + held;
   if (!spins && !packs && earnings > 0) { capped = true; earnings = 0; }
-  earnings = cap(earnings, LBP.hardMax);
-  return { earnings: Math.round(earnings * 100) / 100, capped };
+  earnings = cap(Math.max(0, earnings), LBP.hardMax);
+  return { earnings: Math.round(earnings * 100) / 100, capped, held: Math.round(held * 100) / 100, rewards: Math.round(rewards * 100) / 100 };
 }
 async function botsOnLeaderboard(env) {
   try {
@@ -294,13 +307,6 @@ async function botsOnLeaderboard(env) {
   if (env.BOTS_ON_LEADERBOARD != null) return String(env.BOTS_ON_LEADERBOARD) !== "0";
   return true;
 }
-/* Bot earnings grow slowly and smoothly from a per-bot base and daily rate (no cron writes needed). */
-function botEarnings(b, t) {
-  const days = Math.max(0, (t - (Number(b.started_at) || t)) / 86400000);
-  const wobble = 1 + 0.04 * Math.sin(days * 1.7 + b.id);
-  return Math.round((Number(b.base_earnings) || 0) + (Number(b.daily_rate) || 0) * days * wobble);
-}
-
 async function lbStandings(env) {
   const rows = (await env.DB.prepare("SELECT u.id, u.username, u.created_at, s.data FROM users u LEFT JOIN saves s ON s.user_id = u.id").all()).results;
   const t = now();
@@ -308,6 +314,7 @@ async function lbStandings(env) {
   // bot trainers: shown while BOTS_ON_LEADERBOARD is on (D1 bot_state wins over the env var; default on)
   if (await botsOnLeaderboard(env)) {
     try {
+      await syncBots(env);
       const bs = (await env.DB.prepare("SELECT id, username, main_badge, base_earnings, daily_rate, started_at FROM bots").all()).results;
       for (const b of bs) list.push({ id: "bot:" + b.id, username: b.username, earnings: botEarnings(b, t), capped: false, botBadge: b.main_badge });
     } catch { /* bots table missing */ }

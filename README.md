@@ -191,11 +191,11 @@ npx wrangler d1 execute ppo-db --remote --command "INSERT INTO bot_state (k, v) 
 
 ## Daily login calendar
 
-The 7-day login calendar opens as a popup on a player's first visit each US Eastern day, and does not pop up again that day. "See calendar" in the account panel (or the sign-in dialog for guests) opens it any time. A red dot on the account button means today's reward is still unclaimed.
+The 7-day login calendar is for registered, signed-in players only. It opens as a popup on their first visit each US Eastern day and stays closed after that (reloads, tab switches and re-syncs included, whether it was claimed or just dismissed). Guests and signed-out visitors never get the popup, the red dot or a "See calendar" button; the sign-in dialog shows a short "register for the daily calendar" note instead. Signed-in players can reopen it any time from "See calendar" in the account panel. A red dot on the account button means today's reward is still unclaimed.
 
 Rewards: Day 1 free wheel spin, Day 2 $100, Day 3 free wheel spin, Day 4 $200, Day 5 Lucky Charm, Day 6 two free wheel spins, Day 7 a free Base Set pack plus $300. After Day 7 it loops to Day 1. Missing a day resets to Day 1. Claimed spins are bonus spins.
 
-Registered players claim through `/api/calendar/claim`, which allows one claim per Eastern day and applies the reward to the cloud save. Guests track the calendar in their browser. The `login_calendar` table is in `worker/schema.sql`.
+Registered players claim through `/api/calendar/claim`, which allows one claim per Eastern day and applies the reward to the cloud save. The `login_calendar` table is in `worker/schema.sql`.
 
 Testing dates: run `wrangler dev` with `CALENDAR_TEST = "1"` in `.dev.vars` (not set on the live Worker, so live ignores test dates). Then open the site with `?test`, and in the console call `PPOLogin.setDate("2027-01-05")`. The server accepts `testDate` on the calendar endpoints only when `CALENDAR_TEST` is `1`.
 
