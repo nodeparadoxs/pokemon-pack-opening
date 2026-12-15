@@ -258,3 +258,21 @@ Examples: Base Set $150 → $39 (avg $33, typical $18), Jungle $70 → $32, Gym 
 Prismatic Evolutions $6 → $3 (avg $2.89, typical $1.43), Surging Sparks $4. The median pack is
 typically 40–60% of the average in modern sets — the shop and Rip tab now show both numbers instead
 of promising "70–90% back".
+
+## 2026-12-14 (late) — leaderboard exploit, thin-market caps, sell rate
+
+- **Card-level prices.** TCGdex now returns many modern/EX/DP/XY/SM prices only at card level
+  (variants_detailed has none), so those pulls had been valued at rarity floors. `fetchPrice` (cache key v5)
+  and the bots now fall back to `detail.pricing`; the sim re-priced 6,775 cards and every pack was re-tuned.
+  DP/XY/SM packs are now $10-45 instead of the old $3-6 "bargain" tier; Delta Species-era EX packs are $60-200.
+- **Thin-market ceilings (`shared/pricing.js`).** Common / Uncommon (incl. reverse holo) are capped: $3 / $5, vintage sets
+  $8 / $12, 1st Edition x3. Hidden Legends Plusle common $76.55 -> $3.00. Stored prices are capped on every load.
+- **Selling pays 88%** of market (SELL_RATE). The leaderboard counts held cards at the same 88%, so selling never changes your score.
+- **Packs:** every pack is EV/price <= 0.92 (target 0.85): McDonald's 2022 $1 -> $1.75 (EV $1.42), 2023 $1 -> $1.50 (EV $1.32),
+  POP 2 $50 -> $37, Hidden Legends $80 -> $44, Promo Vault EV $42.66 -> $12.56 at $15 (cards capped at $4 / $6 / $25 by slot,
+  Ancient Mew 1 in 40) — see `tests/economy.test.mjs`.
+- **Leaderboard earnings = net gain** = cash + held card value (at the 88% sell price) - spent... computed as
+  rewards + pulled value - spent with plausibility caps, so buying packs can never raise the score.
+- **Bots** earn pack by pack (5-minute slots, real pack prices with cents, usually a small loss per pack, occasional hits)
+  plus a daily wheel/quest payout; no bot label.
+

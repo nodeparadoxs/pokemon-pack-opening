@@ -57,8 +57,9 @@ const Cloud = (() => {
     setMeta({ username: user.username, version: save.version, hash: snapHash(save.data), syncedAt: Date.now() });
     return true;
   }
+  let reconciling = false;
   async function uploadSave(force = false) {
-    if (!user || saving) return;
+    if (!user || saving || reconciling || confirmPending) return;
     const data = snapshot();
     const h = snapHash(data);
     const m = meta();
@@ -74,6 +75,7 @@ const Cloud = (() => {
     finally { saving = false; }
   }
   async function resolveConflict() {
+    if (confirmPending) return;
     const r = await api("/api/save");
     const s = r.data.save;
     if (!s) return uploadSave(true);
@@ -82,19 +84,31 @@ const Cloud = (() => {
       "Your cloud save was updated " + when + ". Load that progress here? Choosing ‘Keep this device’ overwrites the cloud with what's on this screen.",
       "Load cloud save", "Keep this device");
     if (useCloud) { applySave(s); location.reload(); }
-    else { setMeta({ ...meta(), username: user.username, version: s.version }); await uploadSave(true); }
+    else { setMeta({ ...meta(), username: user.username, version: s.version }); saving = false; await uploadSave(true); }
+  }
+  /* Signing out gives a fresh guest: the account's progress stays in the cloud, this browser forgets it. */
+  function resetToGuest() {
+    const keep = new Set(["ppo-sound-v1"]);
+    for (const k of SAVE_KEYS) if (!keep.has(k)) localStorage.removeItem(k);
+    for (const k of ["ppo-pending-pack-v1", "ppo-login-cal-v1", META_KEY]) { try { localStorage.removeItem(k); } catch { /* ignore */ } }
+    try { sessionStorage.removeItem("ppo-cal-testdate"); } catch { /* ignore */ }
   }
   /* After sign-in: pull the cloud save down (if newer) or push this device up. */
   async function reconcile(save, freshAccount) {
+    if (reconciling) return;
+    reconciling = true;
+    try { await reconcileInner(save, freshAccount); } finally { reconciling = false; }
+  }
+  async function reconcileInner(save, freshAccount) {
     const m = meta();
-    if (!save) { await uploadSave(true); return; }
-    if (m.username === user.username && m.version === save.version) { await uploadSave(); return; }
+    if (!save) { reconciling = false; await uploadSave(true); reconciling = true; return; }
+    if (m.username === user.username && m.version === save.version) { reconciling = false; await uploadSave(); reconciling = true; return; }
     const localDirty = m.username === user.username ? m.hash !== snapHash(snapshot()) : (!freshAccount && hasLocalProgress());
     if (localDirty && m.username !== user.username) {
       const useCloud = await confirmBox("Load your saved progress?",
         "This browser has guest progress too. Load your account's save (last saved " + new Date(save.updatedAt).toLocaleString() + ")? Choosing ‘Keep this device’ replaces the account save with this browser's progress.",
         "Load account save", "Keep this device");
-      if (!useCloud) { setMeta({ username: user.username, version: save.version }); await uploadSave(true); return; }
+      if (!useCloud) { setMeta({ username: user.username, version: save.version }); reconciling = false; await uploadSave(true); reconciling = true; return; }
     } else if (localDirty) { await resolveConflict(); return; }
     applySave(save);
     toastMsg("Welcome back, " + user.username + " — loading your saved progress…");
@@ -123,17 +137,20 @@ const Cloud = (() => {
     const f = body.querySelector("input,button"); if (f) setTimeout(() => f.focus(), 30);
   }
   function closeModal() { const m = modal(); m.hidden = true; document.body.classList.remove("modal-open"); }
+  let confirmPending = null; // one merge/conflict prompt at a time (re-login used to stack two)
   function confirmBox(title, text, yes, no) {
-    return new Promise((resolve) => {
+    if (confirmPending) return confirmPending;
+    confirmPending = new Promise((resolve) => {
       openModal((b) => {
         b.append(el("h3", "am-title", title)); b.lastChild.id = "am-title";
         b.append(el("p", "am-text", text));
         const row = el("div", "am-row");
         const y = el("button", "btn", yes), n = el("button", "btn secondary", no);
-        y.onclick = () => { closeModal(); resolve(true); }; n.onclick = () => { closeModal(); resolve(false); };
+        y.onclick = () => { confirmPending = null; closeModal(); resolve(true); }; n.onclick = () => { confirmPending = null; closeModal(); resolve(false); };
         row.append(y, n); b.append(row);
       });
     });
+    return confirmPending;
   }
   function field(label, type, name, attrs = {}) {
     const w = el("label", "am-field"); w.append(el("span", null, label));
@@ -179,7 +196,7 @@ const Cloud = (() => {
         if (!r.ok) { msg.textContent = r.data.error || "Something went wrong — try again."; return; }
         user = r.data.user;
         closeModal(); renderAccount(); renderChatForm();
-        setTimeout(() => { if (window.PPOBadges) window.PPOBadges.sync(); }, 1500);
+        setTimeout(() => { if (window.PPOBadges) window.PPOBadges.sync(); if (window.PPOLogin) window.PPOLogin.sync(); }, 1500);
         if (mode === "register") {
           if (r.data.save) setMeta({ username: user.username, version: r.data.save.version, hash: snapHash(body.save), syncedAt: Date.now() });
           else { setMeta({ username: user.username, version: null }); }
@@ -191,7 +208,7 @@ const Cloud = (() => {
           await reconcile(me.data.save, false);
         }
       };
-      b.append(ball, tabs, title, sub, form);
+      b.append(ball, tabs, title, sub, form, el("p", "hint lc-guest-note", "🎁 Registered players get a daily login calendar with free spins, cash and a Lucky Charm."));
     });
   }
   function accountPanel() {
@@ -206,8 +223,20 @@ const Cloud = (() => {
       const row = el("div", "am-row");
       const s = el("button", "btn", "Save now"); s.onclick = async () => { await uploadSave(true); closeModal(); toastMsg("Saved to the cloud ✓"); };
       const o = el("button", "btn secondary", "Sign out");
-      o.onclick = async () => { await uploadSave(); await api("/api/logout", { method: "POST" }); user = null; setMeta({}); closeModal(); renderAccount(); renderChatForm(); toastMsg("Signed out — this browser keeps playing as a guest."); };
-      row.append(s, o); b.append(row);
+      o.onclick = async () => {
+        await uploadSave();
+        const synced = meta().hash === snapHash(snapshot());
+        if (!synced) {
+          closeModal();
+          const go = await confirmBox("Latest progress not saved yet", "Your newest progress hasn't reached the cloud (you may be offline). Sign out anyway? Anything unsaved will be lost.", "Sign out anyway", "Stay signed in");
+          if (!go) return;
+        }
+        await api("/api/logout", { method: "POST" });
+        user = null; resetToGuest(); closeModal();
+        toastMsg("Signed out — starting a fresh guest game.");
+        setTimeout(() => location.reload(), 500);
+      };
+      row.append(seeCalendarBtn(), s, o); b.append(row);
     });
   }
   function renderAccount() {
@@ -312,6 +341,7 @@ const Cloud = (() => {
     err.textContent = "";
     if (!text) return;
     if (text.length > 200) { err.textContent = "200 characters max."; return; }
+    if (window.PPOFilter && window.PPOFilter.containsLink && window.PPOFilter.containsLink(text)) { err.textContent = window.PPOFilter.LINK_MESSAGE || "Links aren't allowed in chat."; return; }
     q("#chat-send").disabled = true;
     const r = await api("/api/chat", { method: "POST", body: { text } });
     q("#chat-send").disabled = false;
@@ -330,8 +360,9 @@ const Cloud = (() => {
     input.addEventListener("input", () => {
       q("#chat-count").textContent = input.value.length + "/200";
       const w = q("#chat-error");
-      if (window.PPOFilter && window.PPOFilter.hasProfanity(input.value)) w.textContent = "Heads up: the language filter will mask some of that.";
-      else if (w.textContent.startsWith("Heads up")) w.textContent = "";
+      if (window.PPOFilter && window.PPOFilter.containsLink && window.PPOFilter.containsLink(input.value)) w.textContent = window.PPOFilter.LINK_MESSAGE || "Links aren't allowed in chat.";
+      else if (window.PPOFilter && window.PPOFilter.hasProfanity(input.value)) w.textContent = "Heads up: the language filter will mask some of that.";
+      else if (w.textContent.startsWith("Heads up") || w.textContent.startsWith("Links")) w.textContent = "";
     });
     let pref = null; try { pref = localStorage.getItem(CHAT_UI_KEY); } catch { /* ignore */ }
     setChatOpen(pref ? pref === "open" : !matchMedia("(max-width: 640px)").matches);
@@ -357,8 +388,27 @@ const Cloud = (() => {
     if (!best) return;
     const p = best.p;
     const setName = set.id === "promovault" ? (PROMO_SET_NAMES[p.card.setId] || "Promo Vault") : set.name;
-    api("/api/hit", { method: "POST", body: { card: p.card.name, set: setName, rarity: p.card.rarity || "", price: Math.round(best.v * 100) / 100, image: imgUrl(p.card, "low") || "", mode: "adventure" } })
-      .then(() => schedulePoll(300)).catch(() => {});
+    annQueue.push({ card: p.card.name, set: setName, rarity: p.card.rarity || "", price: Math.round(best.v * 100) / 100, image: imgUrl(p.card, "low") || "", mode: "adventure" });
+    if (annQueue.length > 25) annQueue.shift();
+    drainAnnouncements();
+  }
+  /* Hit announcements go out one at a time, in order, spaced under the server's rate limit.
+     A 429 or a network error waits and retries instead of dropping the hit. */
+  const annQueue = [];
+  let annBusy = false;
+  async function drainAnnouncements() {
+    if (annBusy) return;
+    annBusy = true;
+    let tries = 0;
+    while (annQueue.length && user) {
+      let r = null;
+      try { r = await api("/api/hit", { method: "POST", body: annQueue[0] }); } catch { r = null; }
+      if (r && r.ok) { annQueue.shift(); tries = 0; schedulePoll(300); await new Promise((res) => setTimeout(res, 4300)); continue; }
+      if (r && r.status !== 429 && r.status < 500) { annQueue.shift(); tries = 0; continue; } // rejected for good (not a big hit, not signed in...)
+      if (++tries > 8) { annQueue.shift(); tries = 0; continue; }
+      await new Promise((res) => setTimeout(res, 4500 + tries * 1500));
+    }
+    annBusy = false;
   }
 
   /* ---------- boot ---------- */
@@ -376,7 +426,7 @@ const Cloud = (() => {
     const me = await api("/api/me");
     user = me.data.user || null;
     renderAccount(); renderChatForm();
-    if (user) { await reconcile(me.data.save, false); if (window.PPOBadges) window.PPOBadges.sync(); }
+    if (user) { await reconcile(me.data.save, false); if (window.PPOBadges) window.PPOBadges.sync(); if (window.PPOLogin) window.PPOLogin.sync(); }
     setInterval(() => { if (user && document.visibilityState === "visible") uploadSave(); }, 15000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && user) uploadSave(); });
     window.addEventListener("pagehide", () => {
@@ -406,9 +456,27 @@ const Cloud = (() => {
     const r = await api("/api/badges");
     return r.ok ? r.data : null;
   }
+  async function calendarGet(testDate) {
+    if (!user) return null;
+    const r = await api("/api/calendar" + (testDate ? "?testDate=" + encodeURIComponent(testDate) : ""));
+    return r.ok ? r.data : null;
+  }
+  async function calendarClaim(testDate) {
+    if (!user) return null;
+    try {
+      const r = await api("/api/calendar/claim", { method: "POST", body: testDate ? { testDate } : {} });
+      if (r.ok && r.data.version != null) { const m = meta(); setMeta({ ...m, username: user.username, version: r.data.version, syncedAt: Date.now() }); }
+      return { ...r.data, ok: r.ok && r.data.ok !== false };
+    } catch { return { ok: false, error: "Offline — try again when you're connected." }; }
+  }
+  function seeCalendarBtn() {
+    const b = el("button", "btn secondary lc-see", "📅 See calendar"); b.type = "button";
+    b.onclick = () => { closeModal(); if (window.PPOLogin) window.PPOLogin.open(); };
+    return b;
+  }
   // profile: full badge collection + main badge picker (rendered by app.js)
   function badgeProfileBox() { const d = el("div", "badge-shelf profile-badges"); d.id = "profile-badges"; return d; }
 
-  return { badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, authForm, get user() { return user; }, get enabled() { return enabled; }, snapshot };
+  return { badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
 })();
 if (typeof window !== "undefined") window.Cloud = Cloud;

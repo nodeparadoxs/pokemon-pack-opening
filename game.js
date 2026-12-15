@@ -224,7 +224,7 @@ const Game = (() => {
       const v = cardValue(p.price, p.card.rarity, set.serie);
       total += sellValue(p.price, p.card.rarity);
       if (p.isNew) { fresh++; xp += 3; }
-      if (t >= 78) { holo++; xp += 8; }
+      if (t >= 78 || p.finish === "holo") { holo++; xp += 8; } // any holo counts: vintage, McDonald's and promo holos too
       if (t >= 92) ultra++;
       if (p.firstEdition) st.firstEd++;
       if (v >= 500) xp += 200; else if (v >= 100) xp += 75; else if (v >= 20) xp += 25;
@@ -335,9 +335,8 @@ const Game = (() => {
         { label: "Donate cheapest duplicate", run: () => {
             const d = dupes().sort((a, b) => sellValue(a.price, a.rarity) - sellValue(b.price, b.rarity))[0];
             if (!d) return { msg: "No duplicates left to donate.", xp: 5 };
-            const v = sellValue(d.price, d.rarity);
-            const bonus = Math.min(10, Math.round(v * 0.25) + 2);
-            sellAdventureCards([d]);
+            const bonus = Math.min(10, Math.round(sellValue(d.price, d.rarity) * 0.25) + 2);
+            const v = sellAdventureCards([d]);
             return { msg: "Sold " + d.name + " for " + money(v) + " plus a " + money0(bonus) + " research bonus.", cash: bonus, xp: 40 }; } },
         { label: "Keep them", pass: true, run: () => ({ msg: "Oak nods politely.", xp: 5 }) } ] },
     { id: "dig", icon: "🌿", title: "Something shiny in the grass", text: "A glint under the tall grass catches your eye.",
@@ -500,6 +499,6 @@ const Game = (() => {
   }
 
   return { render, onPack, onSell, onSpin, renderSummary, afterShowPack, charmArmed, betterPack, titleLine, levelInfo,
-           state: S, ensureQuests, evaluate, achievements: A, encounters: ENCOUNTERS, showEncounter, QUEST_TYPES };
+           addCharm: (n = 1) => { const s = S(); s.charms = Math.min(CHARM_CAP, (s.charms || 0) + n); render(); }, state: S, ensureQuests, evaluate, achievements: A, encounters: ENCOUNTERS, showEncounter, QUEST_TYPES };
 })();
 if (typeof window !== "undefined") window.Game = Game;

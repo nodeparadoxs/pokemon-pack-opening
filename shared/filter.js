@@ -113,6 +113,51 @@ export function usernameIsClean(name) {
   return true;
 }
 
+
+/* ---------- links in chat ----------
+   Player chat can't contain links. Detects http/https/www, bare domains with
+   common and newer TLDs (site.com, x.gg, discord.gg/abc, bit.ly), IPv4 addresses,
+   and obfuscations such as "site dot com", "site(.)com", "site . com", "h t t p".
+   Normal chat like "lol...ok", "3.5", "Pokemon.", "e.g.", "Mr. Mime" stays allowed. */
+const LINK_TLDS = new Set(("com net org edu gov mil int info biz name pro mobi asia tel coop aero museum travel jobs cat xxx post " +
+  "io gg co me tv ly app dev xyz online site shop store club top live link page fun icu vip cc ws to fm gl sh ai so art blog cloud " +
+  "space website tech lol zip mov click buzz monster quest cyou sbs rest bond cfd uno work men ltd group world today " +
+  "life news media social chat games game play poker bet casino win stream video plus one network digital email zone center " +
+  "rocks sucks wiki wang kim mom pet dog ink red blue pink green black gold cool guru ninja pizza " +
+  "uk us ca de fr jp cn ru br au in kr nl es it eu pl se ch mx nz za no fi dk be at cz ie pt gr tr ua il hk tw sg my ph id vn th " +
+  "ar cl pe ng ke pk bd lk np").split(/\s+/).filter(Boolean));
+const DOT_WORD = "(?:dot|d0t)";
+export function normalizeForLinks(text) {
+  let s = String(text ?? "").normalize("NFKC").toLowerCase();
+  s = s.replace(/[\u200b-\u200f\u2060\ufeff\u00ad]/g, "");
+  s = s.replace(/[\u3002\uff0e\uff61\u2024\u2027\u00b7\u2022\u2219\u22c5]/g, ".").replace(/[\u2044\u2215\uff0f\u29f8]/g, "/").replace(/\uff1a/g, ":");
+  // "h t t p", "h.t.t.p", "h-t-t-p", "w w w"
+  s = s.replace(/\bh[\s.\-_*]*t[\s.\-_*]*t[\s.\-_*]*p[\s.\-_*]*(s?)\b/g, "http$1");
+  s = s.replace(/\bw[\s.\-_*]+w[\s.\-_*]+w\b/g, "www");
+  s = s.replace(/hxxp(s?)\b/g, "http$1");
+  // bracketed dots: (.) [.] {.} <.> (dot) [dot]
+  s = s.replace(new RegExp("\\s*[\\(\\[\\{<]\\s*(?:\\.|" + DOT_WORD + ")\\s*[\\)\\]\\}>]\\s*", "g"), ".");
+  // "site dot com"
+  s = s.replace(new RegExp("(^|[\\p{L}\\p{N}])\\s+" + DOT_WORD + "\\s+(?=[\\p{L}\\p{N}])", "gu"), "$1.");
+  // spaces around a dot: "site . com", "site .com"
+  s = s.replace(/([\p{L}\p{N}])\s+\.\s*([\p{L}\p{N}])/gu, "$1.$2");
+  // "site. com": only join when the next word is a TLD, so "Mr. Mime" and "Pokemon. Then" stay as they are
+  s = s.replace(/([\p{L}\p{N}])\.\s+([\p{L}]{2,24})\b/gu, (m, a, b) => LINK_TLDS.has(b) ? a + "." + b : m);
+  // glued "sitedotcom" only right before a TLD
+  s = s.replace(/([\p{L}\p{N}])(?:dot|d0t)(com|net|org|gg|io|ly|co|me|xyz)\b/gu, "$1.$2");
+  return s;
+}
+const DOMAIN_RE = /(?<![\p{L}\p{N}.\-])([\p{L}\p{N}](?:[\p{L}\p{N}\-]*[\p{L}\p{N}])?)\.(?:([\p{L}\p{N}\-]+)\.)?([\p{L}]{2,24})(?![\p{L}\p{N}])/gu;
+export function containsLink(text) {
+  const s = normalizeForLinks(text);
+  if (/http(?:s)?\s*(?::|\/\/)/.test(s) || /(?<![\p{L}\p{N}])(?:https?|www)(?![\p{L}\p{N}])/u.test(s)) return true;
+  if (/(?<![\p{L}\p{N}])www\./u.test(s)) return true;
+  if (/(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])/.test(s)) return true;
+  for (const m of s.matchAll(DOMAIN_RE)) if (LINK_TLDS.has(m[3])) return true;
+  return false;
+}
+export const LINK_MESSAGE = "Links aren't allowed in chat.";
+
 if (typeof globalThis !== "undefined" && typeof window !== "undefined") {
-  window.PPOFilter = { maskProfanity, hasProfanity, usernameIsClean };
+  window.PPOFilter = { maskProfanity, hasProfanity, usernameIsClean, containsLink, LINK_MESSAGE };
 }

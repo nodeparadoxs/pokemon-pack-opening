@@ -936,3 +936,42 @@ footer{max-width:1080px;margin:0 auto;padding:0 1rem 2.4rem;color:var(--faint);f
   font-size:.66rem;font-weight:900;letter-spacing:.04em;border-radius:999px;padding:.16rem .45rem;
 }
 .shop-need.daily{color:var(--muted)}
+
+/* ---------- round 5: sticky header, summary speed, mobile polish ---------- */
+html{scroll-padding-top:92px;scroll-padding-bottom:120px}
+.stage-wrap{scroll-margin-top:92px}
+button,.btn,input,select,.tile,.sell-btn{scroll-margin-top:92px;scroll-margin-bottom:120px}
+.tl-short{display:none}
+.pull-tile{animation-duration:.2s;animation-timing-function:ease-out}
+.summary{animation-duration:.15s}
+.stage-actions.sticky-actions{position:sticky;bottom:12px;z-index:45;padding:.55rem .6rem;border-radius:var(--r-lg);
+  background:rgba(11,14,22,.9);border:1px solid var(--line-strong);box-shadow:0 -6px 24px rgba(0,0,0,.4);margin-top:.9rem}
+.reveal{touch-action:pan-y}
+@media (max-width:640px){
+  .tl-full{display:none}.tl-short{display:inline}
+  .tab{min-width:0}.tab span{white-space:nowrap;max-width:100%}
+  .stage{padding:.9rem .7rem 1rem}
+  .pack{width:min(150px,38vw)}
+  .stage-hint{margin:.4rem 0}
+  .stage-actions{margin-top:.6rem}
+  .stage-actions.sticky-actions{bottom:calc(5.1rem + env(safe-area-inset-bottom))}
+  .mode-note{display:none}
+  .chat{position:relative;z-index:5}
+  :root{--chat-h:min(34vh,260px)}
+}
+
+@media (max-width:640px){
+  .pack{width:min(128px,34vw)}
+  #wb-sub{display:none}
+  .wheel-banner{padding:.45rem .75rem}
+  .variant-picker{gap:.35rem;margin-bottom:.2rem}
+  .variant-picker>span{display:none}
+  .variant-chip{padding:.3rem .75rem;font-size:.82rem}
+  .set-heading{margin-bottom:.4rem}
+  .stage-actions .btn{padding-top:.6rem;padding-bottom:.6rem}
+}
+
+@media (max-width:640px){
+  .tab{font-size:.56rem;letter-spacing:-.01em;padding-left:.05rem;padding-right:.05rem}
+  .tab span{font-size:.56rem}
+}

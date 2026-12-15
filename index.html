@@ -10,9 +10,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261214-fix17">
-<link rel="stylesheet" href="game.css?v=20261214-fix17">
-<link rel="stylesheet" href="cloud.css?v=20261214-fix17">
+<link rel="stylesheet" href="styles.css?v=20261214-fix22">
+<link rel="stylesheet" href="game.css?v=20261214-fix22">
+<link rel="stylesheet" href="cloud.css?v=20261214-fix22">
 </head>
 <body>
 <header class="topbar">
@@ -29,7 +29,7 @@
     <button class="tab" data-view="boosters" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
     <button class="tab" data-view="binder" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h13a1 1 0 0 1 1 1v17H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg><span>Binder</span></button>
     <button class="tab" data-view="showcase" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
-    <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span>Leaderboard</span></button>
+    <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span class="tl-full">Leaderboard</span><span class="tl-short">Ranks</span></button>
   </nav>
   <div class="stats-chip" id="stats-chip" title="Your free-play collection">0 packs · $0</div>
   <button class="account-btn" id="account-btn" type="button" hidden aria-label="Sign in or create an account"><span class="acct-avatar guest" aria-hidden="true">👤</span><span class="acct-name">Sign in / Register</span></button>
@@ -113,7 +113,6 @@
         <button class="era-chip" data-jump="xy">XY</button>
         <button class="era-chip" data-jump="ex">EX</button>
         <button class="era-chip" data-jump="neo">Neo</button>
-        <button class="era-chip" data-jump="tcgp">TCG Pocket</button>
         <button class="era-chip" data-jump="all">All eras</button>
       </div>
       <div class="booster-scroll" id="booster-scroll" aria-label="Choose a booster"></div>
@@ -317,7 +316,7 @@
     </div>
     <section class="panel lb-simple">
       <div class="lb-def">
-        <b>Earnings</b> = everything your Adventure run has earned: your balance + the cards you still hold + everything you spent on packs. It adds up the daily wheel, sold cards, quests, level-ups, encounters and streak bonuses — buying packs doesn't lower it.
+        <b>Earnings</b> = your net gain: your balance + the market value of the cards you still hold. Runs start at $0, so everything counts that you earned by playing (daily wheel, bonus spins, login calendar, quests, level-ups, sold and held pulls). Buying a pack spends cash, so a pack that loses money lowers your earnings.
       </div>
       <div id="lb-me" class="lb-me" aria-live="polite"></div>
       <div id="lb-list" aria-live="polite"></div>
@@ -333,9 +332,9 @@
 </footer>
 
 <div class="toast" id="toast" hidden></div>
-<script type="module" src="shared/filter.js?v=20261214-fix17"></script>
-<script src="app.js?v=20261214-fix17"></script>
-<script src="game.js?v=20261214-fix17"></script>
-<script src="cloud.js?v=20261214-fix17"></script>
+<script type="module" src="shared/filter.js?v=20261214-fix22"></script>
+<script src="app.js?v=20261214-fix22"></script>
+<script src="game.js?v=20261214-fix22"></script>
+<script src="cloud.js?v=20261214-fix22"></script>
 </body>
 </html>
