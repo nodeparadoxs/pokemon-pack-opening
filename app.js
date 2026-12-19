@@ -220,6 +220,20 @@ const money0 = (n) => { const v = Number(n) || 0; return "$" + (v < 10 && Math.a
 /* Selling to the shop pays 88% of a card's market value (a dealer's cut). */
 const SELL_RATE = 0.88;
 const payoutOf = (v) => Math.round(v * SELL_RATE * 100) / 100;
+/* Host test account ("king", see shared/progress.js): free Adventure packs
+   through 2026-12-26 ET, excluded from the leaderboard server-side. The
+   server flag (user.testUnlimited via cloud.js) is authoritative; the
+   username+expiry check is the same rule for local testing. Balance is
+   never topped up, so nothing fake persists after expiry. */
+function kingTest() {
+  try {
+    if (window.__ppoTestUnlimited) return true;
+    return !!(window.PPOProgress && window.Cloud && Cloud.user &&
+      PPOProgress.isTestUnlimited(Cloud.user.username));
+  } catch { return false; }
+}
+const canAfford = (price) => kingTest() || adventure.balance >= price;
+const balanceLabel = () => (kingTest() ? "∞ TEST" : money(adventure.balance));
 const REDUCED_MOTION = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function sample(arr, n, exclude = new Set()) {
   const pool = arr.filter((c) => !exclude.has(c.id));
@@ -984,9 +998,11 @@ function applyPendingPayment() {
     pendingPack.paid = true;
     return true;
   }
-  if (adventure.balance < pendingPack.price) return false;
-  adventure.balance -= pendingPack.price;
-  adventure.totalSpent += pendingPack.price;
+  if (!canAfford(pendingPack.price)) return false;
+  if (!kingTest()) { // host test account: packs are free, balance untouched
+    adventure.balance -= pendingPack.price;
+    adventure.totalSpent += pendingPack.price;
+  }
   if (pendingPack.setId === "base1" && pendingPack.price === 0 && (adventure.freeBasePacks || 0) > 0) adventure.freeBasePacks -= 1;
   adventure.pendingPaidId = pendingPack.id;
   if (pendingPack.setId === "promovault") {
@@ -1011,6 +1027,13 @@ function ownedIdsInSet(setId) {
   return ids;
 }
 function ownedInSet(setId) { return ownedIdsInSet(setId).size; }
+/* Ever-pulled unique cards in a set (badges.pulled): selling a card must
+   never erase set-completion progress, so progress bars use this, while
+   ownedInSet stays for "currently held" binder views. */
+function pulledInSet(setId) {
+  const pulled = (typeof badges !== "undefined" && badges.pulled && badges.pulled[setId]) || [];
+  return new Set([...pulled, ...ownedIdsInSet(setId)]).size;
+}
 /* Re-draw everything that reflects what you own (stats, best pulls, set progress, Best Hits labels). */
 function refreshCollectionViews() {
   try { renderBinderStats(); renderOwnHits(); updateBinderProgress(); } catch (e) { console.error(e); }
@@ -1025,16 +1048,16 @@ function refreshCollectionViews() {
 function updateStatsChip() {
   const chip = $("#stats-chip");
   if (playMode === "adventure") { // the header chip follows the mode you're playing
-    chip.textContent = `Adventure · ${money(adventure.balance)} · ${adventure.cards.length} card${adventure.cards.length === 1 ? "" : "s"}`;
+    chip.textContent = `Adventure · ${balanceLabel()} · ${adventure.cards.length} card${adventure.cards.length === 1 ? "" : "s"}`;
     chip.title = "Your Adventure balance and cards held";
   } else {
     chip.textContent = `${collection.totalPacks} pack${collection.totalPacks === 1 ? "" : "s"} · ${money(collectionValue())}`;
     chip.title = "Your free-play collection";
   }
   const modeBal = $("#mode-bal");
-  if (modeBal) modeBal.textContent = money(adventure.balance);
+  if (modeBal) modeBal.textContent = balanceLabel();
   const seg = $("#seg-balance");
-  if (seg) seg.textContent = "· " + money(adventure.balance);
+  if (seg) seg.textContent = "· " + balanceLabel();
   const dot = $("#spin-dot");
   if (dot) dot.hidden = !canSpinWheel();
   syncLevelBonusSpins();
@@ -1045,19 +1068,19 @@ function updateWheelBanner() {
   const wb = $("#rip-wheel-banner");
   if (!wb) return;
   const ready = canSpinWheel();
-  wb.hidden = false;
+  wb.hidden = playMode !== "adventure"; // Rip tab is free play: no wheel/balance UI leaks in
   wb.classList.toggle("ready", ready);
   $("#wb-title").textContent = canSpinToday() ? "Daily wheel — your free spin is ready!" : bonusSpins() ? `Daily wheel — ${bonusSpins()} bonus spin${bonusSpins() === 1 ? "" : "s"} ready!` : "Daily wheel";
-  $("#wb-sub").innerHTML = ready ? `Balance ${money(adventure.balance)} · prizes $25–$500` : `Balance ${money(adventure.balance)} · next free spin in ${fmtCountdown(msUntilMidnight())}`;
+  $("#wb-sub").innerHTML = ready ? `Balance ${balanceLabel()} · prizes $25–$500` : `Balance ${balanceLabel()} · next free spin in ${fmtCountdown(msUntilMidnight())}`;
   $("#wb-cta").textContent = ready ? "Spin" : "View";
 }
 function updateBinderProgress() {
   if (!currentSet) return;
-  const owned = ownedInSet(currentSet.id);
-  const pct = currentSet.total ? Math.round((owned / currentSet.total) * 100) : 0;
+  const pulled = pulledInSet(currentSet.id);
+  const pct = currentSet.total ? Math.round((pulled / currentSet.total) * 100) : 0;
   $("#binder-progress").innerHTML = playMode === "adventure"
-    ? `<span class="adv-price">${money0(packPrice(currentSet))} / pack</span><br>${owned}/${currentSet.total} in binder`
-    : `<b>${owned}/${currentSet.total}</b><br>binder · ${pct}%`;
+    ? `<span class="adv-price">${kingTest() ? "FREE · TEST ∞" : money0(packPrice(currentSet)) + " / pack"}</span><br>${pulled}/${currentSet.total} pulled`
+    : `<b>${pulled}/${currentSet.total}</b><br>pulled · ${pct}%`;
 }
 
 /* ---------------- pack stage ---------------- */
@@ -1132,12 +1155,12 @@ function showPack(set) {
   const area = $("#pack-area");
   area.hidden = false;
   const dailyLockedPack = promoVaultDailyLocked(set);
-  const packLocked = playMode === "adventure" && (adventure.balance < packPrice(set) || dailyLockedPack);
+  const packLocked = playMode === "adventure" && (!canAfford(packPrice(set)) || dailyLockedPack);
   area.innerHTML = `
     <div class="pack-scene" id="pack-scene">
       <div class="pack-shadow"></div>
       <div class="pack untouched${packLocked ? " locked" : ""}" id="pack" style="${packStyle(set)}" role="button" aria-label="${dailyLockedPack ? "Promo Vault bought today, back tomorrow" : `Swipe to rip the ${esc(set.name)} pack`}" tabindex="0">
-        ${playMode === "adventure" ? `<div class="pack-price-tag${packLocked ? " locked" : ""}">${set.id === "base1" && (adventure.freeBasePacks || 0) > 0 ? "FREE · login reward" : money0(packPrice(set))}${set.id === "promovault" ? " · 1/day" : ""}</div>` : ""}
+        ${playMode === "adventure" ? `<div class="pack-price-tag${packLocked ? " locked" : ""}">${kingTest() ? "FREE · TEST ∞" : set.id === "base1" && (adventure.freeBasePacks || 0) > 0 ? "FREE · login reward" : money0(packPrice(set))}${set.id === "promovault" ? " · 1/day" : ""}</div>` : ""}
         <div class="pack-peek">${cardBackHTML(set)}</div>
         <div class="pack-body">${packHTML(set)}</div>
         <div class="pack-flap">${packHTML(set)}</div>
@@ -1148,19 +1171,21 @@ function showPack(set) {
   const vaultNote = set.id === "promovault"
     ? " 5 promos from every era — Ancient Mew hides in ~1 of 20 packs. Limit 1 per day in Adventure." : "";
   $("#stage-hint").textContent = (playMode === "adventure"
-    ? (adventure.balance < packPrice(set)
-        ? `You need ${money(packPrice(set) - adventure.balance)} more for this pack. Spin the daily wheel or sell some hits.`
+    ? (!canAfford(packPrice(set))
+        ? `Adventure pack — ${money0(packPrice(set))}. Spin the daily wheel or sell some hits to afford it.`
         : dailyLocked
           ? "Promo Vault bought today — back tomorrow. Free play rips are unlimited."
-          : `Adventure pack — ${money0(packPrice(set))} from your balance when you rip. Swipe to tear, any direction.`)
+          : kingTest()
+            ? "Host test account — packs are free until Dec 26 and don't count on the leaderboard. Swipe to tear."
+            : `Adventure pack — ${money0(packPrice(set))} from your balance when you rip. Swipe to tear, any direction.`)
     : "Swipe across the top of the pack to tear it open — any direction works.") + vaultNote;
   const variantPicker = set.id === "base1" ? `
     <div class="variant-picker" role="group" aria-label="Wrapper art">
       <span>Wrapper art</span>
       ${BASE_VARIANTS.map((v) => `<button class="variant-chip${v.key === baseVariant ? " active" : ""}" data-variant="${v.key}">${v.name}</button>`).join("")}
     </div>` : "";
-  const advLocked = playMode === "adventure" && adventure.balance < packPrice(set);
-  $("#stage-actions").innerHTML = `${variantPicker}<button class="btn rip-btn" id="rip-btn"${dailyLocked ? " disabled" : ""}>${playMode === "adventure" ? (dailyLocked ? `Promo Vault bought today — back tomorrow · ${money0(packPrice(set))}` : `BUY & RIP · ${money0(packPrice(set))}`) : "RIP IT OPEN"}</button>${advLocked ? `<button class="btn secondary" id="go-wheel">Daily wheel</button>` : ""}`;
+  const advLocked = playMode === "adventure" && !canAfford(packPrice(set));
+  $("#stage-actions").innerHTML = `${variantPicker}<button class="btn rip-btn" id="rip-btn"${dailyLocked ? " disabled" : ""}>${playMode === "adventure" ? (dailyLocked ? `Promo Vault bought today — back tomorrow · ${money0(packPrice(set))}` : kingTest() ? `RIP FREE · TEST ∞` : `BUY & RIP · ${money0(packPrice(set))}`) : "RIP IT OPEN"}</button>${advLocked ? `<button class="btn secondary" id="go-wheel">Daily wheel</button>` : ""}`;
   const gw = $("#go-wheel"); if (gw) gw.addEventListener("click", goToWheel);
   $("#rip-btn").addEventListener("click", () => startRip(1, -0.25));
   document.querySelectorAll(".variant-chip").forEach((el) => el.addEventListener("click", () => {
@@ -1281,7 +1306,7 @@ async function startRip(dirX, dirY) {
   const set = packState.set;
   const mode = packState.mode;
   const price = packState.price;
-  if (mode === "adventure" && adventure.balance < price) {
+  if (mode === "adventure" && !canAfford(price)) {
     const packEl0 = $("#pack");
     if (packEl0) { packEl0.classList.remove("shake"); void packEl0.offsetWidth; packEl0.classList.add("shake"); }
     buzz([30, 40, 30]);
@@ -1337,7 +1362,7 @@ async function startRip(dirX, dirY) {
     pulls.sort((a, b) => cardValue(a.price, a.card.rarity) - cardValue(b.price, b.card.rarity));
   }
   if (token !== ripToken) return; // user navigated away mid-load; nothing charged
-  if (mode === "adventure" && adventure.balance < price) {
+  if (mode === "adventure" && !canAfford(price)) {
     // Balance changed while loading (e.g. another purchase): don't charge.
     packState.phase = "sealed";
     showPack(set);
@@ -1698,7 +1723,7 @@ async function resumePendingPack() {
                 mode: playMode, price: pendingPack.price || 0, paid: true,
                 id: pendingPack.id, flipped: !!pendingPack.flipped };
   updateStatsChip(); updateBinderProgress(); renderSelector(); renderOwnHits(); renderAdventure(false);
-  switchView("rip");
+  switchView("rip", { keepMode: true });
   if (packState.phase === "summary") showSummary(); else showReveal();
   toast(`Welcome back — resuming your ${set.name} pack. Your cards are safe.`);
   return true;
@@ -1733,13 +1758,13 @@ function renderSelector() {
   const filtered = !!(query.trim() || (era && era !== "all"));
   $("#selector-note").innerHTML =
     `${sets.length} of ${SETS.length} boosters` +
-    (playMode === "adventure" ? ` · Adventure prices · balance ${money(adventure.balance)}` : "") +
+    (playMode === "adventure" ? ` · Adventure prices · balance ${balanceLabel()}` : "") +
     (filtered ? ` · <button class="link-btn" id="clear-selector-filters">Clear filters</button>` : "");
   const clearBtn = $("#clear-selector-filters");
   if (clearBtn) clearBtn.addEventListener("click", () => clearFilters("#set-search", "#era-filter", renderSelector));
   $("#booster-scroll").innerHTML = sets.length ? sets.map((s) => {
     const price = packPrice(s);
-    const locked = playMode === "adventure" && adventure.balance < price;
+    const locked = playMode === "adventure" && !canAfford(price);
     const daily = s.id === "promovault" && playMode === "adventure";
     const bought = daily && promoVaultBoughtToday();
     return `
@@ -1775,16 +1800,16 @@ function renderSelectorStates() {
   document.querySelectorAll("[data-prog]").forEach((el) => {
     const set = SETS.find((s) => s.id === el.dataset.prog);
     if (!set) return;
-    const owned = ownedInSet(set.id);
+    const pulled = pulledInSet(set.id);
     if (playMode === "adventure") {
       const price = packPrice(set);
-      if (set.id === "promovault" && adventure.balance >= price && promoVaultBoughtToday()) {
+      if (set.id === "promovault" && canAfford(price) && promoVaultBoughtToday()) {
         el.textContent = "Bought today · back tomorrow";
       } else {
-        el.textContent = adventure.balance >= price ? "In budget" : `Need ${money(price - adventure.balance)} more`;
+        el.textContent = canAfford(price) ? "In budget" : `Need ${money(price - adventure.balance)} more`;
       }
     } else {
-      el.textContent = owned ? `${owned}/${set.total} in binder` : "";
+      el.textContent = pulled ? `${pulled}/${set.total} pulled` : "";
     }
   });
   document.querySelectorAll(".booster-chip").forEach((el) => {
@@ -1792,7 +1817,7 @@ function renderSelectorStates() {
     if (el.dataset.set === "promovault" && playMode === "adventure") {
       const bought = promoVaultBoughtToday();
       el.classList.toggle("daily-locked", bought);
-      el.classList.toggle("locked", bought || adventure.balance < packPrice(SETS.find((x) => x.id === "promovault") || { id: "promovault" }));
+      el.classList.toggle("locked", bought || !canAfford(packPrice(SETS.find((x) => x.id === "promovault") || { id: "promovault" })));
     }
   });
 }
@@ -1805,20 +1830,20 @@ function renderBoosters() {
   const clearBtn = $("#clear-boosters-filters");
   if (clearBtn) clearBtn.addEventListener("click", () => clearFilters("#boosters-search", "#boosters-era", renderBoosters));
   $("#boosters-grid").innerHTML = sets.map((s) => {
-    const owned = ownedInSet(s.id);
+    const owned = pulledInSet(s.id);
     return `
     <button class="booster-card" data-set="${esc(s.id)}">
       <div class="mini-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
       <div class="bname">${esc(s.name)}</div>
       <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${s.total} cards</div>
-      <div class="bprog">${s.id === "promovault" ? `1/day in Adventure · Chase: ${esc(s.chase ? s.chase.name : "—")}` : owned ? `${owned}/${s.total} in binder` : `Chase: ${esc(s.chase ? s.chase.name : "—")}`}</div>
+      <div class="bprog">${s.id === "promovault" ? `1/day in Adventure · Chase: ${esc(s.chase ? s.chase.name : "—")}` : owned ? `${owned}/${s.total} pulled` : `Chase: ${esc(s.chase ? s.chase.name : "—")}`}</div>
     </button>`;
   }).join("") || `<div class="empty-state">No boosters match that search.<br>
     <button class="btn secondary small" id="clear-boosters-filters-empty">Show all ${SETS.length} boosters</button></div>`;
   const clearEmpty = $("#clear-boosters-filters-empty");
   if (clearEmpty) clearEmpty.addEventListener("click", () => clearFilters("#boosters-search", "#boosters-era", renderBoosters));
   document.querySelectorAll(".booster-card").forEach((el) =>
-    el.addEventListener("click", () => { selectSet(el.dataset.set); switchView("rip"); window.scrollTo({ top: 0, behavior: "smooth" }); }));
+    el.addEventListener("click", () => { setPlayMode("free", false); selectSet(el.dataset.set); switchView("rip"); window.scrollTo({ top: 0, behavior: "smooth" }); }));
 }
 async function selectSet(id, opts = {}) {
   const set = SETS.find((s) => s.id === id);
@@ -2072,10 +2097,11 @@ function bindBinderTiles(grid, set) {
   grid.querySelectorAll("[data-missing]").forEach((el) => {
     const go = async () => {
       // take the player to the pack that contains this card
-      if (playMode === "adventure") setPlayMode("adventure", false);
+      const keepMode = playMode === "adventure";
+      if (keepMode) setPlayMode("adventure", false);
       await selectSet(set.id);
       renderSelector();
-      switchView("rip");
+      switchView("rip", { keepMode });
       toast(`Rip ${set.name} packs to pull this card.`);
     };
     el.addEventListener("click", go);
@@ -2717,11 +2743,13 @@ setInterval(() => {
 function renderAdventure(scrollWheel) {
   const bal = $("#adv-balance");
   if (!bal) return;
-  if (!wheelSpinning) bal.textContent = money(adventure.balance);
-  $("#adv-networth").textContent = `Net worth ${money(adventureNetWorth())} · collection ${money(adventureCollectionValue())}`;
+  if (!wheelSpinning) bal.textContent = balanceLabel();
+  $("#adv-networth").textContent = kingTest()
+    ? "Host test account — free packs until Dec 26, excluded from the leaderboard"
+    : `Net worth ${money(adventureNetWorth())} · collection ${money(adventureCollectionValue())}`;
   $("#adv-rank").textContent = advRank();
   const stats = [
-    [money(adventure.balance), "BALANCE"],
+    [balanceLabel(), "BALANCE"],
     [adventure.packsOpened, "PACKS OPENED"],
     [money(adventure.totalSpent), "TOTAL SPENT"],
     [money(adventure.totalSold), "TOTAL SOLD"],
@@ -2734,7 +2762,7 @@ function renderAdventure(scrollWheel) {
   const cheapest = SETS.length ? Math.min(...SETS.map(packPrice)) : 3;
   const broke = $("#adv-broke");
   broke.classList.remove("welcome");
-  if (adventure.balance < cheapest && adventure.cards.length === 0) {
+  if (!kingTest() && adventure.balance < cheapest && adventure.cards.length === 0) {
     broke.hidden = false;
     const fresh = !adventure.spins && !adventure.packsOpened;
     broke.classList.toggle("welcome", fresh);
@@ -2743,12 +2771,12 @@ function renderAdventure(scrollWheel) {
       : canSpinToday()
       ? `You're broke — but today's free spin is waiting. Spin the wheel to get back in the game.`
       : `You're broke. Tomorrow's free wheel spin is your way back — next spin in <b data-countdown>${fmtCountdown(msUntilMidnight())}</b>.`;
-  } else if (adventure.balance < cheapest) {
+  } else if (!kingTest() && adventure.balance < cheapest) {
     broke.hidden = false;
     broke.innerHTML = `Balance is under the cheapest pack (${money0(cheapest)}). Sell some cards below${canSpinToday() ? " or spin today's wheel" : ""} to keep ripping.`;
   } else broke.hidden = true;
   renderWheel();
-  if (typeof Game !== "undefined") Game.render();
+  if (typeof Game !== "undefined") { Game.render(); if (Game.renderAchievementsTop) Game.renderAchievementsTop(); }
   renderShop();
   renderAdventureCollection();
   updateStatsChip();
@@ -2778,7 +2806,7 @@ function renderShop() {
     : packPrice(a) - packPrice(b));
   grid.innerHTML = sets.length ? sets.map((s) => {
     const price = packPrice(s);
-    const locked = adventure.balance < price;
+    const locked = !canAfford(price);
     const daily = s.id === "promovault";
     const bought = daily && promoVaultBoughtToday();
     return `
@@ -2802,7 +2830,7 @@ function renderShop() {
       setPlayMode("adventure", false);
       selectSet(el.dataset.shopSet);
       renderSelector();
-      switchView("rip");
+      switchView("rip", { keepMode: true });
     }));
 }
 function renderAdventureCollection() {
@@ -2810,8 +2838,8 @@ function renderAdventureCollection() {
   if (!wrap) return;
   const cards = [...adventure.cards].sort((a, b) => (isLocked(b) - isLocked(a)) || cardSell(b) - sellValue(a.price, a.rarity));
   $("#adv-coll-sub").textContent = cards.length
-    ? `${cards.length} cards · worth ${money(adventureCollectionValue())} · sells at 100% of market (unpriced: rarity floor)`
-    : "Sell at 100% of TCGplayer market. Unpriced cards get a rarity-based floor ($0.10–$15).";
+    ? `${cards.length} cards · worth ${money(adventureCollectionValue())} · sells at 88% of market (unpriced: rarity floor)`
+    : "Sell at 88% of TCGplayer market. Unpriced cards get a rarity-based floor ($0.10–$15).";
   if (!cards.length) {
     wrap.innerHTML = `<div class="empty-state">No Adventure cards yet.<br>Spin the wheel, buy a pack, and your pulls land here — ready to sell.</div>`;
     return;
@@ -2912,6 +2940,7 @@ function sellAdventureCards(cards, single = false) {
   adventure.balance += total;
   adventure.totalSold += total;
   saveAdventure();
+  if (window.Cloud && Cloud.uploadSave) Cloud.uploadSave(true).catch(() => {}); // ordered queue: sale lands before any later sync
   if (typeof Game !== "undefined") Game.onSell(cards.length, total);
   renderAdventure(false);
   refreshCollectionViews();
@@ -3113,6 +3142,10 @@ function renderLeaderboardMe() {
     return;
   }
   const me = lbState.me;
+  if (lbState.testAccount || kingTest()) {
+    box.innerHTML = `<div class="lb-you-card"><span>You · <b>${esc(Cloud.user.username)}</b></span><span>Host test account — free packs until Dec 26, excluded from the leaderboard</span></div>`;
+    return;
+  }
   box.innerHTML = me
     ? `<div class="lb-you-card"><span>You · <b>${esc(Cloud.user.username)}</b></span><span>${me.rank ? `Rank <b>#${me.rank}</b> of ${lbState.total}` : "Not ranked yet"}</span><span>Earnings <b>${money(me.earnings)}</b></span></div>`
     : `<div class="lb-you-card"><span>You · <b>${esc(Cloud.user.username)}</b></span><span>Earnings <b>${money(lbEarningsLocal())}</b></span></div>`;
@@ -3158,6 +3191,7 @@ async function fetchLeaderboard() {
     lbState.available = true;
     lbState.entries = Array.isArray(data.entries) ? data.entries : [];
     lbState.me = data.me || null;
+    lbState.testAccount = !!data.testAccount;
     lbState.signedIn = !!data.signedIn;
     lbState.total = data.total || lbState.entries.length;
   } catch {
@@ -3182,13 +3216,23 @@ function goToWheel() {
     const spin = $("#wheel-spin"); if (spin && !spin.disabled) setTimeout(() => spin.focus({ preventScroll: true }), 400);
   });
 }
-function switchView(name) {
+/* A paid Adventure pack mid-reveal keeps its mode; everything else that
+   lands on the Rip tab is free play. Adventure ripping is entered only
+   explicitly (shop card, Swipe rip, Adventure segmented control) via
+   { keepMode: true } — tapping the Rip tab can never surface prices, the
+   wheel, Lucky Charms or a balance gate. */
+function paidPackInFlight() {
+  return !!(packState && packState.paid && ["ripping", "reveal", "summary"].includes(packState.phase));
+}
+function switchView(name, opts = {}) {
+  if (name === "rip" && !opts.keepMode && playMode !== "free" && !paidPackInFlight()) setPlayMode("free", false);
   document.querySelectorAll(".tab").forEach((t) => {
     t.classList.toggle("active", t.dataset.view === name);
     t.setAttribute("aria-selected", t.dataset.view === name ? "true" : "false");
   });
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
   if (name === "boosters") renderBoosters();
+  if (name === "swipe") renderSwipe();
   if (name === "binder") renderBinder();
   if (name === "adventure") {
     // arriving at the shop starts fresh — an old search from last time hid most packs
@@ -3212,8 +3256,10 @@ function applyPlayModeUI() {
   $("#mode-adv").classList.toggle("active", mode === "adventure");
   $("#mode-free").setAttribute("aria-pressed", mode === "free" ? "true" : "false");
   $("#mode-adv").setAttribute("aria-pressed", mode === "adventure" ? "true" : "false");
+  const pill = $("#stage-mode-pill");
+  if (pill) { pill.textContent = mode === "adventure" ? "ADVENTURE · PAID" : "FREE PLAY"; pill.className = "stage-mode-pill " + (mode === "adventure" ? "adv" : "free"); }
   $("#mode-note").innerHTML = mode === "adventure"
-    ? `<b class="mode-pill adv">ADVENTURE</b> Packs are paid from your balance — <b id="mode-bal">${money(adventure.balance)}</b>. Sell hits to climb. Wheel, shop &amp; collection live on the Adventure tab.`
+    ? `<b class="mode-pill adv">ADVENTURE</b> Packs are paid from your balance — <b id="mode-bal">${balanceLabel()}</b>. Sell hits to climb. Wheel, shop &amp; collection live on the Adventure tab.`
     : `<b class="mode-pill free">FREE PLAY</b> Unlimited rips, every set — no balance, pulls go to your binder.`;
   updateStatsChip();
 }
@@ -3223,7 +3269,7 @@ function setPlayMode(mode, goRip = true) {
   saveUI();
   if (currentSet) { updateBinderProgress(); showPack(currentSet); }
   renderSelector();
-  if (goRip) switchView("rip");
+  if (goRip) switchView("rip", { keepMode: true });
 }
 function fillEraSelect(sel) {
   sel.innerHTML = `<option value="all">All eras</option>` +
@@ -3284,7 +3330,7 @@ async function init() {
   // view-transition animation; spinWheel's own guard prevents double spins.
   spinBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); spinWheel(); });
   spinBtn.addEventListener("click", spinWheel);
-  $("#adv-go-rip").addEventListener("click", () => setPlayMode("adventure"));
+  $("#adv-go-rip").addEventListener("click", () => switchView("swipe"));
   $("#adv-go-leaderboard").addEventListener("click", () => switchView("leaderboard"));
   const howTo = $("#how-to");
   if (howTo) {
@@ -3298,6 +3344,7 @@ async function init() {
     o.hidden = !o.hidden;
   });
   fillEraSelect($("#shop-era"));
+  initSwipe();
   $("#shop-search").addEventListener("input", renderShop);
   $("#shop-era").addEventListener("change", renderShop);
   $("#shop-sort").addEventListener("change", renderShop);
@@ -3385,10 +3432,8 @@ async function init() {
   for (const sel of ["#era-filter", "#shop-era", "#boosters-era"]) $(sel).value = "all";
   $("#shop-sort").value = "price-asc";
   const savedUI = loadJSON(LS_UI, null);
-  if (savedUI && (savedUI.mode === "adventure" || savedUI.mode === "free")) {
-    playMode = savedUI.mode;
-    applyPlayModeUI();
-  }
+  playMode = "free"; // always land in free play; Adventure is entered explicitly
+  applyPlayModeUI();
   renderSelector();
   renderBoosters();
   renderAdventure(false);
@@ -3477,12 +3522,20 @@ async function claimLoginReward() {
   if (st.claimed) return;
   let reward = LOGIN_REWARDS[st.day - 1];
   if (loginSignedIn() && Cloud.calendarClaim) {
-    try { await Cloud.uploadSave(true); } catch { /* ignore */ }
+    // Flush every queued save first: the server applies the reward on top
+    // of the newest cloud save, so a just-sold card can never be rolled
+    // back by the claim. If the flush fails, don't claim yet.
+    if (Cloud.flushSave && !(await Cloud.flushSave())) {
+      toast("Couldn't sync your latest progress — check your connection, then claim.");
+      renderLoginCalendar(); return;
+    }
     const res = await Cloud.calendarClaim(loginTestDate);
     if (!res || !res.ok) { toast((res && res.error) || "Couldn't claim right now — try again."); if (res && res.state) { loginCal = { ...res.state, seen: loginCal.seen }; saveLoginCal(); } renderLoginCalendar(); return; }
     loginCal = { ...res.state, seen: loginCal.seen }; saveLoginCal();
-    if (res.adventure) { Object.assign(adventure, res.adventure); saveAdventure(); }
-    else applyLoginReward(res.reward || reward);
+    // Apply only the reward delta locally; replacing the whole adventure
+    // object with the server's copy is what used to erase fresh sales.
+    if (res.reward) applyLoginReward(res.reward);
+    else if (res.adventure) { Object.assign(adventure, res.adventure); saveAdventure(); }
     reward = res.reward || reward;
   } else {
     applyLoginReward(reward);
@@ -3568,3 +3621,191 @@ async function syncLoginCalendar() {
 }
 window.PPOLogin = { open: openLoginCalendar, sync: syncLoginCalendar, dot: updateLoginDot,
   setDate(d) { try { if (d) sessionStorage.setItem("ppo-cal-testdate", d); else sessionStorage.removeItem("ppo-cal-testdate"); } catch {} loginTestDate = d || null; renderLoginCalendar(); updateLoginDot(); } };
+
+/* ---------------- swipe mode (Adventure pack shop) ----------------
+   Dating-app deck over the Adventure shop: drag right = rip (paid,
+   explicitly Adventure), left = skip, up = Best Hits / set progress.
+   The Rip tab itself stays free play; this view is badged ADVENTURE. */
+const swipeState = { queue: [], idx: 0, skipped: [], built: false };
+function swipeFilteredSets() {
+  const era = ($("#swipe-era") || {}).value || "all";
+  const range = ($("#swipe-price") || {}).value || "all";
+  const [lo, hi] = range === "all" ? [0, Infinity] : range.split("-").map(Number);
+  return SETS.filter((s) => (era === "all" || s.serie === era) &&
+    packPrice(s) >= lo && packPrice(s) <= hi);
+}
+function buildSwipeDeck(shuffle = false) {
+  const sets = swipeFilteredSets();
+  swipeState.queue = [...sets].reverse().map((s) => s.id); // newest first
+  if (shuffle) for (let i = swipeState.queue.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [swipeState.queue[i], swipeState.queue[j]] = [swipeState.queue[j], swipeState.queue[i]];
+  }
+  swipeState.idx = 0; swipeState.skipped = []; swipeState.built = true;
+}
+function swipeCurrent() {
+  return SETS.find((s) => s.id === swipeState.queue[swipeState.idx]) || null;
+}
+function swipeCardHTML(set, peek = false) {
+  const price = packPrice(set);
+  const locked = !canAfford(price);
+  const bought = set.id === "promovault" && promoVaultBoughtToday();
+  const pulled = pulledInSet(set.id);
+  const pct = set.total ? Math.min(100, Math.round((pulled / set.total) * 100)) : 0;
+  const st = PACK_STATS[set.id];
+  return `<div class="swipe-card${peek ? " peek" : ""}${locked || bought ? " locked" : ""}" ${peek ? 'aria-hidden="true"' : `data-swipe-card="${esc(set.id)}"`}>
+    <span class="swipe-price${locked || bought ? " locked" : ""}">${kingTest() ? "FREE · TEST ∞" : money0(price)}${set.id === "promovault" ? " · 1/day" : ""}</span>
+    <span class="swipe-stamp rip">RIP</span><span class="swipe-stamp pass">PASS</span>
+    <div class="swipe-pack mini-pack" style="${packStyle(set)}">${packHTML(set, true)}</div>
+    <div class="swipe-meta">
+      <b>${esc(set.name)}</b>
+      <span>${esc(ERA_NAME[set.serie] || set.serie)} · ${esc((set.release || "").slice(0, 4))} · ${packSize(set)} cards</span>
+      <span class="swipe-chase">Chase: ${esc(set.chase ? set.chase.name : "—")}${st ? ` · avg ${money(st.ev)} · typical ${money(st.med)}` : ""}</span>
+      ${bought ? `<span class="swipe-need">Bought today — back tomorrow</span>`
+        : locked ? `<span class="swipe-need">Need ${money(price - adventure.balance)} more</span>` : ""}
+      <span class="swipe-prog"><i style="width:${pct}%"></i></span>
+      <span class="swipe-prog-label">${pulled}/${set.total} pulled · ${pct}%</span>
+    </div>
+  </div>`;
+}
+function renderSwipe() {
+  const deck = $("#swipe-deck");
+  if (!deck) return;
+  const bal = $("#swipe-balance");
+  if (bal) bal.textContent = "Balance " + balanceLabel();
+  if (!SETS.length) { deck.innerHTML = `<div class="empty-state">Loading packs…</div>`; return; }
+  if (!swipeState.built) buildSwipeDeck();
+  const set = swipeCurrent();
+  const undo = $("#swipe-undo");
+  if (undo) undo.disabled = !swipeState.skipped.length;
+  const ripBtn = $("#swipe-rip");
+  if (!set) {
+    deck.innerHTML = `<div class="empty-state">No more packs in this deck.<br>
+      <button class="btn secondary small" id="swipe-again" type="button">Start over</button></div>`;
+    const again = $("#swipe-again");
+    if (again) again.addEventListener("click", () => { buildSwipeDeck(); renderSwipe(); });
+    if (ripBtn) ripBtn.disabled = true;
+    return;
+  }
+  if (ripBtn) {
+    ripBtn.disabled = false;
+    ripBtn.textContent = kingTest() ? "RIP FREE →" : `RIP · ${money0(packPrice(set))} →`;
+  }
+  const next = SETS.find((s) => s.id === swipeState.queue[swipeState.idx + 1]);
+  deck.innerHTML = (next ? swipeCardHTML(next, true) : "") + swipeCardHTML(set);
+  attachSwipeDrag(deck.querySelector("[data-swipe-card]"));
+}
+function swipeSkip() {
+  const set = swipeCurrent(); if (!set) return;
+  swipeState.skipped.push(set.id);
+  swipeState.idx++;
+  buzz(8);
+  renderSwipe();
+}
+function swipeUndo() {
+  const id = swipeState.skipped.pop(); if (!id) return;
+  const at = swipeState.queue.indexOf(id);
+  if (at >= 0) swipeState.idx = at;
+  renderSwipe();
+}
+function swipeRip() {
+  const set = swipeCurrent(); if (!set) return;
+  if (set.id === "promovault" && promoVaultBoughtToday()) {
+    toast("Promo Vault bought today — back tomorrow. Limit 1 per day in Adventure.");
+    return;
+  }
+  if (!canAfford(packPrice(set))) {
+    toast(`Need ${money(packPrice(set) - adventure.balance)} more — spin the wheel or sell some cards.`);
+    const card = $("#swipe-deck [data-swipe-card]");
+    if (card) { card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake"); }
+    return;
+  }
+  // Explicit Adventure entry: priced rip on the stage, mode pill shows it.
+  setPlayMode("adventure", false);
+  selectSet(set.id);
+  renderSelector();
+  switchView("rip", { keepMode: true });
+  startRip(1, -0.25);
+}
+function swipeHits() {
+  const set = swipeCurrent(); if (!set) return;
+  const sheet = $("#swipe-sheet");
+  if (!sheet) return;
+  const pulled = pulledInSet(set.id);
+  const pct = set.total ? Math.min(100, Math.round((pulled / set.total) * 100)) : 0;
+  const st = PACK_STATS[set.id];
+  sheet.hidden = false;
+  sheet.innerHTML = `<div class="swipe-sheet-card">
+    <button class="am-x" id="swipe-sheet-x" type="button" aria-label="Close">×</button>
+    <h3>${esc(set.name)} — Best Hits</h3>
+    <div class="swipe-sheet-body">
+      <div class="swipe-sheet-thumb">${chaseThumb(set)}</div>
+      <div>
+        <p><b>Chase:</b> ${esc(set.chase ? set.chase.name : "—")}${set.chase ? ` · ${esc(set.chase.rarity || "")}` : ""}</p>
+        ${st ? `<p>Average pack ${money(st.ev)} · typical ${money(st.med)} · ${Math.round(st.beat)}% beat the ${money0(packPrice(set))} price.</p>
+        ${st.odds && st.odds.length ? `<p>Odds: ${st.odds.map(([r, n]) => esc(r) + " 1 in " + n).join(", ")}</p>` : ""}` : ""}
+        <p>Set progress: ${pulled}/${set.total} pulled (${pct}%) — sold cards still count.</p>
+        <span class="swipe-prog"><i style="width:${pct}%"></i></span>
+      </div>
+    </div>
+    <button class="btn secondary small" id="swipe-sheet-open" type="button">See full Best Hits rail</button>
+  </div>`;
+  $("#swipe-sheet-x").addEventListener("click", () => { sheet.hidden = true; });
+  sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.hidden = true; });
+  $("#swipe-sheet-open").addEventListener("click", () => {
+    sheet.hidden = true;
+    selectSet(set.id); // Best Hits rail lives on the Rip view (free play)
+    switchView("rip");
+    setTimeout(() => { const bh = $("#best-hits"); if (bh) bh.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth" }); }, 80);
+  });
+}
+function attachSwipeDrag(card) {
+  if (!card) return;
+  let sx = 0, sy = 0, dx = 0, dy = 0, dragging = false;
+  const ripStamp = card.querySelector(".swipe-stamp.rip");
+  const passStamp = card.querySelector(".swipe-stamp.pass");
+  card.addEventListener("pointerdown", (e) => {
+    dragging = true; sx = e.clientX; sy = e.clientY; dx = dy = 0;
+    card.setPointerCapture(e.pointerId);
+    card.classList.add("dragging");
+  });
+  card.addEventListener("pointermove", (e) => {
+    if (!dragging) return;
+    dx = e.clientX - sx; dy = e.clientY - sy;
+    card.style.transform = `translate(${dx}px, ${dy * 0.6}px) rotate(${dx / 14}deg)`;
+    if (ripStamp) ripStamp.style.opacity = String(Math.min(1, Math.max(0, dx / 90)));
+    if (passStamp) passStamp.style.opacity = String(Math.min(1, Math.max(0, -dx / 90)));
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    card.classList.remove("dragging");
+    if (dx > 90) { card.style.transform = "translate(120vw,0) rotate(18deg)"; setTimeout(swipeRip, 160); return; }
+    if (dx < -90) { card.style.transform = "translate(-120vw,0) rotate(-18deg)"; setTimeout(swipeSkip, 160); return; }
+    if (dy < -80 && Math.abs(dy) > Math.abs(dx)) { card.style.transform = ""; swipeHits(); return; }
+    card.style.transform = "";
+    if (ripStamp) ripStamp.style.opacity = "0";
+    if (passStamp) passStamp.style.opacity = "0";
+  };
+  card.addEventListener("pointerup", end);
+  card.addEventListener("pointercancel", end);
+}
+function initSwipe() {
+  const era = $("#swipe-era");
+  if (era) { fillEraSelect(era); era.addEventListener("change", () => { buildSwipeDeck(); renderSwipe(); }); }
+  const price = $("#swipe-price");
+  if (price) price.addEventListener("change", () => { buildSwipeDeck(); renderSwipe(); });
+  const skip = $("#swipe-skip"); if (skip) skip.addEventListener("click", swipeSkip);
+  const rip = $("#swipe-rip"); if (rip) rip.addEventListener("click", swipeRip);
+  const hits = $("#swipe-hits"); if (hits) hits.addEventListener("click", swipeHits);
+  const undo = $("#swipe-undo"); if (undo) undo.addEventListener("click", swipeUndo);
+  const shuffle = $("#swipe-shuffle");
+  if (shuffle) shuffle.addEventListener("click", () => { buildSwipeDeck(true); renderSwipe(); });
+  document.addEventListener("keydown", (e) => {
+    if (!$("#view-swipe") || !$("#view-swipe").classList.contains("active")) return;
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName || "")) return;
+    if (e.key === "ArrowRight") swipeRip();
+    else if (e.key === "ArrowLeft") swipeSkip();
+    else if (e.key === "ArrowUp") { e.preventDefault(); swipeHits(); }
+  });
+}

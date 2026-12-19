@@ -22,7 +22,10 @@ const Game = (() => {
     if (!s.ach) s.ach = {};
     if (!s.stats) s.stats = {};
     const st = s.stats;
-    for (const k of ["holo", "ultra", "firstEd", "encounters", "questsDone", "questDays", "charmsUsed", "jackpots"]) if (typeof st[k] !== "number") st[k] = 0;
+    for (const k of ["holo", "ultra", "firstEd", "encounters", "questsDone", "questDays", "charmsUsed", "jackpots",
+                     "godPacks", "sales", "bestBulkSale"]) if (typeof st[k] !== "number") st[k] = 0;
+    if (!st.chase || typeof st.chase !== "object") st.chase = {};
+    if (!st.eraHolo || typeof st.eraHolo !== "object") st.eraHolo = {};
     for (const k of ["maxVal", "bestProfit"]) if (typeof st[k] !== "number") st[k] = 0;
     if (!Array.isArray(st.sets)) st.sets = [];
     if (!s.eras) s.eras = {};
@@ -164,6 +167,19 @@ const Game = (() => {
     { id: "packs_10", icon: "📦", name: "Pack Rat", desc: "Open 10 packs", xp: 100, cash: 5, test: () => adventure.packsOpened >= 10 },
     { id: "packs_50", icon: "🗃️", name: "Booster Addict", desc: "Open 50 packs", xp: 250, cash: 15, test: () => adventure.packsOpened >= 50 },
     { id: "packs_100", icon: "💯", name: "Centurion", desc: "Open 100 packs", xp: 500, cash: 25, charm: 1, test: () => adventure.packsOpened >= 100 },
+    { id: "packs_500", icon: "🏭", name: "Pack Factory", desc: "Open 500 packs", xp: 1000, cash: 50, charm: 1, test: () => adventure.packsOpened >= 500 },
+    { id: "holo_25", icon: "🌟", name: "Holo Hoarder", desc: "Pull 25 holos", xp: 200, cash: 10, test: () => S().stats.holo >= 25 },
+    { id: "holo_100", icon: "🔆", name: "Holo Vault", desc: "Pull 100 holos", xp: 500, cash: 25, test: () => S().stats.holo >= 100 },
+    { id: "val50", icon: "💸", name: "Serious Hit", desc: "Pull a card worth $50+", xp: 175, cash: 10, test: () => S().stats.maxVal >= 50 },
+    { id: "chase_mew", icon: "🎬", name: "Movie Theater Mew", desc: "Pull Ancient Mew from the Promo Vault", xp: 300, cash: 20, test: () => !!S().stats.chase.ancientMew },
+    { id: "chase_surfing", icon: "🏄", name: "Surf's Up", desc: "Pull Surfing Pikachu", xp: 200, cash: 10, test: () => !!S().stats.chase.surfingPikachu },
+    { id: "chase_zard", icon: "🔥", name: "The Charizard", desc: "Pull Base Set Charizard", xp: 500, cash: 40, charm: 1, test: () => !!S().stats.chase.baseCharizard },
+    { id: "god_pack", icon: "🙏", name: "God Pack", desc: "Open a pack where every card is worth $10+", xp: 400, cash: 25, test: () => S().stats.godPacks >= 1 },
+    { id: "era_master", icon: "🌍", name: "Era Master", desc: "Pull a holo from every era", xp: 600, cash: 40, charm: 1, test: () => ERAS.filter(([id]) => id !== "promo").every(([id]) => S().stats.eraHolo[id]) },
+    { id: "first_sale", icon: "🤝", name: "First Sale", desc: "Sell your first card", xp: 50, test: () => S().stats.sales >= 1 || adventure.totalSold > 0 },
+    { id: "bulk_seller", icon: "🧺", name: "Bulk Seller", desc: "Sell 10+ cards in one bulk sale", xp: 150, cash: 10, test: () => S().stats.bestBulkSale >= 10 },
+    { id: "showcase32", icon: "🖼️", name: "Full Showcase", desc: "Fill all 32 Showcase slots", xp: 250, cash: 15, test: () => typeof top32Cards === "function" && top32Cards().length >= 32 },
+    { id: "streak14", icon: "📅", name: "Fortnight Faithful", desc: "Spin the wheel 14 days in a row", xp: 400, cash: 25, charm: 1, test: () => S().bestStreak >= 14 },
     { id: "holo", icon: "✨", name: "Holo Hunter", desc: "Pull a holo rare or better", xp: 50, test: () => S().stats.holo >= 1 },
     { id: "ultra", icon: "🌈", name: "Secret Hunter", desc: "Pull an ultra rare / illustration rare or better", xp: 150, cash: 10, test: () => S().stats.ultra >= 1 },
     { id: "val25", icon: "💵", name: "Nice Hit", desc: "Pull a card worth $25+", xp: 100, cash: 5, test: () => S().stats.maxVal >= 25 },
@@ -232,6 +248,13 @@ const Game = (() => {
       if (v > st.maxVal) st.maxVal = v;
     }
     st.holo += holo; st.ultra += ultra;
+    if (holo) st.eraHolo[set.serie] = true;
+    for (const p of pulls) {
+      if (p.card.id === "miscp-001") st.chase.ancientMew = true;
+      if (p.card.id === "basep-28") st.chase.surfingPikachu = true;
+      if (p.card.id === "base1-4") st.chase.baseCharizard = true;
+    }
+    if (pulls.length >= 5 && pulls.every((p) => cardValue(p.price, p.card.rarity, set.serie) >= 10)) st.godPacks++;
     s.sinceHolo = holo ? 0 : s.sinceHolo + 1;
     s.sinceUltra = ultra ? 0 : s.sinceUltra + 1;
     if (!st.sets.includes(set.id)) st.sets.push(set.id);
@@ -255,6 +278,8 @@ const Game = (() => {
   function onSell(count, total) {
     lastSellAt = Date.now(); cancelEncounter(); // selling must never be interrupted by a popup
     const s = S();
+    s.stats.sales += count;
+    if (count > s.stats.bestBulkSale) s.stats.bestBulkSale = count;
     void total;
     ensureQuests();
     gainXP(Math.min(20, count), null, null);
@@ -466,6 +491,80 @@ const Game = (() => {
     maybeEncounter(packId);
   }
 
+  /* Progress snapshot for shared/progress.js achievementRows(). Chase
+     flags also read the ever-pulled binder record, so a chase pulled
+     before this tracking existed (or since sold) still counts. */
+  function achSnapshot() {
+    const s = S(), st = s.stats;
+    const pulledHas = (id) => {
+      try {
+        if (typeof collection !== "undefined" && collection.owned[id]) return true;
+        if (adventure.cards.some((c) => c.id === id)) return true;
+        if (typeof badges !== "undefined" && badges.pulled)
+          return Object.values(badges.pulled).some((ids) => ids && ids.includes(id));
+      } catch { /* ignore */ }
+      return false;
+    };
+    return {
+      packsOpened: adventure.packsOpened, holo: st.holo, ultra: st.ultra,
+      maxVal: st.maxVal, firstEd: st.firstEd, bestProfit: st.bestProfit,
+      setsRipped: st.sets.length, erasRipped: Object.keys(s.eras).length,
+      eraHoloCount: ERAS.filter(([id]) => id !== "promo" && st.eraHolo[id]).length,
+      eraTotal: ERAS.filter(([id]) => id !== "promo").length,
+      vintage: ["base", "gym", "neo", "lc", "ecard"].some((e) => s.eras[e]),
+      pocket: !!s.eras.tcgp,
+      chase: {
+        ancientMew: !!st.chase.ancientMew || pulledHas("miscp-001"),
+        surfingPikachu: !!st.chase.surfingPikachu || pulledHas("basep-28"),
+        baseCharizard: !!st.chase.baseCharizard || pulledHas("base1-4"),
+      },
+      godPacks: st.godPacks,
+      soldCount: st.sales || (adventure.totalSold > 0 ? 1 : 0),
+      bestBulkSale: st.bestBulkSale, totalSold: adventure.totalSold,
+      showcaseCount: typeof top32Cards === "function" ? top32Cards().length : 0,
+      bestStreak: s.bestStreak, jackpots: st.jackpots,
+      level: levelInfo().lvl, netWorth: adventureNetWorth(),
+      encounters: st.encounters, questDays: st.questDays,
+    };
+  }
+  function achRowHTML(r) {
+    return '<div class="ach-row' + (r.done ? " done" : "") + '">' +
+      '<span class="ach-row-icon" aria-hidden="true">' + r.icon + '</span>' +
+      '<div class="ach-row-main"><b>' + esc(r.name) + (r.done ? ' <span class="ach-done-tag">DONE</span>' : "") + '</b>' +
+      '<small>' + esc(r.desc) + '</small>' +
+      '<span class="ach-bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + r.target + '" aria-valuenow="' + r.current + '" aria-label="' + esc(r.name) + ' progress"><i style="width:' + r.pct + '%"></i></span></div>' +
+      '<span class="ach-row-num">' + esc(r.label) + '<small>' + r.pct + '%</small></span></div>';
+  }
+  /* Achievements at the top of Adventure: a progress bar for every one,
+     plus a bar per started set (ever-pulled, selling never erases it). */
+  function renderAchievementsTop() {
+    const box = document.getElementById("ach-top");
+    if (!box) return;
+    if (!window.PPOProgress) { setTimeout(renderAchievementsTop, 300); return; }
+    const rows = PPOProgress.achievementRows(achSnapshot());
+    const done = rows.filter((r) => r.done).length;
+    let setRows = [];
+    try {
+      const bySet = {};
+      const add = (setId, id) => { if (!setId || !id) return; (bySet[setId] = bySet[setId] || new Set()).add(id); };
+      if (typeof badges !== "undefined" && badges.pulled)
+        for (const [setId, ids] of Object.entries(badges.pulled)) (ids || []).forEach((id) => add(setId, id));
+      if (typeof collection !== "undefined")
+        for (const [id, o] of Object.entries(collection.owned)) add(o.setId, id);
+      for (const c of adventure.cards) add(c.setId, c.id);
+      setRows = PPOProgress.setCompletionRows(typeof SETS !== "undefined" ? SETS : [], bySet);
+    } catch { setRows = []; }
+    const overall = rows.length ? Math.round((done / rows.length) * 100) : 0;
+    box.innerHTML =
+      '<div class="section-head"><h3>Achievements</h3><span>' + done + ' / ' + rows.length + ' complete</span></div>' +
+      '<span class="ach-bar ach-overall"><i style="width:' + overall + '%"></i></span>' +
+      '<div class="ach-scroll"><div class="ach-rows">' + rows.map(achRowHTML).join("") + '</div>' +
+      (setRows.length
+        ? '<h4 class="ach-sets-head">Set completion — ever pulled, sold cards still count</h4><div class="ach-rows">' + setRows.map(achRowHTML).join("") + '</div>'
+        : '<p class="muted">Rip a pack and your set-completion bars will show up here.</p>') +
+      '</div>';
+  }
+
   function render() {
     const box = document.getElementById("adv-game");
     if (!box) return;
@@ -492,13 +591,12 @@ const Game = (() => {
       '<section><div class="section-head"><h3>Era passport</h3><span>' + eras.filter(([id]) => s.eras[id]).length + '/' + eras.length + ' stamped</span></div><div class="passport">' +
       eras.map(([id, name]) => '<span class="stamp' + (s.eras[id] ? " got" : "") + '" title="' + esc(name) + '">' + esc(name) + '</span>').join("") + '</div>' +
       '<div class="drought"><span>Packs since last holo+: <b>' + s.sinceHolo + '</b></span><span>since last ultra/illustration rare: <b>' + s.sinceUltra + '</b></span></div></section></div>' +
-      '<details class="ach-wrap"><summary><h3>Achievements</h3><span>' + unlocked + ' / ' + A.length + '</span></summary><div class="ach-grid">' +
-      A.map((a) => '<div class="ach' + (s.ach[a.id] ? " got" : "") + '" title="' + esc(a.desc) + '"><span class="ach-icon" aria-hidden="true">' + (s.ach[a.id] ? a.icon : "🔒") + '</span><b>' + esc(a.name) + '</b><small>' + esc(a.desc) + '</small></div>').join("") + '</div></details>' +
+      '<p class="muted ach-pointer">🏆 ' + unlocked + ' / ' + A.length + ' achievements unlocked — progress bars are at the top of this tab.</p>' +
       '<details class="ach-wrap"><summary><h3>Pack log</h3><span>' + s.hist.length + ' recent</span></summary>' +
       (s.hist.length ? '<ul class="hist">' + s.hist.slice(0, 12).map((h) => { const d = h.value - h.paid; return '<li><b>' + esc(h.set) + '</b><span>paid ' + money(h.paid) + ' · worth ' + money(h.value) + '</span><em class="' + (d >= 0 ? "gain" : "loss") + '">' + (d >= 0 ? "+" : "−") + money(Math.abs(d)) + '</em></li>'; }).join("") + '</ul>' : '<p class="muted">Open an Adventure pack to start your log.</p>') + '</details>';
   }
 
-  return { render, onPack, onSell, onSpin, renderSummary, afterShowPack, charmArmed, betterPack, titleLine, levelInfo,
+  return { render, renderAchievementsTop, achSnapshot, onPack, onSell, onSpin, renderSummary, afterShowPack, charmArmed, betterPack, titleLine, levelInfo,
            addCharm: (n = 1) => { const s = S(); s.charms = Math.min(CHARM_CAP, (s.charms || 0) + n); render(); }, state: S, ensureQuests, evaluate, achievements: A, encounters: ENCOUNTERS, showEncounter, QUEST_TYPES };
 })();
 if (typeof window !== "undefined") window.Game = Game;

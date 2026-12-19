@@ -18,6 +18,10 @@ import SETS_DATA from "../data/sets.json";
      GET  /api/health */
 import { maskProfanity, usernameIsClean, containsLink, LINK_MESSAGE } from "../shared/filter.js";
 import { capLowRarity, unpricedFloor, pocketValue, isDigitalSetId, SELL_RATE } from "../shared/pricing.js";
+import { isTestUnlimited, saveDecision } from "../shared/progress.js";
+/* Host test account ("king"): free packs client-side through 2026-12-26 ET
+   and excluded from leaderboard standings while active. See progress.js. */
+const userPayload = (username) => ({ username, testUnlimited: isTestUnlimited(username) });
 
 const SESSION_DAYS = 30;
 const PBKDF2_ITERS = 100000; // Workers' WebCrypto maximum
@@ -105,11 +109,29 @@ async function saveBlob(env, userId, data, baseVersion, force) {
   if (typeof data !== "string" || data.length > MAX_SAVE) return { error: "Save is missing or too large.", status: 413 };
   try { const o = JSON.parse(data); if (!o || typeof o !== "object" || Array.isArray(o)) throw 0; } catch { return { error: "Save must be a JSON object.", status: 400 }; }
   const cur = await env.DB.prepare("SELECT version, updated_at FROM saves WHERE user_id = ?1").bind(userId).first();
-  if (cur && !force && baseVersion !== cur.version) return { conflict: true, version: cur.version, updatedAt: cur.updated_at };
+  // force only ever creates the first save; it never overrides an existing
+  // revision (a stale force-upload used to roll back fresh sales).
+  const decision = saveDecision({ currentVersion: cur ? cur.version : null, baseVersion, force });
+  if (!decision.ok) return { conflict: true, version: cur.version, updatedAt: cur.updated_at };
   const version = (cur ? cur.version : 0) + 1;
   const t = now();
-  await env.DB.prepare("INSERT INTO saves (user_id, data, version, updated_at) VALUES (?1, ?2, ?3, ?4) " +
-    "ON CONFLICT(user_id) DO UPDATE SET data = ?2, version = ?3, updated_at = ?4").bind(userId, data, version, t).run();
+  if (cur) {
+    // conditional write: lands only on the exact revision it was based on
+    const res = await env.DB.prepare("UPDATE saves SET data = ?2, version = ?3, updated_at = ?4 WHERE user_id = ?1 AND version = ?5")
+      .bind(userId, data, version, t, cur.version).run();
+    if (!res.meta || !res.meta.changes) {
+      const fresh = await env.DB.prepare("SELECT version, updated_at FROM saves WHERE user_id = ?1").bind(userId).first();
+      return { conflict: true, version: fresh ? fresh.version : cur.version, updatedAt: fresh ? fresh.updated_at : cur.updated_at };
+    }
+  } else {
+    try {
+      await env.DB.prepare("INSERT INTO saves (user_id, data, version, updated_at) VALUES (?1, ?2, ?3, ?4)")
+        .bind(userId, data, version, t).run();
+    } catch {
+      const fresh = await env.DB.prepare("SELECT version, updated_at FROM saves WHERE user_id = ?1").bind(userId).first();
+      return { conflict: true, version: fresh ? fresh.version : version, updatedAt: fresh ? fresh.updated_at : t };
+    }
+  }
   return { version, updatedAt: t };
 }
 
@@ -139,9 +161,23 @@ async function register(request, env) {
   if (typeof body.save === "string" && body.save.length > 2) {
     const r = await saveBlob(env, id, body.save, null, true);
     if (!r.error) save = { version: r.version, updatedAt: r.updatedAt };
+    // Bring-progress registrations seed the server calendar from the guest
+    // calendar, so daily state moves with the save instead of resetting
+    // to Day 1 (which handed out an extra spin). Only with a save: an
+    // opted-out fresh account starts a genuinely fresh calendar.
+    const cal = body.calendar;
+    if (cal && typeof cal === "object") {
+      const last = typeof cal.last === "string" && /^\d{4}-\d{2}-\d{2}$/.test(cal.last) && cal.last <= easternDay() ? cal.last : null;
+      const next = Math.min(7, Math.max(1, Math.floor(Number(cal.next) || 1)));
+      const spins = Math.min(4, Math.max(0, Math.floor(Number(cal.bonusSpins) || 0))); // one cycle grants at most 4
+      if (last || next > 1) {
+        await env.DB.prepare("INSERT OR IGNORE INTO login_calendar (user_id, last_day, next_day, spins_granted, claims) VALUES (?1, ?2, ?3, ?4, 0)")
+          .bind(id, last, next, spins).run().catch(() => {});
+      }
+    }
   }
   const setCookie = await startSession(env, id);
-  return json({ ok: true, user: { username }, save }, 200, { "Set-Cookie": setCookie });
+  return json({ ok: true, user: userPayload(username), save }, 200, { "Set-Cookie": setCookie });
 }
 async function login(request, env) {
   const body = await readJSON(request);
@@ -157,7 +193,7 @@ async function login(request, env) {
   const hash = await pbkdf2(password, u ? unb64(u.salt) : new Uint8Array(16), u ? u.iters : PBKDF2_ITERS);
   if (!u || !timingSafeEqual(hash, u.pass_hash)) return err("Wrong username or password.", 401);
   const setCookie = await startSession(env, u.id);
-  return json({ ok: true, user: { username: u.username } }, 200, { "Set-Cookie": setCookie });
+  return json({ ok: true, user: userPayload(u.username) }, 200, { "Set-Cookie": setCookie });
 }
 async function logout(request, env) {
   const tok = cookie(request, "ppo_sid");
@@ -310,7 +346,9 @@ async function botsOnLeaderboard(env) {
 async function lbStandings(env) {
   const rows = (await env.DB.prepare("SELECT u.id, u.username, u.created_at, s.data FROM users u LEFT JOIN saves s ON s.user_id = u.id").all()).results;
   const t = now();
-  const list = rows.map((r) => ({ id: r.id, username: r.username, ...lbEarnings(r.data, r.created_at, t) }));
+  const list = rows
+    .filter((r) => !isTestUnlimited(r.username, t)) // host test account never ranks while active
+    .map((r) => ({ id: r.id, username: r.username, ...lbEarnings(r.data, r.created_at, t) }));
   // bot trainers: shown while BOTS_ON_LEADERBOARD is on (D1 bot_state wins over the env var; default on)
   if (await botsOnLeaderboard(env)) {
     try {
@@ -338,7 +376,8 @@ async function leaderboard(request, env) {
   }
   const pub = (e) => ({ rank: e.rank, username: e.username, earnings: e.earnings, badge: e.botBadge || mains.get(e.id) || null });
   return json({ ok: true, configured: true, total: list.length, entries: list.slice(0, top).map(pub),
-    signedIn: !!user, me: mine ? { ...pub(mine), capped: mine.capped } : null });
+    signedIn: !!user, testAccount: !!(user && isTestUnlimited(user.username)),
+    me: mine ? { ...pub(mine), capped: mine.capped } : null });
 }
 
 
@@ -503,23 +542,64 @@ async function calendarClaim(request, env, user) {
     const s2 = calendarState(await calendarRow(env, user.id), today);
     return json({ ok: false, error: "Today's reward is already claimed. Come back tomorrow!", state: { last: s2.last, next: s2.next } }, 409);
   }
-  // apply the reward to the cloud save
-  const s = await env.DB.prepare("SELECT data, version FROM saves WHERE user_id = ?1").bind(user.id).first();
-  let snap = { v: 1, keys: {} };
-  try { if (s && s.data) snap = JSON.parse(s.data); } catch { snap = { v: 1, keys: {} }; }
-  if (!snap.keys || typeof snap.keys !== "object") snap.keys = {};
-  let adv = {};
-  try { const raw = snap.keys["ppo-adventure-v1"]; adv = typeof raw === "string" ? JSON.parse(raw) : (raw || {}); } catch { adv = {}; }
-  if (!adv || typeof adv !== "object") adv = {};
-  if (reward.cash) adv.balance = Math.round(((Number(adv.balance) || 0) + reward.cash) * 100) / 100;
-  if (reward.spins) adv.bonusSpins = Math.max(0, Math.floor(Number(adv.bonusSpins) || 0)) + reward.spins;
-  if (reward.charm) { adv.game = adv.game && typeof adv.game === "object" ? adv.game : {}; adv.game.charms = Math.min(5, Math.max(0, Math.floor(Number(adv.game.charms) || 0)) + reward.charm); }
-  if (reward.pack) adv.freeBasePacks = Math.max(0, Math.floor(Number(adv.freeBasePacks) || 0)) + reward.pack;
-  snap.keys["ppo-adventure-v1"] = JSON.stringify(adv);
-  const version = (s ? s.version : 0) + 1;
-  await env.DB.prepare("INSERT INTO saves (user_id, data, version, updated_at) VALUES (?1, ?2, ?3, ?4) " +
-    "ON CONFLICT(user_id) DO UPDATE SET data = ?2, version = ?3, updated_at = ?4").bind(user.id, JSON.stringify(snap), version, now()).run();
+  // Apply the reward on top of the NEWEST cloud save with a conditional
+  // write, retrying if a save lands in between. The old read-modify-write
+  // overwrote whatever the player had just done (e.g. a bulk sale) with
+  // the stale copy the claim had read.
+  let adv = {}, version = 0, landed = false;
+  for (let attempt = 0; attempt < 4 && !landed; attempt++) {
+    const s = await env.DB.prepare("SELECT data, version FROM saves WHERE user_id = ?1").bind(user.id).first();
+    let snap = { v: 1, keys: {} };
+    try { if (s && s.data) snap = JSON.parse(s.data); } catch { snap = { v: 1, keys: {} }; }
+    if (!snap.keys || typeof snap.keys !== "object") snap.keys = {};
+    adv = {};
+    try { const raw = snap.keys["ppo-adventure-v1"]; adv = typeof raw === "string" ? JSON.parse(raw) : (raw || {}); } catch { adv = {}; }
+    if (!adv || typeof adv !== "object") adv = {};
+    if (reward.cash) adv.balance = Math.round(((Number(adv.balance) || 0) + reward.cash) * 100) / 100;
+    if (reward.spins) adv.bonusSpins = Math.max(0, Math.floor(Number(adv.bonusSpins) || 0)) + reward.spins;
+    if (reward.charm) { adv.game = adv.game && typeof adv.game === "object" ? adv.game : {}; adv.game.charms = Math.min(5, Math.max(0, Math.floor(Number(adv.game.charms) || 0)) + reward.charm); }
+    if (reward.pack) adv.freeBasePacks = Math.max(0, Math.floor(Number(adv.freeBasePacks) || 0)) + reward.pack;
+    snap.keys["ppo-adventure-v1"] = JSON.stringify(adv);
+    version = (s ? s.version : 0) + 1;
+    if (s) {
+      const w = await env.DB.prepare("UPDATE saves SET data = ?2, version = ?3, updated_at = ?4 WHERE user_id = ?1 AND version = ?5")
+        .bind(user.id, JSON.stringify(snap), version, now(), s.version).run();
+      landed = !!(w.meta && w.meta.changes);
+    } else {
+      try {
+        await env.DB.prepare("INSERT INTO saves (user_id, data, version, updated_at) VALUES (?1, ?2, ?3, ?4)")
+          .bind(user.id, JSON.stringify(snap), version, now()).run();
+        landed = true;
+      } catch { landed = false; }
+    }
+  }
+  if (!landed) return json({ ok: false, error: "Sync conflict — try claiming again in a moment.", state: { last: today, next: nextDay } }, 409);
   return json({ ok: true, day: st.day, reward, reset: st.reset, state: { last: today, next: nextDay }, adventure: adv, version });
+}
+
+/* Delete the account and everything tied to it. Password re-entry required.
+   Combined with the client clearing its local save, delete + re-register
+   starts genuinely fresh — no inherited progress, no calendar farming. */
+async function deleteAccount(request, env, user) {
+  if (!user) return err("Sign in first.", 401);
+  const body = (await readJSON(request)) || {};
+  const password = typeof body.password === "string" ? body.password : "";
+  const u = await env.DB.prepare("SELECT pass_hash, salt, iters FROM users WHERE id = ?1").bind(user.id).first();
+  if (!u) return err("Account not found.", 404);
+  const hash = await pbkdf2(password, unb64(u.salt), u.iters);
+  if (!timingSafeEqual(hash, u.pass_hash)) return err("Wrong password — account not deleted.", 401);
+  const stmts = [
+    env.DB.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM saves WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM badges WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM profiles WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM login_calendar WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM chat WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM users WHERE id = ?1").bind(user.id),
+  ];
+  if (env.DB.batch) await env.DB.batch(stmts);
+  else for (const st of stmts) await st.run();
+  return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
 }
 
 /* ---------- router ---------- */
@@ -545,10 +625,11 @@ async function api(request, env) {
   if (p === "/api/badges" && m === "GET") return badgesGet(env, user);
   if (p === "/api/badges" && m === "POST") return badgeClaim(request, env, user);
   if (p === "/api/badges/main" && (m === "PUT" || m === "POST")) return badgeMain(request, env, user);
+  if (p === "/api/account" && m === "DELETE") return deleteAccount(request, env, user);
   if (p === "/api/me" && m === "GET") {
     if (!user) return json({ user: null });
     const s = await env.DB.prepare("SELECT data, version, updated_at FROM saves WHERE user_id = ?1").bind(user.id).first();
-    return json({ user: { username: user.username, createdAt: user.created_at }, badges: await userBadges(env, user.id), save: s ? { data: s.data, version: s.version, updatedAt: s.updated_at } : null });
+    return json({ user: { ...userPayload(user.username), createdAt: user.created_at }, badges: await userBadges(env, user.id), save: s ? { data: s.data, version: s.version, updatedAt: s.updated_at } : null });
   }
   if (p === "/api/save") {
     if (!user) return err("Sign in to save to the cloud.", 401);

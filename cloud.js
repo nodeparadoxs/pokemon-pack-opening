@@ -11,6 +11,17 @@ const Cloud = (() => {
   const CHAT_UI_KEY = "ppo-chat-ui-v1";
   let enabled = false;
   let user = null;
+  /* Server-authoritative host test flag ("king" free packs, off leaderboard). */
+  function setUser(u) {
+    user = u || null;
+    try { window.__ppoTestUnlimited = !!(user && user.testUnlimited); } catch { /* ignore */ }
+    try {
+      if (typeof updateStatsChip === "function") updateStatsChip();
+      if (typeof renderAdventure === "function") renderAdventure(false);
+      if (typeof packState !== "undefined" && packState && packState.phase === "sealed" &&
+          typeof currentSet !== "undefined" && currentSet && typeof showPack === "function") showPack(currentSet);
+    } catch { /* app not booted yet */ }
+  }
   let lastChatId = 0;
   let pollTimer = null;
   let saving = false;
@@ -58,33 +69,54 @@ const Cloud = (() => {
     return true;
   }
   let reconciling = false;
-  async function uploadSave(force = false) {
-    if (!user || saving || reconciling || confirmPending) return;
+  /* Ordered save queue: uploads run one at a time, each snapshotting the
+     LATEST local state when its turn comes. The old code silently dropped
+     an upload while another was in flight, so a stale snapshot could land
+     after a sale and roll it back. flushSave() awaits the whole queue —
+     the calendar claim uses it so the reward always lands on top of the
+     newest save. */
+  let saveChain = Promise.resolve();
+  let lastSaveOk = true;
+  function uploadSave(force = false) {
+    const run = () => uploadSaveNow(force);
+    const p = saveChain.then(run, run);
+    saveChain = p.catch(() => {});
+    return p;
+  }
+  async function flushSave() {
+    if (!user) return true;
+    await uploadSave(true);
+    return lastSaveOk;
+  }
+  async function uploadSaveNow(force = false) {
+    if (!user) { lastSaveOk = true; return true; }
+    if (reconciling || confirmPending) { lastSaveOk = false; return false; }
     const data = snapshot();
     const h = snapHash(data);
     const m = meta();
-    if (!force && m.username === user.username && m.hash === h) return;
+    if (!force && m.username === user.username && m.hash === h) { lastSaveOk = true; return true; }
     saving = true;
     setStatus("Saving…");
     try {
       const r = await api("/api/save", { method: "PUT", body: { data, baseVersion: m.username === user.username ? (m.version ?? null) : null, force } });
-      if (r.ok) { setMeta({ username: user.username, version: r.data.version, hash: h, syncedAt: Date.now() }); setStatus("Saved to cloud ✓"); }
-      else if (r.status === 409) await resolveConflict();
-      else setStatus(r.data.error || "Cloud save failed — will retry");
-    } catch { setStatus("Offline — will retry"); }
+      if (r.ok) { setMeta({ username: user.username, version: r.data.version, hash: h, syncedAt: Date.now() }); setStatus("Saved to cloud ✓"); lastSaveOk = true; return true; }
+      if (r.status === 409) { lastSaveOk = false; await resolveConflict(); return lastSaveOk; }
+      setStatus(r.data.error || "Cloud save failed — will retry");
+      lastSaveOk = false; return false;
+    } catch { setStatus("Offline — will retry"); lastSaveOk = false; return false; }
     finally { saving = false; }
   }
   async function resolveConflict() {
     if (confirmPending) return;
     const r = await api("/api/save");
     const s = r.data.save;
-    if (!s) return uploadSave(true);
+    if (!s) return uploadSaveNow(true);
     const when = new Date(s.updatedAt).toLocaleString();
     const useCloud = await confirmBox("Progress changed on another device",
       "Your cloud save was updated " + when + ". Load that progress here? Choosing ‘Keep this device’ overwrites the cloud with what's on this screen.",
       "Load cloud save", "Keep this device");
     if (useCloud) { applySave(s); location.reload(); }
-    else { setMeta({ ...meta(), username: user.username, version: s.version }); saving = false; await uploadSave(true); }
+    else { setMeta({ ...meta(), username: user.username, version: s.version }); saving = false; await uploadSaveNow(true); }
   }
   /* Signing out gives a fresh guest: the account's progress stays in the cloud, this browser forgets it. */
   function resetToGuest() {
@@ -190,18 +222,44 @@ const Cloud = (() => {
         if (password.length < 8) { msg.textContent = "Passwords need at least 8 characters."; return; }
         submit.disabled = true; submit.textContent = mode === "register" ? "Creating…" : "Signing in…";
         const body = { username, password };
-        if (mode === "register") { body.email = String(fd.get("email") || "").trim(); if (fd.get("bring") || !hasLocalProgress()) body.save = snapshot(); }
+        let regDecision = null;
+        if (mode === "register") {
+          body.email = String(fd.get("email") || "").trim();
+          const bringChecked = !!fd.get("bring");
+          regDecision = window.PPOProgress
+            ? PPOProgress.registrationDecision({ bringChecked, hasLocalProgress: hasLocalProgress() })
+            : { uploadSave: bringChecked, seedCalendar: bringChecked, clearLocal: !bringChecked && hasLocalProgress() };
+          if (regDecision.uploadSave) body.save = snapshot();
+          if (regDecision.seedCalendar) {
+            // guest daily state travels with the save, so the server
+            // calendar can't reset to Day 1 and hand out an extra spin
+            try {
+              const cal = JSON.parse(localStorage.getItem("ppo-login-cal-v1") || "null");
+              const adv = JSON.parse(localStorage.getItem("ppo-adventure-v1") || "null");
+              if (cal && (cal.last || cal.next)) body.calendar = { last: cal.last || null, next: cal.next || 1, bonusSpins: adv ? adv.bonusSpins || 0 : 0 };
+            } catch { /* no guest calendar to seed */ }
+          }
+        }
         const r = await api(mode === "register" ? "/api/register" : "/api/login", { method: "POST", body });
         submit.disabled = false; submit.textContent = mode === "register" ? "Create account" : "Sign in";
         if (!r.ok) { msg.textContent = r.data.error || "Something went wrong — try again."; return; }
-        user = r.data.user;
+        setUser(r.data.user);
         closeModal(); renderAccount(); renderChatForm();
         setTimeout(() => { if (window.PPOBadges) window.PPOBadges.sync(); if (window.PPOLogin) window.PPOLogin.sync(); }, 1500);
         if (mode === "register") {
+          if (regDecision && regDecision.clearLocal) {
+            // Opted out of bringing progress: true fresh start. Clear the
+            // browser save too so it can't resurrect into the account on
+            // the next sync, and never upload it.
+            resetToGuest();
+            setMeta({ username: user.username, version: null });
+            toastMsg("Account created — fresh start, guest progress left behind.");
+            setTimeout(() => location.reload(), 600);
+            return;
+          }
           if (r.data.save) setMeta({ username: user.username, version: r.data.save.version, hash: snapHash(body.save), syncedAt: Date.now() });
-          else { setMeta({ username: user.username, version: null }); }
+          else setMeta({ username: user.username, version: null });
           toastMsg("Account created — your progress now saves to the cloud.");
-          if (!r.data.save) await uploadSave(true);
         } else {
           const me = await api("/api/me");
           toastMsg("Signed in as " + user.username);
@@ -232,11 +290,41 @@ const Cloud = (() => {
           if (!go) return;
         }
         await api("/api/logout", { method: "POST" });
-        user = null; resetToGuest(); closeModal();
+        setUser(null); resetToGuest(); closeModal();
         toastMsg("Signed out — starting a fresh guest game.");
         setTimeout(() => location.reload(), 500);
       };
       row.append(seeCalendarBtn(), s, o); b.append(row);
+      const del = el("button", "btn ghost danger", "Delete account");
+      del.onclick = () => deleteAccountFlow();
+      const delRow = el("div", "am-row"); delRow.append(del); b.append(delRow);
+    });
+  }
+  function deleteAccountFlow() {
+    openModal((b) => {
+      const t = el("h3", "am-title", "Delete account?"); t.id = "am-title";
+      b.append(t, el("p", "am-text",
+        "This permanently deletes your account, cloud save, badges, calendar and chat messages. " +
+        "This browser's local progress is cleared too. Enter your password to confirm."));
+      const form = el("form", "am-form"); form.noValidate = true;
+      form.append(field("Password", "password", "password", { autocomplete: "current-password", required: true }));
+      const msg = el("p", "am-error"); msg.setAttribute("role", "alert");
+      const submit = el("button", "btn am-submit danger-solid", "Delete my account"); submit.type = "submit";
+      const cancel = el("button", "btn secondary", "Keep my account"); cancel.type = "button";
+      cancel.onclick = () => accountPanel();
+      form.append(msg, submit, cancel);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const password = String(new FormData(form).get("password") || "");
+        submit.disabled = true;
+        const r = await api("/api/account", { method: "DELETE", body: { password } });
+        submit.disabled = false;
+        if (!r.ok) { msg.textContent = r.data.error || "Couldn't delete — try again."; return; }
+        setUser(null); resetToGuest(); closeModal();
+        toastMsg("Account deleted — starting a fresh guest game.");
+        setTimeout(() => location.reload(), 500);
+      };
+      b.append(form);
     });
   }
   function renderAccount() {
@@ -424,13 +512,13 @@ const Cloud = (() => {
     const ctaIn = q("#cloud-cta-login"); if (ctaIn) ctaIn.addEventListener("click", () => authForm("login"));
     buildChat();
     const me = await api("/api/me");
-    user = me.data.user || null;
+    setUser(me.data.user || null);
     renderAccount(); renderChatForm();
     if (user) { await reconcile(me.data.save, false); if (window.PPOBadges) window.PPOBadges.sync(); if (window.PPOLogin) window.PPOLogin.sync(); }
     setInterval(() => { if (user && document.visibilityState === "visible") uploadSave(); }, 15000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && user) uploadSave(); });
     window.addEventListener("pagehide", () => {
-      if (!user) return;
+      if (!user || saving) return; // an in-flight queued upload is newer than a beacon
       const data = snapshot(); const m = meta();
       if (m.hash === snapHash(data) || data.length > 60000 || !navigator.sendBeacon) return;
       const sent = navigator.sendBeacon("/api/save", new Blob([JSON.stringify({ data, baseVersion: m.version ?? null })], { type: "application/json" }));
@@ -477,6 +565,6 @@ const Cloud = (() => {
   // profile: full badge collection + main badge picker (rendered by app.js)
   function badgeProfileBox() { const d = el("div", "badge-shelf profile-badges"); d.id = "profile-badges"; return d; }
 
-  return { badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
+  return { badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, flushSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
 })();
 if (typeof window !== "undefined") window.Cloud = Cloud;

@@ -10,9 +10,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261214-fix22">
-<link rel="stylesheet" href="game.css?v=20261214-fix22">
-<link rel="stylesheet" href="cloud.css?v=20261214-fix22">
+<link rel="stylesheet" href="styles.css?v=20261219-swipe1">
+<link rel="stylesheet" href="game.css?v=20261219-swipe1">
+<link rel="stylesheet" href="cloud.css?v=20261219-swipe1">
 </head>
 <body>
 <header class="topbar">
@@ -26,6 +26,7 @@
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="tab active" data-view="rip" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg><span>Rip</span></button>
     <button class="tab" data-view="adventure" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11l4.5-2.5z"/></svg><span>Adventure</span><span class="tab-dot" id="spin-dot" hidden></span></button>
+    <button class="tab" data-view="swipe" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" transform="rotate(8 12 12)"/><path d="M2.5 12h3M18.5 12h3"/></svg><span>Swipe</span></button>
     <button class="tab" data-view="boosters" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
     <button class="tab" data-view="binder" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h13a1 1 0 0 1 1 1v17H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg><span>Binder</span></button>
     <button class="tab" data-view="showcase" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
@@ -80,6 +81,7 @@
           <h2 id="set-name">Loading…</h2>
           <p id="set-meta"></p>
         </div>
+        <span class="stage-mode-pill free" id="stage-mode-pill">FREE PLAY</span>
         <div class="binder-progress" id="binder-progress" title="Binder completion for this set"></div>
         <button class="change-pack" id="change-pack" type="button">Change pack &#8595;</button>
       </div>
@@ -138,6 +140,7 @@
           <span class="wallet-net" id="adv-networth"></span>
         </div>
       </div>
+      <section class="panel ach-top" id="ach-top" aria-label="Achievements progress"></section>
       <div class="adv-grid adv-top-grid">
       <section class="panel wheel-panel">
         <div class="section-head">
@@ -163,16 +166,16 @@
     <details class="how-to" id="how-to">
       <summary><span class="how-to-icon" aria-hidden="true">❔</span> How to play</summary>
       <div class="how-to-body">
-        <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, clear daily quests, meet wild encounters, sell your hits at market price and level up your trainer. No real money, ever.</p>
-        <p class="adv-hub-note">This tab is your Adventure hub — wheel, shop, and collection. Ripping happens on the Rip tab in Adventure mode, where packs are paid from this balance.</p>
+        <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, clear daily quests, meet wild encounters, sell your hits at 88% of market price and level up your trainer. No real money, ever.</p>
+        <p class="adv-hub-note">This tab is your Adventure hub — wheel, shop, and collection. The Rip tab is always free play. Adventure packs are bought here in the shop (or in Swipe) and paid from this balance.</p>
         <div class="adv-steps">
           <div><b>1 · Spin</b><span>Free wheel spin every day, $25–$500.</span></div>
           <div><b>2 · Buy packs</b><span>Modern packs are cheap. Vintage is the goal.</span></div>
-          <div><b>3 · Sell hits</b><span>Adventure pulls sell at full market price.</span></div>
+          <div><b>3 · Sell hits</b><span>Adventure pulls sell at 88% of market price.</span></div>
           <div><b>4 · Climb</b><span>Save up for vintage — Base Set is the goal.</span></div>
         </div>
         <div class="adv-hero-actions">
-          <button class="btn small" id="adv-go-rip">Rip packs in Adventure mode</button>
+          <button class="btn small" id="adv-go-rip">Swipe packs to rip</button>
           <button class="btn secondary small" id="adv-go-leaderboard">See the leaderboard</button>
         </div>
       </div>
@@ -206,7 +209,7 @@
     <section class="panel">
       <div class="section-head">
         <h3>Adventure collection</h3>
-        <span id="adv-coll-sub">Sell at 100% of TCGplayer market. Unpriced cards get a rarity-based floor ($0.10–$15).</span>
+        <span id="adv-coll-sub">Sell at 88% of TCGplayer market. Unpriced cards get a rarity-based floor ($0.10–$15).</span>
       </div>
       <div class="sell-actions">
         <button class="btn secondary small" id="sell-dupes">Sell duplicates</button>
@@ -215,6 +218,35 @@
       </div>
       <div class="adv-coll" id="adv-coll"></div>
     </section>
+  </section>
+
+    <!-- SWIPE VIEW (Adventure pack shop, dating-app style) -->
+  <section id="view-swipe" class="view">
+    <div class="section-head big">
+      <h2>Swipe packs <span class="mode-pill adv">ADVENTURE</span></h2>
+      <span id="swipe-balance"></span>
+    </div>
+    <p class="hint swipe-how">Drag right to rip · left to skip · up for Best Hits. Adventure prices — the Rip tab stays free.</p>
+    <div class="swipe-filters">
+      <select id="swipe-era" autocomplete="off" aria-label="Filter swipe deck by era"></select>
+      <select id="swipe-price" autocomplete="off" aria-label="Filter swipe deck by price">
+        <option value="all">Any price</option>
+        <option value="0-5">Under $5</option>
+        <option value="5-15">$5–$15</option>
+        <option value="15-40">$15–$40</option>
+        <option value="40-100">$40–$100</option>
+        <option value="100-99999">$100+</option>
+      </select>
+      <button class="btn secondary small" id="swipe-undo" type="button" disabled>↩ Undo skip</button>
+      <button class="btn ghost small" id="swipe-shuffle" type="button">Shuffle</button>
+    </div>
+    <div class="swipe-deck" id="swipe-deck" aria-live="polite"></div>
+    <div class="swipe-actions">
+      <button class="btn secondary swipe-btn skip" id="swipe-skip" type="button">✕ Skip</button>
+      <button class="btn secondary swipe-btn hits" id="swipe-hits" type="button">★ Best Hits</button>
+      <button class="btn swipe-btn rip" id="swipe-rip" type="button">RIP →</button>
+    </div>
+    <div class="swipe-sheet" id="swipe-sheet" hidden></div>
   </section>
 
   <!-- BOOSTERS VIEW -->
@@ -332,9 +364,10 @@
 </footer>
 
 <div class="toast" id="toast" hidden></div>
-<script type="module" src="shared/filter.js?v=20261214-fix22"></script>
-<script src="app.js?v=20261214-fix22"></script>
-<script src="game.js?v=20261214-fix22"></script>
-<script src="cloud.js?v=20261214-fix22"></script>
+<script type="module" src="shared/filter.js?v=20261219-swipe1"></script>
+<script type="module" src="shared/progress.js?v=20261219-swipe1"></script>
+<script src="app.js?v=20261219-swipe1"></script>
+<script src="game.js?v=20261219-swipe1"></script>
+<script src="cloud.js?v=20261219-swipe1"></script>
 </body>
 </html>

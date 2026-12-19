@@ -203,4 +203,27 @@ Testing dates: run `wrangler dev` with `CALENDAR_TEST = "1"` in `.dev.vars` (not
 
 Player chat messages can't contain links. `POST /api/chat` rejects them with "Links aren't allowed in chat.", and the browser runs the same check from `shared/filter.js` (`containsLink`) for instant feedback. It catches http/https/www links, bare domains (site.com, x.gg, discord.gg/abc, bit.ly), IP addresses, and obfuscations like "site dot com", "site(.)com", "site . com" and "h t t p". Normal chat such as "lol...ok", "3.5", "Pokemon.", "e.g." and "Mr. Mime" is allowed. Chat messages are rendered with `textContent`, so nothing is turned into a link. Hit and badge announcements are built by the server and aren't checked.
 
-Unit tests: `node --test tests/links.test.mjs`
+Unit tests: `node --test tests/links.test.mjs tests/economy.test.mjs tests/progress.test.mjs`
+
+## Swipe mode, achievements, host test account (Dec 19, 2026)
+
+- **Mode separation:** the Rip tab is always free play (no prices, wheel banner, Lucky Charm or
+  balance gate). Adventure ripping is entered explicitly from the pack shop, the Swipe deck, or
+  the Adventure segmented control, and a FREE PLAY / ADVENTURE · PAID pill sits by the set name.
+- **Swipe tab:** dating-app deck over the Adventure shop — drag right to rip, left to skip
+  (Undo restores), up for Best Hits/set progress; era + price filters; Skip/Hits/Rip buttons.
+- **Achievements** sit at the top of the Adventure tab with a progress bar, current/target and %
+  for every achievement, plus a set-completion bar per started set. Set progress counts cards
+  **ever pulled** (`badges.pulled`), so selling never erases it. Progress math lives in
+  `shared/progress.js` (shared by browser, Worker and tests); stats persist in `adventure.game`.
+- **Host test account:** username `king` gets free Adventure packs through **2026-12-26 end of
+  day ET** and is excluded from leaderboard standings while active. No D1 flag — the username +
+  expiry in `shared/progress.js` are the whole mechanism, so deploying the Worker is the only
+  live step that activates it. Balance is never topped up, so nothing fake persists after expiry.
+  To remove after expiry, delete the `TEST_ACCOUNT` block and its call sites.
+- **Sync fixes:** cloud uploads run through an ordered queue (each snapshots the latest state),
+  saves land only on the exact revision they were based on (`force` only creates the first
+  save), the calendar claim flushes the queue first and applies its reward with a conditional
+  write + retry, registration honors the unchecked bring-progress opt-out end-to-end (fresh
+  account + cleared browser save; checked moves save and login calendar together), and
+  **Delete account** (password re-entry) wipes the account server-side and the local save.

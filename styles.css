@@ -975,3 +975,32 @@ button,.btn,input,select,.tile,.sell-btn{scroll-margin-top:92px;scroll-margin-bo
   .tab{font-size:.56rem;letter-spacing:-.01em;padding-left:.05rem;padding-right:.05rem}
   .tab span{font-size:.56rem}
 }
+
+/* ---------- Dec 19 fixes: toast / header / price badge / 7 tabs ---------- */
+/* Toast sits under the sticky header, never over the stage controls
+   (BUY / Lucky Charm) or the bottom tab bar, and never eats taps. */
+.toast{
+  top:calc(64px + env(safe-area-inset-top));bottom:auto;
+  pointer-events:none;max-width:min(92vw,480px);border-radius:16px;
+}
+@keyframes toast-in{from{opacity:0;transform:translate(-50%,-14px)}to{opacity:1;transform:translate(-50%,0)}}
+@media (max-width:640px){.toast{bottom:auto;top:calc(60px + env(safe-area-inset-top))}}
+/* Sticky header fully opaque at every width: set-heading text scrolling
+   underneath must never bleed through behind "Pack Opening". */
+.topbar{backdrop-filter:none;-webkit-backdrop-filter:none;
+  background:linear-gradient(180deg,#101424,#0b0e16)}
+/* Price badge hangs off the pack's top-right corner, clear of the logo. */
+.pack-price-tag{top:-16px;right:-14px}
+/* Always-visible mode pill next to the set name (phone included). */
+.stage-mode-pill{
+  flex:none;font-size:.62rem;font-weight:900;letter-spacing:.07em;
+  padding:.28rem .55rem;border-radius:999px;white-space:nowrap;
+}
+.stage-mode-pill.free{background:var(--surface-3);color:var(--text);border:1px solid var(--line-strong)}
+.stage-mode-pill.adv{background:var(--accent);color:var(--accent-ink)}
+/* Seven tabs on a phone: shrink labels so nothing overflows. */
+@media (max-width:640px){
+  .tab{font-size:.52rem;padding-left:.02rem;padding-right:.02rem}
+  .tab span{font-size:.52rem}
+  .tab svg{width:18px;height:18px}
+}
