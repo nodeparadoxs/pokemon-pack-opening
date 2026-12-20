@@ -159,27 +159,27 @@ input:focus,select:focus{border-color:#2b3a52;box-shadow:none;outline:none}
   overflow:clip;min-height:0;padding:24px 0 8px}
 .stage::after{display:none}
 .stage-backdrop{display:none}
-.stage-glow{position:absolute;inset:0;width:auto;height:auto;border-radius:0;
+.stage-glow{position:absolute;inset:0;width:auto;height:auto;border-radius:0;z-index:0;
   pointer-events:none;transition:opacity .4s var(--ease);
-  background:radial-gradient(ellipse 55% 45% at 50% 0%,rgba(33,120,190,.85) 0%,rgba(15,84,151,.45) 35%,rgba(11,30,60,.18) 60%,transparent 75%)}
+  background:radial-gradient(ellipse 70% 55% at 50% 38%,rgba(33,120,190,.55) 0%,rgba(15,84,151,.28) 40%,rgba(11,30,60,.1) 65%,transparent 78%)}
 .stage[data-rarity="1"] .stage-glow{background:radial-gradient(ellipse 55% 50% at 50% 45%,rgba(47,214,122,.42),transparent 72%)}
 .stage[data-rarity="2"] .stage-glow{background:radial-gradient(ellipse 55% 50% at 50% 45%,rgba(168,85,247,.46),transparent 72%)}
 .stage[data-rarity="3"] .stage-glow{background:radial-gradient(ellipse 55% 50% at 50% 45%,rgba(245,179,1,.48),transparent 72%)}
-/* good-card marquee behind the pack: two dimmed rows, opposite directions */
-.chase-marquee{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:clip;
-  display:flex;flex-direction:column;justify-content:space-between;padding:6px 0;
-  -webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
-  mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
+/* good-card marquee behind the pack: one bright row centered on the pack,
+   like Mystic — cards readable, edges faded, glow behind (not over) them */
+.chase-marquee{position:absolute;inset:0;z-index:1;pointer-events:none;overflow:clip;
+  display:flex;flex-direction:column;justify-content:center;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 7%,#000 93%,transparent);
   transition:opacity .4s var(--ease)}
-body.summary-open .chase-marquee{opacity:.35}
+body.summary-open .chase-marquee{opacity:.3}
 .marquee-row{overflow:clip}
-.marquee-track{display:flex;gap:14px;width:max-content;will-change:transform;
-  animation:marquee-scroll 42s linear infinite}
-.marquee-row.r2 .marquee-track{animation-duration:54s;animation-direction:reverse}
-.marquee-track img{height:148px;aspect-ratio:63/88;object-fit:cover;border-radius:10px;
-  opacity:.34;filter:brightness(.72) saturate(.9)}
+.marquee-track{display:flex;gap:18px;width:max-content;will-change:transform;
+  animation:marquee-scroll 38s linear infinite}
+.marquee-track img{height:196px;aspect-ratio:63/88;object-fit:cover;border-radius:10px;
+  opacity:.58;filter:brightness(.92) saturate(1)}
 @keyframes marquee-scroll{to{transform:translateX(-50%)}}
-#pack-area,#reveal-area,#summary-area{position:relative;z-index:1}
+#pack-area,#reveal-area,#summary-area{position:relative;z-index:2}
 .pack-shadow{display:block;bottom:-20px}
 .pack-price-tag{background:rgba(12,14,17,.88);color:var(--text);border:1px solid var(--line-strong);
   border-radius:999px;font-weight:700;font-variant-numeric:tabular-nums}
@@ -265,9 +265,9 @@ body.sheet-open{overflow:hidden}
 
 /* ---------- phone: locked pack screen, exact stage inventory ---------- */
 @media (max-width:820px){
-  .topbar{height:56px;padding:0 12px}
+  .topbar{height:52px;padding:0 12px}
   .stats-chip,.acct-name{display:none}
-  .brand h1{font-size:15px}
+  .brand h1{font-size:14px}
   /* bottom tab bar: exactly Rip/Swipe/Adventure/Binder/Ranks.
      More lives in the header (···) — all views <=2 taps. */
   .tabs{position:fixed;left:0;right:0;bottom:0;z-index:80;margin:0;height:calc(var(--tabbar-h) + env(safe-area-inset-bottom));
@@ -285,7 +285,7 @@ body.sheet-open{overflow:hidden}
   .boosters-grid,.shop-grid{grid-template-columns:repeat(2,1fr)}
   .pack-tile{width:100%}
   .booster-scroll{grid-auto-columns:minmax(150px,44vw)}
-  .marquee-track img{height:116px}
+  .marquee-track img{height:178px}
   /* Rip stage inventory: header / back-more row / stage / details pill /
      CTA / tab bar. Everything else hidden or in the sheet. */
   body[data-view="rip"] main{padding:8px 16px calc(var(--tabbar-h) + env(safe-area-inset-bottom))}
@@ -306,7 +306,7 @@ body.sheet-open{overflow:hidden}
     clip:rect(0 0 0 0);white-space:nowrap}
   body[data-view="rip"] .selector,body[data-view="rip"] .best-hits{display:none}
   body[data-view="rip"] .sheet-body .selector,body[data-view="rip"] .sheet-body .best-hits{display:block}
-  .stage-toprow{display:flex;justify-content:space-between;align-items:center;height:44px}
+  .stage-toprow{display:flex;justify-content:space-between;align-items:center;height:38px}
   .stage-icon-btn{width:44px;height:44px;border-radius:999px;background:transparent;border:none;
     color:var(--muted);font-size:18px;font-weight:700}
   body[data-view="rip"] #view-rip.active{display:flex;flex-direction:column;
@@ -314,14 +314,14 @@ body.sheet-open{overflow:hidden}
   body[data-view="rip"] .stage-wrap{flex:1;display:flex;flex-direction:column;width:100%;min-height:0}
   body[data-view="rip"] .stage{flex:1;display:flex;align-items:center;justify-content:center;
     min-height:0;padding:0;margin-inline:-16px;touch-action:pan-y}
-  body[data-view="rip"] .pack{width:min(66vw,calc(42dvh * .62))}
+  body[data-view="rip"] .pack{width:min(50vw,calc(36dvh * .62))}
   #sound-toggle{display:none}
   body[data-view="rip"] .flip-card{width:min(62vw,calc(38dvh * .716))}
-  .stage-tools{margin:12px 0 0}
-  .details-pill{flex:1;height:44px}
-  .stage-actions{width:100%;max-width:none;margin-top:12px}
+  .stage-tools{margin:4px 0 0}
+  .details-pill{flex:none;height:40px;padding:0 28px}
+  .stage-actions{width:100%;max-width:none;margin-top:14px}
   .stage-actions .btn.rip-btn,.stage-actions #rip-another,
-  .stage-actions #next-card,.stage-actions #see-summary{min-height:56px;font-size:15px}
+  .stage-actions #next-card,.stage-actions #see-summary{min-height:52px;font-size:15px}
   body.summary-open .stage-tools{display:none}
   .summary{max-height:56dvh;overflow-y:auto;margin-inline:16px}
   .toast{left:16px;right:16px;text-align:center}

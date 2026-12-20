@@ -25,8 +25,9 @@ test("pack details sheet, fast open, good-card marquee present", () => {
   for (const id of ["pack-sheet", "more-sheet", "pack-details-btn", "fast-toggle"])
     assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /chase-marquee/);
+  assert.doesNotMatch(html, /marquee-row r2/); // one centered row, like Mystic
   assert.match(css, /@keyframes marquee-scroll/);
-  assert.match(css, /animation-direction:reverse/);
+  assert.match(css, /\.marquee-track img\{[^}]*opacity:\.58/);
   assert.match(app, /marquee-track/);
   assert.match(app, /function openPackSheet/);
   assert.match(app, /ppo-fast-open/);
@@ -77,7 +78,7 @@ test("phone stage cannot pan sideways", () => {
 });
 test("mystic background + phone stage inventory", () => {
   assert.match(css, /#0c0e11/);
-  assert.match(css, /radial-gradient\(ellipse 55% 45% at 50% 0%,rgba\(33,120,190,\.85\)/);
+  assert.match(css, /radial-gradient\(ellipse 70% 55% at 50% 38%,rgba\(33,120,190,\.55\)/);
   assert.match(html, /id="stage-back"/); assert.match(html, /id="stage-more"/);
   assert.match(html, /id="fast-toggle-sheet"/);
   assert.doesNotMatch(html, /stage-sparkles/);

@@ -3885,7 +3885,7 @@ function refreshChasePeek() {
     if (!imgs.length) { track.innerHTML = ""; return; }
     const seq = imgs.map((_, i) => imgs[(i + row * 2) % imgs.length]);
     const half = [...seq, ...seq, ...seq];
-    track.innerHTML = [...half, ...half].map((src) => `<img alt="" loading="lazy" src="${esc(src)}">`).join("");
+    track.innerHTML = [...half, ...half].map((src) => `<img alt="" src="${esc(src)}">`).join("");
   });
 }
 function initMysticChrome() {
