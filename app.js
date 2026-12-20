@@ -1141,6 +1141,7 @@ function showPack(set) {
   // Its cards were already credited at commit time, so clearing the
   // pending record here can never lose a paid pack.
   clearPendingPack();
+  document.body.classList.remove("summary-open");
   ripToken++;
   packState = { set, phase: "sealed", pulls: [], index: 0, mode: playMode,
                 price: playMode === "adventure" ? packPrice(set) : 0, paid: false, id: null, flipped: false };
@@ -1649,8 +1650,10 @@ function showSummary() {
   const best = pulls.reduce((a, p) => (cardValue(p.price, p.card.rarity, set.serie) > cardValue(a.price, a.card.rarity, set.serie) ? p : a), pulls[0]);
   const adv = packState.mode === "adventure";
   const sellTotal = pulls.reduce((a, p) => a + payoutOf(sellValue(p.price, p.card.rarity)), 0);
+  document.body.classList.add("summary-open");
   area.innerHTML = `
     <div class="summary">
+      <button class="summary-close" id="summary-close" type="button" aria-label="Done — back to pack">&times;</button>
       <h3>${esc(set.name)} pack</h3>
       <div class="pack-total">${total > 0 ? `Pack value ${money(total)}` : "Pack ripped!"}${best && cardValue(best.price, best.card.rarity, set.serie) > 0 ? ` · Best pull: ${esc(best.card.name)} ${money(cardValue(best.price, best.card.rarity, set.serie))}` : ""}${adv ? `<br><span class="spent">Paid ${money0(packState.price)} · sell all pulls for ${money(sellTotal)} · <b class="pl ${sellTotal >= packState.price ? "gain" : "loss"}">${sellTotal >= packState.price ? "+" : "−"}${money(Math.abs(sellTotal - packState.price))} ${sellTotal >= packState.price ? "profit" : "loss"}</b></span>` : ""}</div>
       <div class="summary-grid">
@@ -1670,10 +1673,15 @@ function showSummary() {
   const summaryDailyLocked = adv && set.id === "promovault" && promoVaultBoughtToday();
   $("#stage-actions").innerHTML = adv ? `
     <button class="btn" id="rip-another"${summaryDailyLocked ? " disabled" : ""}>${summaryDailyLocked ? `Promo Vault bought today — back tomorrow · ${money0(packPrice(set))}` : `OPEN AGAIN · ${money0(packPrice(set))}`}</button>
-    <button class="btn secondary" id="sell-pulls">Sell all pulls · ${money(sellTotal)}</button>
-    <button class="btn secondary" id="go-adv">Adventure</button>` : `
+    <div class="summary-actions-row">
+      <button class="btn secondary" id="sell-pulls">Sell all · ${money(sellTotal)}</button>
+      <button class="btn secondary" id="summary-done">Done</button>
+    </div>` : `
     <button class="btn" id="rip-another">OPEN AGAIN · FREE</button>
-    <button class="btn secondary" id="go-binder">View binder</button>`;
+    <div class="summary-actions-row">
+      <button class="btn secondary" id="go-binder">View binder</button>
+      <button class="btn secondary" id="summary-done">Done</button>
+    </div>`;
   if (adv && typeof Game !== "undefined") Game.renderSummary(area.querySelector(".summary"), packState.id);
   if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id, packState.mode); // big-hit announcements (chat disabled: no-op behind CHAT_ENABLED)
   $("#rip-another").addEventListener("click", () => {
@@ -1681,7 +1689,12 @@ function showSummary() {
     if (adv) startRip(1, -0.25); // "Buy another" buys and rips in one tap (startRip handles a short balance)
   });
   const gb = $("#go-binder"); if (gb) gb.addEventListener("click", () => switchView("binder"));
-  const ga = $("#go-adv"); if (ga) ga.addEventListener("click", () => switchView("adventure"));
+  // Explicit exit: summary must never be a trap whose only way out is
+  // paying to open again. Done / × returns to the sealed pack stage;
+  // pulls are already credited (and sold ones already paid out).
+  const exitSummary = () => { showPack(set); window.scrollTo({ top: 0, behavior: REDUCED_MOTION ? "auto" : "smooth" }); };
+  const sd = $("#summary-done"); if (sd) sd.addEventListener("click", exitSummary);
+  const sc = $("#summary-close"); if (sc) sc.addEventListener("click", exitSummary);
   const sp = $("#sell-pulls");
   if (sp) sp.addEventListener("click", () => {
     const uids = new Set(pulls.map((p) => p.uid).filter(Boolean));

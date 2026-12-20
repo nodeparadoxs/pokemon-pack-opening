@@ -206,10 +206,16 @@ body.fast-open .flip-inner{transition-duration:.22s}
 .pull-tile{background:#171a1f;border:1px solid var(--line);border-radius:12px;box-shadow:none}
 .pull-tile .thumb img,.hit-tile img,.binder-tile img{border-radius:8px}
 .pprice{color:var(--gold);font-weight:700}
-body[data-view="rip"] .stage-actions #sell-pulls{order:-1}
-body[data-view="rip"] .stage-actions #go-adv,
-body[data-view="rip"] .stage-actions #go-binder{order:-2;background:transparent;border:none;
-  color:var(--muted);text-transform:none;box-shadow:none;min-height:40px}
+/* Summary exit must read as a button, not a label: bordered Done next to
+   Sell, plus a 44px × on the card. Open Again stays the blue primary. */
+.summary{position:relative}
+.summary h3{padding-inline:48px}
+.summary-close{position:absolute;top:10px;right:10px;width:44px;height:44px;z-index:2;
+  border-radius:50%;background:#171a1f;border:1px solid var(--line-strong);
+  color:var(--text);font-size:26px;line-height:1;cursor:pointer}
+.summary-actions-row{display:flex;gap:12px;order:-1}
+.summary-actions-row .btn{flex:1;min-height:52px}
+body[data-view="rip"] .stage-actions.sticky-actions{background:#121519}
 
 /* grids / rows in-system */
 .selector,.best-hits{margin-top:48px}
@@ -308,7 +314,8 @@ body.sheet-open{overflow:hidden}
   .stage-actions{width:100%;max-width:none;margin-top:12px}
   .stage-actions .btn.rip-btn,.stage-actions #rip-another,
   .stage-actions #next-card,.stage-actions #see-summary{min-height:56px;font-size:15px}
-  .summary{max-height:52dvh;overflow-y:auto}
+  body.summary-open .stage-tools{display:none}
+  .summary{max-height:56dvh;overflow-y:auto}
   .toast{left:16px;right:16px;text-align:center}
   footer{padding-bottom:calc(var(--tabbar-h) + 16px)}
 }

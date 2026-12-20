@@ -57,6 +57,15 @@ test("pack tile anatomy: composite art, name, meter, price only", () => {
   assert.match(css, /rotate\(-5deg\)/); assert.match(css, /rotate\(3deg\)/);
   assert.match(css, /--tile-hue/);
 });
+test("pack summary has an explicit exit, not just Open Again", () => {
+  assert.match(app, /id="summary-close"/);
+  assert.match(app, /id="summary-done">Done</);
+  assert.match(app, /summary-actions-row/);
+  assert.match(app, /const exitSummary/);
+  assert.doesNotMatch(app, /id="go-adv">Adventure</);
+  assert.match(css, /\.summary-close\{[^}]*width:44px/);
+  assert.match(css, /body\.summary-open \.stage-tools\{display:none\}/);
+});
 test("mystic background + phone stage inventory", () => {
   assert.match(css, /#0c0e11/);
   assert.match(css, /radial-gradient\(ellipse 55% 45% at 50% 0%,rgba\(33,120,190,\.85\)/);
