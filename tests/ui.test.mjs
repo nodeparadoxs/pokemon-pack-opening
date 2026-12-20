@@ -21,10 +21,13 @@ test("all seven views remain reachable from nav", () => {
   assert.match(html, /data-more-view="boosters"/);
   assert.match(html, /data-more-view="showcase"/);
 });
-test("pack details sheet, fast open, chase peek present", () => {
+test("pack details sheet, fast open, good-card marquee present", () => {
   for (const id of ["pack-sheet", "more-sheet", "pack-details-btn", "fast-toggle"])
     assert.match(html, new RegExp(`id="${id}"`));
-  assert.match(html, /chase-peek left/);
+  assert.match(html, /chase-marquee/);
+  assert.match(css, /@keyframes marquee-scroll/);
+  assert.match(css, /animation-direction:reverse/);
+  assert.match(app, /marquee-track/);
   assert.match(app, /function openPackSheet/);
   assert.match(app, /ppo-fast-open/);
 });
@@ -65,6 +68,12 @@ test("pack summary has an explicit exit, not just Open Again", () => {
   assert.doesNotMatch(app, /id="go-adv">Adventure</);
   assert.match(css, /\.summary-close\{[^}]*width:44px/);
   assert.match(css, /body\.summary-open \.stage-tools\{display:none\}/);
+});
+test("phone stage cannot pan sideways", () => {
+  assert.match(css, /html,body\{[^}]*overflow-x:clip/);
+  assert.match(css, /overscroll-behavior-x:none/);
+  assert.match(css, /\.stage\{[^}]*overflow:clip/);
+  assert.doesNotMatch(css, /\.stage-glow\{position:absolute;inset:-/);
 });
 test("mystic background + phone stage inventory", () => {
   assert.match(css, /#0c0e11/);

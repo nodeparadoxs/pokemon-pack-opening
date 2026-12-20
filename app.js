@@ -3869,31 +3869,24 @@ function openPackSheet(focus) {
   openSheet("#pack-sheet");
   if (focus === "selector") body.scrollTop = 0;
 }
-let chaseTimer = 0, chaseIdx = 0;
+/* Mystic-style marquee: the set's good cards scroll continuously behind
+   the pack in two dimmed rows moving opposite directions. Built from the
+   Best Hits rail (top 5 chases), repeated to fill the stage and doubled
+   so the -50% loop is seamless. */
 function refreshChasePeek() {
-  const imgs = [...document.querySelectorAll("#hits-rail img.cardface")].map((i) => i.currentSrc || i.src).filter(Boolean);
-  const left = document.querySelector(".chase-peek.left img");
-  const right = document.querySelector(".chase-peek.right img");
-  if (!left || !right) return;
-  if (!imgs.length) {
-    const art = currentSet && currentSet.chase ? imgUrl({ ...currentSet.chase, setId: currentSet.id }, "low") : "";
-    left.src = art; right.src = art;
-    left.parentElement.classList.toggle("has", !!art);
-    right.parentElement.classList.toggle("has", !!art);
-    return;
+  const tracks = document.querySelectorAll(".chase-marquee .marquee-track");
+  if (!tracks.length) return;
+  let imgs = [...document.querySelectorAll("#hits-rail img.cardface")].map((i) => i.currentSrc || i.src).filter(Boolean);
+  if (!imgs.length && currentSet && currentSet.chase) {
+    const art = imgUrl({ ...currentSet.chase, setId: currentSet.id }, "low");
+    if (art) imgs = [art];
   }
-  const show = () => {
-    left.src = imgs[chaseIdx % imgs.length];
-    right.src = imgs[(chaseIdx + 2) % imgs.length];
-    left.parentElement.classList.add("has"); right.parentElement.classList.add("has");
-    left.parentElement.classList.remove("fade"); right.parentElement.classList.remove("fade");
-  };
-  show();
-  clearInterval(chaseTimer);
-  if (!REDUCED_MOTION && imgs.length > 1) chaseTimer = setInterval(() => {
-    left.parentElement.classList.add("fade"); right.parentElement.classList.add("fade");
-    setTimeout(() => { chaseIdx++; show(); }, 600);
-  }, 4000);
+  tracks.forEach((track, row) => {
+    if (!imgs.length) { track.innerHTML = ""; return; }
+    const seq = imgs.map((_, i) => imgs[(i + row * 2) % imgs.length]);
+    const half = [...seq, ...seq, ...seq];
+    track.innerHTML = [...half, ...half].map((src) => `<img alt="" loading="lazy" src="${esc(src)}">`).join("");
+  });
 }
 function initMysticChrome() {
   document.body.dataset.view = document.body.dataset.view || "rip";

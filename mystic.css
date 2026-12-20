@@ -16,7 +16,8 @@
   --tabbar-h:64px;
   --blue-grad:linear-gradient(180deg,#1a6bff,#0053e9);
 }
-html,body{background:#0c0e11}
+html,body{background:#0c0e11;overflow-x:clip}
+body{overscroll-behavior-x:none}
 body{font-family:var(--font);font-variant-numeric:tabular-nums;color:var(--text)}
 h1,h2,h3,.brand h1{font-family:var(--font);letter-spacing:0}
 a{color:#5b9bff}
@@ -155,24 +156,31 @@ input:focus,select:focus{border-color:#2b3a52;box-shadow:none;outline:none}
 #set-logo{max-height:40px}
 .change-pack{color:#5b9bff;font-weight:600;background:none;border:none}
 .stage{position:relative;background:transparent;border:none;box-shadow:none;
-  overflow:visible;min-height:0;padding:24px 0 8px}
+  overflow:clip;min-height:0;padding:24px 0 8px}
 .stage::after{display:none}
 .stage-backdrop{display:none}
-.stage-glow{position:absolute;inset:-10% -20%;width:auto;height:auto;border-radius:0;
+.stage-glow{position:absolute;inset:0;width:auto;height:auto;border-radius:0;
   pointer-events:none;transition:opacity .4s var(--ease);
   background:radial-gradient(ellipse 55% 45% at 50% 0%,rgba(33,120,190,.85) 0%,rgba(15,84,151,.45) 35%,rgba(11,30,60,.18) 60%,transparent 75%)}
 .stage[data-rarity="1"] .stage-glow{background:radial-gradient(ellipse 55% 50% at 50% 45%,rgba(47,214,122,.42),transparent 72%)}
 .stage[data-rarity="2"] .stage-glow{background:radial-gradient(ellipse 55% 50% at 50% 45%,rgba(168,85,247,.46),transparent 72%)}
 .stage[data-rarity="3"] .stage-glow{background:radial-gradient(ellipse 55% 50% at 50% 45%,rgba(245,179,1,.48),transparent 72%)}
-.chase-peek{position:absolute;top:50%;width:150px;aspect-ratio:63/88;z-index:0;pointer-events:none;
-  opacity:0;transition:opacity .6s var(--ease);filter:brightness(.8)}
-.chase-peek.left{left:-84px;transform:translateY(-50%) rotate(-7deg)}
-.chase-peek.right{right:-84px;transform:translateY(-50%) rotate(7deg)}
-.chase-peek img{width:100%;height:100%;object-fit:cover;border-radius:12px}
-.chase-peek.has{opacity:.4}
-.chase-peek.fade{opacity:0}
+/* good-card marquee behind the pack: two dimmed rows, opposite directions */
+.chase-marquee{position:absolute;inset:0;z-index:0;pointer-events:none;overflow:clip;
+  display:flex;flex-direction:column;justify-content:space-between;padding:6px 0;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 12%,#000 88%,transparent);
+  transition:opacity .4s var(--ease)}
+body.summary-open .chase-marquee{opacity:.35}
+.marquee-row{overflow:clip}
+.marquee-track{display:flex;gap:14px;width:max-content;will-change:transform;
+  animation:marquee-scroll 42s linear infinite}
+.marquee-row.r2 .marquee-track{animation-duration:54s;animation-direction:reverse}
+.marquee-track img{height:148px;aspect-ratio:63/88;object-fit:cover;border-radius:10px;
+  opacity:.34;filter:brightness(.72) saturate(.9)}
+@keyframes marquee-scroll{to{transform:translateX(-50%)}}
 #pack-area,#reveal-area,#summary-area{position:relative;z-index:1}
-.pack-shadow{display:none}
+.pack-shadow{display:block;bottom:-20px}
 .pack-price-tag{background:rgba(12,14,17,.88);color:var(--text);border:1px solid var(--line-strong);
   border-radius:999px;font-weight:700;font-variant-numeric:tabular-nums}
 .stage-tools{display:flex;gap:12px;justify-content:center;margin:16px 0 0}
@@ -277,8 +285,7 @@ body.sheet-open{overflow:hidden}
   .boosters-grid,.shop-grid{grid-template-columns:repeat(2,1fr)}
   .pack-tile{width:100%}
   .booster-scroll{grid-auto-columns:minmax(150px,44vw)}
-  .chase-peek{width:104px}
-  .chase-peek.left{left:-58px}.chase-peek.right{right:-58px}
+  .marquee-track img{height:116px}
   /* Rip stage inventory: header / back-more row / stage / details pill /
      CTA / tab bar. Everything else hidden or in the sheet. */
   body[data-view="rip"] main{padding:8px 16px calc(var(--tabbar-h) + env(safe-area-inset-bottom))}
@@ -306,8 +313,9 @@ body.sheet-open{overflow:hidden}
     height:calc(100dvh - 64px - var(--tabbar-h) - env(safe-area-inset-bottom))}
   body[data-view="rip"] .stage-wrap{flex:1;display:flex;flex-direction:column;width:100%;min-height:0}
   body[data-view="rip"] .stage{flex:1;display:flex;align-items:center;justify-content:center;
-    min-height:0;padding:0}
-  body[data-view="rip"] .pack{width:min(62vw,calc(38dvh * .62))}
+    min-height:0;padding:0;margin-inline:-16px;touch-action:pan-y}
+  body[data-view="rip"] .pack{width:min(66vw,calc(42dvh * .62))}
+  #sound-toggle{display:none}
   body[data-view="rip"] .flip-card{width:min(62vw,calc(38dvh * .716))}
   .stage-tools{margin:12px 0 0}
   .details-pill{flex:1;height:44px}
@@ -315,12 +323,13 @@ body.sheet-open{overflow:hidden}
   .stage-actions .btn.rip-btn,.stage-actions #rip-another,
   .stage-actions #next-card,.stage-actions #see-summary{min-height:56px;font-size:15px}
   body.summary-open .stage-tools{display:none}
-  .summary{max-height:56dvh;overflow-y:auto}
+  .summary{max-height:56dvh;overflow-y:auto;margin-inline:16px}
   .toast{left:16px;right:16px;text-align:center}
   footer{padding-bottom:calc(var(--tabbar-h) + 16px)}
 }
 @media (prefers-reduced-motion:reduce){
-  .chase-peek,.bottom-sheet,.sheet-backdrop,.flip-inner,.tile-meter i{transition:none}
+  .chase-marquee,.bottom-sheet,.sheet-backdrop,.flip-inner,.tile-meter i{transition:none}
+  .marquee-track{animation:none}
 }
 
 /* listing surfaces are flat: no panel box around shop grid, no page heading */
