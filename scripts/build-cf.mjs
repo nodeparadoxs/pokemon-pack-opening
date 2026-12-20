@@ -2,7 +2,7 @@
 // The Worker itself (worker/index.js + shared/filter.js + shared/progress.js) is bundled by wrangler.
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 const out = "cf-public";
-export const STATIC_FILES = ["index.html", "app.js", "game.js", "cloud.js", "styles.css", "game.css", "cloud.css",
+export const STATIC_FILES = ["index.html", "app.js", "game.js", "cloud.js", "styles.css", "game.css", "cloud.css", "mystic.css",
   "data/sets.json", "data/image-fallbacks.json", "data/pack-stats.json", "shared/filter.js", "shared/progress.js"];
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out + "/data", { recursive: true });

@@ -1185,7 +1185,7 @@ function showPack(set) {
       ${BASE_VARIANTS.map((v) => `<button class="variant-chip${v.key === baseVariant ? " active" : ""}" data-variant="${v.key}">${v.name}</button>`).join("")}
     </div>` : "";
   const advLocked = playMode === "adventure" && !canAfford(packPrice(set));
-  $("#stage-actions").innerHTML = `${variantPicker}<button class="btn rip-btn" id="rip-btn"${dailyLocked ? " disabled" : ""}>${playMode === "adventure" ? (dailyLocked ? `Promo Vault bought today — back tomorrow · ${money0(packPrice(set))}` : kingTest() ? `RIP FREE · TEST ∞` : `BUY & RIP · ${money0(packPrice(set))}`) : "RIP IT OPEN"}</button>${advLocked ? `<button class="btn secondary" id="go-wheel">Daily wheel</button>` : ""}`;
+  $("#stage-actions").innerHTML = `${variantPicker}<button class="btn rip-btn" id="rip-btn"${dailyLocked ? " disabled" : ""}>${playMode === "adventure" ? (dailyLocked ? `Promo Vault bought today — back tomorrow · ${money0(packPrice(set))}` : kingTest() ? `RIP FREE · TEST ∞` : `OPEN · ${money0(packPrice(set))}`) : "RIP FREE"}</button>${advLocked ? `<button class="btn secondary" id="go-wheel">Daily wheel</button>` : ""}`;
   const gw = $("#go-wheel"); if (gw) gw.addEventListener("click", goToWheel);
   $("#rip-btn").addEventListener("click", () => startRip(1, -0.25));
   document.querySelectorAll(".variant-chip").forEach((el) => el.addEventListener("click", () => {
@@ -1433,7 +1433,7 @@ function showReveal() {
   preloadCards(pulls.slice(index + 1, index + 3).map((x) => x.card)); // next cards are ready before you flip
   area.innerHTML = `
     <div class="reveal">
-      <div class="reveal-count">CARD ${index + 1} / ${pulls.length}${isHit ? " · THE HIT" : ""}</div>
+      <div class="reveal-count">CARD ${index + 1} / ${pulls.length}${isHit ? " · THE HIT" : ""}</div><div class="rarity-pips" aria-hidden="true">${pulls.map((_,i)=>`<i class="${i<index?"done":i===index?"now":""}"></i>`).join("")}</div>
       <div class="flip-card${isHit ? " hit-card" : ""}" id="flip-card" role="button" aria-label="Flip card ${index + 1} of ${pulls.length}" tabindex="0">
         <div class="flip-inner">
           <div class="flip-side">${cardBackHTML(set)}</div>
@@ -1442,8 +1442,8 @@ function showReveal() {
       </div>
       <div class="reveal-info" id="reveal-info" aria-live="polite"><div class="rmeta">Tap the card to flip it</div></div>
     </div>`;
-  $("#stage-hint").textContent = isHit ? "Last card — the hit. Flip it." : "Tap to flip, then tap again for the next card.";
-  $("#stage-actions").innerHTML = `<button class="btn secondary" id="reveal-all">Reveal all</button>`;
+  $("#stage-hint").textContent = isHit ? "Last card — the hit. TAP TO FLIP" : "TAP TO FLIP";
+  $("#stage-actions").innerHTML = `<button class="btn secondary" id="reveal-all">SKIP TO RESULTS</button>`;
   $("#reveal-all").addEventListener("click", revealAll);
   if (packState.heldBack === index) $("#stage-hint").textContent = "Hold up — a big pull. Flip it.";
   const flipEl = $("#flip-card");
@@ -1460,7 +1460,7 @@ function showReveal() {
       flipEl.querySelector(".flip-front").innerHTML = frontHTML();
       flipEl.setAttribute("aria-label", "Flipped card " + (index + 1) + " of " + pulls.length);
       flipEl.classList.add("flipped");
-      const rl = rarityLevel(p, set);
+      const rl = rarityLevel(p, set); const stageEl=$("#stage"); if(stageEl) stageEl.dataset.rarity=rl;
       if (rl) flipEl.classList.add("aura", "aura-" + rl);
       if (rl >= 2 && !silent) { sting(rl); flipEl.classList.add("slow-flip"); const st = $("#stage"); if (st) { st.classList.remove("flash-gold"); void st.offsetWidth; st.classList.add("flash-gold"); } }
       if (!silent) {
@@ -1472,10 +1472,11 @@ function showReveal() {
         <div class="rname">${esc(p.card.name)}${finishBadges(p)} <button class="zoom-btn" id="zoom-card" type="button" aria-label="Zoom in on ${esc(p.card.name)}">🔍</button></div>
         <div class="rmeta">${esc(set.id === "promovault" ? (PROMO_SET_NAMES[p.card.setId] || "Promo") : set.name)} · #${esc(p.card.localId)} · ${esc(p.card.rarity)}</div>
         ${pullOddsLabel(set, p.card) ? `<div class="odds-badge">${esc(pullOddsLabel(set, p.card))}</div>` : ""}
-        ${p.price != null ? `<div class="rprice">${money(p.price)}</div>` : (false ? `` : `<div class="rprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}`;
+        ${p.price != null ? `<div class="rprice" data-countup="${p.price}">${money(p.price)}</div>` : (false ? `` : `<div class="rprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}`;
+      countUpPrice($("#reveal-info .rprice"));
       $("#stage-actions").innerHTML = index < pulls.length - 1
-        ? `<button class="btn" id="next-card">Next card →</button><button class="btn secondary" id="reveal-all">Reveal all</button>`
-        : `<button class="btn" id="see-summary">See pack summary</button>`;
+        ? `<button class="btn" id="next-card">NEXT CARD ›</button><button class="btn secondary" id="reveal-all">SKIP TO RESULTS</button>`
+        : `<button class="btn" id="see-summary">SEE RESULTS</button>`;
       const next = $("#next-card"); if (next) next.addEventListener("click", goNext);
       const all = $("#reveal-all"); if (all) all.addEventListener("click", revealAll);
       const sum = $("#see-summary"); if (sum) sum.addEventListener("click", showSummary);
@@ -1668,10 +1669,10 @@ function showSummary() {
     : "All pulls saved to your binder.";
   const summaryDailyLocked = adv && set.id === "promovault" && promoVaultBoughtToday();
   $("#stage-actions").innerHTML = adv ? `
-    <button class="btn" id="rip-another"${summaryDailyLocked ? " disabled" : ""}>${summaryDailyLocked ? `Promo Vault bought today — back tomorrow · ${money0(packPrice(set))}` : `Buy another · ${money0(packPrice(set))}`}</button>
+    <button class="btn" id="rip-another"${summaryDailyLocked ? " disabled" : ""}>${summaryDailyLocked ? `Promo Vault bought today — back tomorrow · ${money0(packPrice(set))}` : `OPEN AGAIN · ${money0(packPrice(set))}`}</button>
     <button class="btn secondary" id="sell-pulls">Sell all pulls · ${money(sellTotal)}</button>
     <button class="btn secondary" id="go-adv">Adventure</button>` : `
-    <button class="btn" id="rip-another">Rip another ${esc(set.name)}</button>
+    <button class="btn" id="rip-another">OPEN AGAIN · FREE</button>
     <button class="btn secondary" id="go-binder">View binder</button>`;
   if (adv && typeof Game !== "undefined") Game.renderSummary(area.querySelector(".summary"), packState.id);
   if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id, packState.mode); // big hits go to trainer chat
@@ -3225,6 +3226,7 @@ function paidPackInFlight() {
   return !!(packState && packState.paid && ["ripping", "reveal", "summary"].includes(packState.phase));
 }
 function switchView(name, opts = {}) {
+  document.body.dataset.view = name; if (typeof closeSheets === "function") closeSheets();
   if (name === "rip" && !opts.keepMode && playMode !== "free" && !paidPackInFlight()) setPlayMode("free", false);
   document.querySelectorAll(".tab").forEach((t) => {
     t.classList.toggle("active", t.dataset.view === name);
@@ -3319,10 +3321,8 @@ async function init() {
   for (const id of ["#binder-source", "#binder-sort"]) { const el = $(id); if (el) el.addEventListener("change", renderBinder); }
   $("#binder-set").addEventListener("change", renderBinder);
   const changePackBtn = $("#change-pack");
-  if (changePackBtn) changePackBtn.addEventListener("click", () => {
-    const sel = document.querySelector(".selector");
-    if (sel) sel.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
-  });
+  if (changePackBtn) changePackBtn.addEventListener("click", () => openPackSheet("selector"));
+  initMysticChrome();
   $("#mode-free").addEventListener("click", () => setPlayMode("free"));
   $("#mode-adv").addEventListener("click", () => setPlayMode("adventure"));
   const spinBtn = $("#wheel-spin");
@@ -3808,4 +3808,125 @@ function initSwipe() {
     else if (e.key === "ArrowLeft") swipeSkip();
     else if (e.key === "ArrowUp") { e.preventDefault(); swipeHits(); }
   });
+}
+
+/* ---------------- Mystic-style chrome: sheets, More, chase peek, fast open ---------------- */
+let fastOpen = (() => { try { return localStorage.getItem("ppo-fast-open") === "on"; } catch { return false; } })();
+function applyFastOpen() {
+  document.body.classList.toggle("fast-open", fastOpen);
+  const b = $("#fast-toggle");
+  if (b) { b.setAttribute("aria-pressed", fastOpen ? "true" : "false"); b.classList.toggle("on", fastOpen); }
+}
+function countUpPrice(el) {
+  if (!el || REDUCED_MOTION || fastOpen) return;
+  const target = parseFloat(el.dataset.countup);
+  if (!isFinite(target) || target <= 0) return;
+  const t0 = performance.now(), dur = 800;
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = money(target * e);
+    if (k < 1) requestAnimationFrame(step); else el.textContent = money(target);
+  };
+  requestAnimationFrame(step);
+}
+const sheetHomes = new Map();
+function sheetMoveIn(el, body) {
+  if (!el || el.parentElement === body) return;
+  if (!sheetHomes.has(el)) sheetHomes.set(el, { parent: el.parentElement, next: el.nextSibling });
+  body.appendChild(el);
+}
+function sheetRestore() {
+  for (const [el, home] of sheetHomes) {
+    if (home.next && home.next.parentElement === home.parent) home.parent.insertBefore(el, home.next);
+    else home.parent.appendChild(el);
+  }
+  sheetHomes.clear();
+}
+function openSheet(id) {
+  const bd = $("#sheet-backdrop"), sh = $(id);
+  if (!bd || !sh) return;
+  bd.hidden = false; sh.hidden = false;
+  requestAnimationFrame(() => { bd.classList.add("show"); sh.classList.add("show"); });
+  document.body.classList.add("sheet-open");
+}
+function closeSheets() {
+  const bd = $("#sheet-backdrop");
+  document.querySelectorAll(".bottom-sheet").forEach((s) => { s.classList.remove("show"); s.hidden = true; });
+  if (bd) { bd.classList.remove("show"); bd.hidden = true; }
+  document.body.classList.remove("sheet-open");
+  sheetRestore();
+}
+function openPackSheet(focus) {
+  const mobile = window.matchMedia("(max-width: 820px)").matches;
+  if (!mobile) {
+    const target = focus === "selector" ? document.querySelector(".selector") : $("#best-hits");
+    if (target) target.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
+    return;
+  }
+  const body = $("#pack-sheet-body");
+  $("#pack-sheet-title").textContent = currentSet ? currentSet.name : "Pack details";
+  sheetMoveIn(document.querySelector(".selector"), body);
+  sheetMoveIn($("#best-hits"), body);
+  openSheet("#pack-sheet");
+  if (focus === "selector") body.scrollTop = 0;
+}
+let chaseTimer = 0, chaseIdx = 0;
+function refreshChasePeek() {
+  const imgs = [...document.querySelectorAll("#hits-rail img.cardface")].map((i) => i.currentSrc || i.src).filter(Boolean);
+  const left = document.querySelector(".chase-peek.left img");
+  const right = document.querySelector(".chase-peek.right img");
+  if (!left || !right) return;
+  if (!imgs.length) {
+    const art = currentSet && currentSet.chase ? imgUrl({ ...currentSet.chase, setId: currentSet.id }, "low") : "";
+    left.src = art; right.src = art;
+    left.parentElement.classList.toggle("has", !!art);
+    right.parentElement.classList.toggle("has", !!art);
+    return;
+  }
+  const show = () => {
+    left.src = imgs[chaseIdx % imgs.length];
+    right.src = imgs[(chaseIdx + 2) % imgs.length];
+    left.parentElement.classList.add("has"); right.parentElement.classList.add("has");
+    left.parentElement.classList.remove("fade"); right.parentElement.classList.remove("fade");
+  };
+  show();
+  clearInterval(chaseTimer);
+  if (!REDUCED_MOTION && imgs.length > 1) chaseTimer = setInterval(() => {
+    left.parentElement.classList.add("fade"); right.parentElement.classList.add("fade");
+    setTimeout(() => { chaseIdx++; show(); }, 600);
+  }, 4000);
+}
+function initMysticChrome() {
+  document.body.dataset.view = document.body.dataset.view || "rip";
+  applyFastOpen();
+  const ft = $("#fast-toggle");
+  if (ft) ft.addEventListener("click", () => {
+    fastOpen = !fastOpen;
+    try { localStorage.setItem("ppo-fast-open", fastOpen ? "on" : "off"); } catch { /* ignore */ }
+    applyFastOpen();
+  });
+  const pd = $("#pack-details-btn");
+  if (pd) pd.addEventListener("click", () => openPackSheet("details"));
+  const bd = $("#sheet-backdrop");
+  if (bd) bd.addEventListener("click", closeSheets);
+  const px = $("#pack-sheet-x"); if (px) px.addEventListener("click", closeSheets);
+  const mx = $("#more-sheet-x"); if (mx) mx.addEventListener("click", closeSheets);
+  const more = $("#tab-more");
+  if (more) more.addEventListener("click", () => openSheet("#more-sheet"));
+  document.querySelectorAll("[data-more-view]").forEach((b) =>
+    b.addEventListener("click", () => { closeSheets(); switchView(b.dataset.moreView); }));
+  const mc = $("#more-chat");
+  if (mc) mc.addEventListener("click", () => {
+    closeSheets();
+    const chat = $("#chat"), tog = $("#chat-toggle");
+    if (chat && tog) { chat.hidden = false; if (tog.getAttribute("aria-expanded") !== "true") tog.click(); }
+  });
+  const ma = $("#more-account");
+  if (ma) ma.addEventListener("click", () => { closeSheets(); const ab = $("#account-btn"); if (ab && !ab.hidden) ab.click(); });
+  const ms = $("#more-sound");
+  if (ms) ms.addEventListener("click", () => { const snd = $("#sound-toggle"); if (snd) snd.click(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
+  const rail = $("#hits-rail");
+  if (rail && window.MutationObserver) new MutationObserver(() => refreshChasePeek()).observe(rail, { childList: true });
+  refreshChasePeek();
 }
