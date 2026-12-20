@@ -1675,7 +1675,7 @@ function showSummary() {
     <button class="btn" id="rip-another">OPEN AGAIN · FREE</button>
     <button class="btn secondary" id="go-binder">View binder</button>`;
   if (adv && typeof Game !== "undefined") Game.renderSummary(area.querySelector(".summary"), packState.id);
-  if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id, packState.mode); // big hits go to trainer chat
+  if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id, packState.mode); // big-hit announcements (chat disabled: no-op behind CHAT_ENABLED)
   $("#rip-another").addEventListener("click", () => {
     showPack(set);
     if (adv) startRip(1, -0.25); // "Buy another" buys and rips in one tap (startRip handles a short balance)
@@ -1752,6 +1752,31 @@ function syncEraChips() {
     b.setAttribute("aria-pressed", on ? "true" : "false");
   });
 }
+
+/* Mystic tile anatomy (Dec 19 pass 2): art composite (pack -5deg back-left,
+   chase card +3deg front-right overlapping), centered name, thin set-progress
+   meter (ever-pulled %, no numeric label), one inset price button. Nothing
+   else on the tile — odds/meta live in Pack Details / aria-label. */
+function tileHue(set) {
+  const art = packArt(set);
+  return (art.foil && art.foil[0]) || (FOIL[set.serie] || FOIL.base)[0];
+}
+function tileArtHTML(set) {
+  return `<span class="tile-art" aria-hidden="true">
+      <span class="tile-pack mini-pack" style="${packStyle(set)}">${packHTML(set, true)}</span>
+      <span class="tile-chase">${chaseThumb(set)}</span>
+    </span>`;
+}
+function tileMeterHTML(set) {
+  const pct = set.total ? Math.min(100, Math.round((pulledInSet(set.id) / set.total) * 100)) : 0;
+  return `<span class="tile-meter" aria-hidden="true"><i data-prog="${esc(set.id)}" style="width:${pct}%"></i></span>`;
+}
+function tileInnerHTML(set, priceLabel) {
+  return `${tileArtHTML(set)}
+      <span class="tile-name">${esc(set.name)}</span>
+      ${tileMeterHTML(set)}
+      <span class="tile-price">${priceLabel}</span>`;
+}
 function renderSelector() {
   const query = $("#set-search").value, era = $("#era-filter").value;
   syncEraChips();
@@ -1768,14 +1793,10 @@ function renderSelector() {
     const locked = playMode === "adventure" && !canAfford(price);
     const daily = s.id === "promovault" && playMode === "adventure";
     const bought = daily && promoVaultBoughtToday();
+    const priceLabel = playMode === "adventure" ? (kingTest() ? "FREE · TEST ∞" : money0(price)) : "FREE";
     return `
-    <button class="booster-chip${currentSet && s.id === currentSet.id ? " active" : ""}${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-set="${esc(s.id)}" title="${esc(s.name)}${daily ? " — limit 1 per day in Adventure" : ""}${bought ? " — bought today, back tomorrow" : ""}">
-      ${playMode === "adventure" ? `<span class="chip-price${locked || bought ? " locked" : ""}">${money0(price)}</span>` : ""}
-      ${daily ? `<span class="chip-limit">1/day</span>` : ""}
-      <div class="mini-pack chip-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
-      <div class="bname">${esc(s.name)}</div>
-      <div class="byear">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)}</div>
-      <div class="bprog" data-prog="${esc(s.id)}"></div>
+    <button class="pack-tile booster-chip${currentSet && s.id === currentSet.id ? " active" : ""}${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-set="${esc(s.id)}" style="--tile-hue:${tileHue(s)}" aria-label="${esc(s.name)}${daily ? ", limit 1 per day in Adventure" : ""}${bought ? ", bought today, back tomorrow" : locked ? `, need ${money(price - adventure.balance)} more` : ""}" title="${esc(s.name)}${daily ? " — limit 1 per day in Adventure" : ""}${bought ? " — bought today, back tomorrow" : ""}">
+      ${tileInnerHTML(s, priceLabel)}
     </button>`;
   }).join("")
     : `<div class="empty-state">No boosters match that search.<br>
@@ -1800,18 +1821,8 @@ function renderSelector() {
 function renderSelectorStates() {
   document.querySelectorAll("[data-prog]").forEach((el) => {
     const set = SETS.find((s) => s.id === el.dataset.prog);
-    if (!set) return;
-    const pulled = pulledInSet(set.id);
-    if (playMode === "adventure") {
-      const price = packPrice(set);
-      if (set.id === "promovault" && canAfford(price) && promoVaultBoughtToday()) {
-        el.textContent = "Bought today · back tomorrow";
-      } else {
-        el.textContent = canAfford(price) ? "In budget" : `Need ${money(price - adventure.balance)} more`;
-      }
-    } else {
-      el.textContent = pulled ? `${pulled}/${set.total} pulled` : "";
-    }
+    if (!set || !set.total) return;
+    el.style.width = Math.min(100, Math.round((pulledInSet(set.id) / set.total) * 100)) + "%";
   });
   document.querySelectorAll(".booster-chip").forEach((el) => {
     el.classList.toggle("active", !!currentSet && el.dataset.set === currentSet.id);
@@ -1830,16 +1841,10 @@ function renderBoosters() {
     (filtered ? ` · <button class="link-btn" id="clear-boosters-filters">Clear filters</button>` : "");
   const clearBtn = $("#clear-boosters-filters");
   if (clearBtn) clearBtn.addEventListener("click", () => clearFilters("#boosters-search", "#boosters-era", renderBoosters));
-  $("#boosters-grid").innerHTML = sets.map((s) => {
-    const owned = pulledInSet(s.id);
-    return `
-    <button class="booster-card" data-set="${esc(s.id)}">
-      <div class="mini-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
-      <div class="bname">${esc(s.name)}</div>
-      <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${s.total} cards</div>
-      <div class="bprog">${s.id === "promovault" ? `1/day in Adventure · Chase: ${esc(s.chase ? s.chase.name : "—")}` : owned ? `${owned}/${s.total} pulled` : `Chase: ${esc(s.chase ? s.chase.name : "—")}`}</div>
-    </button>`;
-  }).join("") || `<div class="empty-state">No boosters match that search.<br>
+  $("#boosters-grid").innerHTML = sets.map((s) => `
+    <button class="pack-tile booster-card" data-set="${esc(s.id)}" style="--tile-hue:${tileHue(s)}" aria-label="${esc(s.name)}, free play${s.id === "promovault" ? ", limit 1 per day in Adventure" : ""}, chase ${esc(s.chase ? s.chase.name : "—")}">
+      ${tileInnerHTML(s, "FREE")}
+    </button>`).join("") || `<div class="empty-state">No boosters match that search.<br>
     <button class="btn secondary small" id="clear-boosters-filters-empty">Show all ${SETS.length} boosters</button></div>`;
   const clearEmpty = $("#clear-boosters-filters-empty");
   if (clearEmpty) clearEmpty.addEventListener("click", () => clearFilters("#boosters-search", "#boosters-era", renderBoosters));
@@ -2040,7 +2045,7 @@ function renderBadgeBox(box) {
   const main = mainBadgeId();
   box.innerHTML = `<div class="section-head"><h3>Set badges</h3><span>${ids.length} earned · pull every card in a set to earn its badge</span></div>` +
     (ids.length ? `<div class="badge-grid">${ids.map((id) => `<button type="button" class="badge-pick${id === main ? " main" : ""}" data-main-badge="${esc(id)}" aria-pressed="${id === main}" title="${id === main ? "Your main badge" : "Make this your main badge"}">${badgeHTML(id)}${id === main ? '<span class="badge-main-tag">MAIN</span>' : ""}</button>`).join("")}</div>
-      <p class="hint">Tap a badge to make it your main badge — it shows next to your name in chat and on the leaderboard.</p>`
+      <p class="hint">Tap a badge to make it your main badge — it shows next to your name on the leaderboard.</p>`
     : `<p class="muted">No badges yet. Complete a set in the Binder to earn one.</p>`);
   box.querySelectorAll("[data-main-badge]").forEach((b) => b.addEventListener("click", () => {
     badges.main = b.dataset.mainBadge; saveBadges();
@@ -2811,16 +2816,9 @@ function renderShop() {
     const daily = s.id === "promovault";
     const bought = daily && promoVaultBoughtToday();
     return `
-    <button class="shop-card${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-shop-set="${esc(s.id)}"
+    <button class="pack-tile shop-card${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-shop-set="${esc(s.id)}" style="--tile-hue:${tileHue(s)}"
       aria-label="${esc(s.name)} pack, ${money0(price)}${daily ? ", limit 1 per day in Adventure" : ""}${locked ? `, need ${money(price - adventure.balance)} more` : bought ? ", bought today, back tomorrow" : ""}">
-      ${daily ? `<span class="shop-limit">1/day</span>` : ""}
-      <div class="mini-pack" style="${packStyle(s)}">${packHTML(s, true)}</div>
-      <div class="bname">${esc(s.name)}</div>
-      <div class="bmeta">${esc((s.release || "").slice(0, 4))} · ${esc(ERA_NAME[s.serie] || s.serie)} · ${packSize(s)} cards${daily ? " · limit 1/day" : ""}</div>
-      ${PACK_STATS[s.id] ? `<div class="shop-ev"><span>Avg ${money(PACK_STATS[s.id].ev)}</span><span>Typical ${money(PACK_STATS[s.id].med)}</span></div>
-      ${PACK_STATS[s.id].odds && PACK_STATS[s.id].odds.length ? `<div class="shop-odds">${PACK_STATS[s.id].odds.slice(-2).map(([r, n]) => esc(shortRarity(r)) + " 1/" + n).join(" · ")}</div>` : ""}` : ""}
-      <span class="shop-price">${money0(price)}</span>
-      ${locked ? `<span class="shop-need">Need ${money(price - adventure.balance)} more</span>` : bought ? `<span class="shop-need daily">Bought today — back tomorrow</span>` : ""}
+      ${tileInnerHTML(s, kingTest() ? "FREE · TEST ∞" : money0(price))}
     </button>`;
   }).join("") : `<div class="empty-state">No packs match that search.<br>
     <button class="btn secondary small" id="clear-shop-filters-empty">Show all ${SETS.length} packs</button></div>`;
@@ -3650,22 +3648,9 @@ function swipeCardHTML(set, peek = false) {
   const price = packPrice(set);
   const locked = !canAfford(price);
   const bought = set.id === "promovault" && promoVaultBoughtToday();
-  const pulled = pulledInSet(set.id);
-  const pct = set.total ? Math.min(100, Math.round((pulled / set.total) * 100)) : 0;
-  const st = PACK_STATS[set.id];
-  return `<div class="swipe-card${peek ? " peek" : ""}${locked || bought ? " locked" : ""}" ${peek ? 'aria-hidden="true"' : `data-swipe-card="${esc(set.id)}"`}>
-    <span class="swipe-price${locked || bought ? " locked" : ""}">${kingTest() ? "FREE · TEST ∞" : money0(price)}${set.id === "promovault" ? " · 1/day" : ""}</span>
+  return `<div class="swipe-card pack-tile${peek ? " peek" : ""}${locked || bought ? " locked" : ""}" style="--tile-hue:${tileHue(set)}" ${peek ? 'aria-hidden="true"' : `data-swipe-card="${esc(set.id)}" aria-label="${esc(set.name)} pack, ${kingTest() ? "free, test account" : money0(price)}${bought ? ", bought today, back tomorrow" : locked ? `, need ${money(price - adventure.balance)} more` : ""}. Drag right to rip, left to skip, up for Best Hits."`}>
     <span class="swipe-stamp rip">RIP</span><span class="swipe-stamp pass">PASS</span>
-    <div class="swipe-pack mini-pack" style="${packStyle(set)}">${packHTML(set, true)}</div>
-    <div class="swipe-meta">
-      <b>${esc(set.name)}</b>
-      <span>${esc(ERA_NAME[set.serie] || set.serie)} · ${esc((set.release || "").slice(0, 4))} · ${packSize(set)} cards</span>
-      <span class="swipe-chase">Chase: ${esc(set.chase ? set.chase.name : "—")}${st ? ` · avg ${money(st.ev)} · typical ${money(st.med)}` : ""}</span>
-      ${bought ? `<span class="swipe-need">Bought today — back tomorrow</span>`
-        : locked ? `<span class="swipe-need">Need ${money(price - adventure.balance)} more</span>` : ""}
-      <span class="swipe-prog"><i style="width:${pct}%"></i></span>
-      <span class="swipe-prog-label">${pulled}/${set.total} pulled · ${pct}%</span>
-    </div>
+    ${tileInnerHTML(set, kingTest() ? "FREE · TEST ∞" : money0(price) + (set.id === "promovault" ? " · 1/day" : ""))}
   </div>`;
 }
 function renderSwipe() {
@@ -3814,8 +3799,9 @@ function initSwipe() {
 let fastOpen = (() => { try { return localStorage.getItem("ppo-fast-open") === "on"; } catch { return false; } })();
 function applyFastOpen() {
   document.body.classList.toggle("fast-open", fastOpen);
-  const b = $("#fast-toggle");
-  if (b) { b.setAttribute("aria-pressed", fastOpen ? "true" : "false"); b.classList.toggle("on", fastOpen); }
+  document.querySelectorAll("#fast-toggle,#fast-toggle-sheet").forEach((b) => {
+    b.setAttribute("aria-pressed", fastOpen ? "true" : "false"); b.classList.toggle("on", fastOpen);
+  });
 }
 function countUpPrice(el) {
   if (!el || REDUCED_MOTION || fastOpen) return;
@@ -3899,12 +3885,13 @@ function refreshChasePeek() {
 function initMysticChrome() {
   document.body.dataset.view = document.body.dataset.view || "rip";
   applyFastOpen();
-  const ft = $("#fast-toggle");
-  if (ft) ft.addEventListener("click", () => {
+  const toggleFast = () => {
     fastOpen = !fastOpen;
     try { localStorage.setItem("ppo-fast-open", fastOpen ? "on" : "off"); } catch { /* ignore */ }
     applyFastOpen();
-  });
+  };
+  document.querySelectorAll("#fast-toggle,#fast-toggle-sheet").forEach((ft) => ft.addEventListener("click", toggleFast));
+  const mf = $("#more-fast"); if (mf) mf.addEventListener("click", toggleFast);
   const pd = $("#pack-details-btn");
   if (pd) pd.addEventListener("click", () => openPackSheet("details"));
   const bd = $("#sheet-backdrop");
@@ -3913,14 +3900,12 @@ function initMysticChrome() {
   const mx = $("#more-sheet-x"); if (mx) mx.addEventListener("click", closeSheets);
   const more = $("#tab-more");
   if (more) more.addEventListener("click", () => openSheet("#more-sheet"));
+  const sm = $("#stage-more");
+  if (sm) sm.addEventListener("click", () => openSheet("#more-sheet"));
+  const sb = $("#stage-back");
+  if (sb) sb.addEventListener("click", () => switchView("boosters"));
   document.querySelectorAll("[data-more-view]").forEach((b) =>
     b.addEventListener("click", () => { closeSheets(); switchView(b.dataset.moreView); }));
-  const mc = $("#more-chat");
-  if (mc) mc.addEventListener("click", () => {
-    closeSheets();
-    const chat = $("#chat"), tog = $("#chat-toggle");
-    if (chat && tog) { chat.hidden = false; if (tog.getAttribute("aria-expanded") !== "true") tog.click(); }
-  });
   const ma = $("#more-account");
   if (ma) ma.addEventListener("click", () => { closeSheets(); const ab = $("#account-btn"); if (ab && !ab.hidden) ab.click(); });
   const ms = $("#more-sound");

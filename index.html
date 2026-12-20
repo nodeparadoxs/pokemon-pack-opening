@@ -5,15 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pokémon Pack Opening — Rip Every Booster</title>
 <meta name="description" content="Rip Pokémon booster packs from Base Set 1999 through Mega Evolution. Free play every set, or take on Adventure mode: spin the daily wheel, buy packs, sell your hits, and climb to vintage.">
-<meta name="theme-color" content="#0a0d12">
+<meta name="theme-color" content="#0c0e11">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261219-mystic1">
-<link rel="stylesheet" href="game.css?v=20261219-mystic1">
-<link rel="stylesheet" href="cloud.css?v=20261219-mystic1">
-<link rel="stylesheet" href="mystic.css?v=20261219-mystic1">
+<link rel="stylesheet" href="styles.css?v=20261219-mystic2">
+<link rel="stylesheet" href="game.css?v=20261219-mystic2">
+<link rel="stylesheet" href="cloud.css?v=20261219-mystic2">
+<link rel="stylesheet" href="mystic.css?v=20261219-mystic2">
 </head>
 <body>
 <header class="topbar">
@@ -26,20 +26,21 @@
   </div>
   <nav class="tabs" role="tablist" aria-label="Views">
     <button class="tab active" data-view="rip" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg><span>Rip</span></button>
-    <button class="tab" data-view="adventure" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11l4.5-2.5z"/></svg><span>Adventure</span><span class="tab-dot" id="spin-dot" hidden></span></button>
     <button class="tab" data-view="swipe" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2" transform="rotate(8 12 12)"/><path d="M2.5 12h3M18.5 12h3"/></svg><span>Swipe</span></button>
-    <button class="tab" data-view="boosters" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
+    <button class="tab" data-view="adventure" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11l4.5-2.5z"/></svg><span>Adventure</span><span class="tab-dot" id="spin-dot" hidden></span></button>
     <button class="tab" data-view="binder" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h13a1 1 0 0 1 1 1v17H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg><span>Binder</span></button>
-    <button class="tab" data-view="showcase" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
     <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span class="tl-full">Leaderboard</span><span class="tl-short">Ranks</span></button>
-  <button class="tab tab-more" id="tab-more" type="button" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg><span>More</span></button>
+    <button class="tab" data-view="boosters" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
+    <button class="tab" data-view="showcase" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
   </nav>
   <div class="stats-chip" id="stats-chip" title="Your free-play collection">0 packs · $0</div>
   <button class="account-btn" id="account-btn" type="button" hidden aria-label="Sign in or create an account"><span class="acct-avatar guest" aria-hidden="true">👤</span><span class="acct-name">Sign in / Register</span></button>
   <button class="sound-toggle" id="sound-toggle" type="button" aria-pressed="true" aria-label="Sound on — tap to mute" title="Sound &amp; haptics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="slash" d="M17 9l4 6M21 9l-4 6"/></svg></button>
+  <button class="header-more" id="tab-more" type="button" aria-haspopup="dialog" aria-label="More options"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></button>
 </header>
 
-<section class="chat" id="chat" hidden aria-label="Trainer chat">
+<!-- Chat disabled (CHAT_ENABLED=false in cloud.js): DOM kept for one-flag restore, never shown. -->
+<section class="chat" id="chat" hidden aria-hidden="true" data-chat-enabled="false">
   <button class="chat-bar" id="chat-toggle" type="button" aria-expanded="false" aria-controls="chat-panel">
     <span class="chat-live" aria-hidden="true"></span>
     <b>Trainer chat</b>
@@ -62,6 +63,10 @@
 <main>
   <!-- RIP VIEW -->
   <section id="view-rip" class="view active">
+    <div class="stage-toprow">
+      <button class="stage-icon-btn" id="stage-back" type="button" aria-label="Back to all packs">←</button>
+      <button class="stage-icon-btn" id="stage-more" type="button" aria-haspopup="dialog" aria-label="More options">···</button>
+    </div>
     <div class="mode-bar">
       <div class="segmented" role="group" aria-label="Play mode">
         <button id="mode-free" class="seg active" aria-pressed="true">Free play</button>
@@ -93,7 +98,6 @@
         <div class="chase-peek left" aria-hidden="true"><img alt=""></div>
         <div class="chase-peek right" aria-hidden="true"><img alt=""></div>
         <div class="stage-glow"></div>
-        <div class="stage-sparkles" aria-hidden="true"></div>
         <div id="pack-area"></div>
         <div id="reveal-area" hidden></div>
         <div id="summary-area" hidden></div>
@@ -375,7 +379,7 @@
 <div class="bottom-sheet" id="pack-sheet" role="dialog" aria-modal="true" aria-label="Pack details" hidden>
   <div class="sheet-handle" aria-hidden="true"></div>
   <div class="sheet-head"><h3 id="pack-sheet-title">Pack details</h3><button class="sheet-x" id="pack-sheet-x" type="button" aria-label="Close pack details">✕</button></div>
-  <div class="sheet-body" id="pack-sheet-body"></div>
+  <div class="sheet-body" id="pack-sheet-body"><div class="sheet-fast-row"><span>Fast open</span><button class="details-pill fast-pill" id="fast-toggle-sheet" type="button" aria-pressed="false">FAST OPEN</button></div></div>
 </div>
 <div class="bottom-sheet more-sheet" id="more-sheet" role="dialog" aria-modal="true" aria-label="More" hidden>
   <div class="sheet-handle" aria-hidden="true"></div>
@@ -383,16 +387,16 @@
   <div class="sheet-body more-list">
     <button type="button" data-more-view="boosters">All Boosters</button>
     <button type="button" data-more-view="showcase">Showcase</button>
-    <button type="button" id="more-chat">Trainer chat</button>
+    <button type="button" id="more-fast">Fast open on/off</button>
     <button type="button" id="more-account">Account</button>
     <button type="button" id="more-sound">Sound on/off</button>
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
-<script type="module" src="shared/filter.js?v=20261219-mystic1"></script>
-<script type="module" src="shared/progress.js?v=20261219-mystic1"></script>
-<script src="app.js?v=20261219-mystic1"></script>
-<script src="game.js?v=20261219-mystic1"></script>
-<script src="cloud.js?v=20261219-mystic1"></script>
+<script type="module" src="shared/filter.js?v=20261219-mystic2"></script>
+<script type="module" src="shared/progress.js?v=20261219-mystic2"></script>
+<script src="app.js?v=20261219-mystic2"></script>
+<script src="game.js?v=20261219-mystic2"></script>
+<script src="cloud.js?v=20261219-mystic2"></script>
 </body>
 </html>

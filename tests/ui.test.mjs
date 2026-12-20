@@ -7,6 +7,8 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 const build = readFileSync(new URL("../scripts/build-cf.mjs", import.meta.url), "utf8");
+const css = readFileSync(new URL("../mystic.css", import.meta.url), "utf8");
+const cloud = readFileSync(new URL("../cloud.js", import.meta.url), "utf8");
 
 test("mystic stylesheet is linked and shipped in cf build", () => {
   assert.match(html, /mystic\.css\?v=/);
@@ -31,4 +33,38 @@ test("CTA carries price / free state; skip-to-results present", () => {
   assert.match(app, /"RIP FREE"/);
   assert.match(app, /SKIP TO RESULTS/);
   assert.match(app, /rarity-pips/);
+});
+
+test("chat disabled behind one flag, no entry points", () => {
+  assert.match(cloud, /const CHAT_ENABLED = false/);
+  assert.match(cloud, /if \(!CHAT_ENABLED\) return;/);
+  assert.match(cloud, /if \(!CHAT_ENABLED \|\| !enabled\) return;/);
+  assert.doesNotMatch(html, /id="more-chat"/);
+  assert.match(html, /id="chat" hidden[^>]*data-chat-enabled="false"/);
+  assert.match(css, /\.chat\{display:none!important\}/);
+});
+test("pack tile anatomy: composite art, name, meter, price only", () => {
+  assert.match(app, /function tileInnerHTML/);
+  assert.match(app, /tile-art/); assert.match(app, /tile-pack mini-pack/);
+  assert.match(app, /tile-chase/); assert.match(app, /tile-name/);
+  assert.match(app, /tile-meter/); assert.match(app, /tile-price/);
+  for (const cls of ["booster-chip", "booster-card", "shop-card", "swipe-card"])
+    assert.match(app, new RegExp("pack-tile[^\"]*" + cls + "|" + cls + "[^\"]*pack-tile|pack-tile " + cls));
+  assert.doesNotMatch(app, /class="chip-price"/);
+  assert.doesNotMatch(app, /class="shop-ev"/);
+  assert.doesNotMatch(app, /class="swipe-meta"/);
+  assert.match(css, /\.pack-tile\{[^}]*width:204px/);
+  assert.match(css, /rotate\(-5deg\)/); assert.match(css, /rotate\(3deg\)/);
+  assert.match(css, /--tile-hue/);
+});
+test("mystic background + phone stage inventory", () => {
+  assert.match(css, /#0c0e11/);
+  assert.match(css, /radial-gradient\(ellipse 55% 45% at 50% 0%,rgba\(33,120,190,\.85\)/);
+  assert.match(html, /id="stage-back"/); assert.match(html, /id="stage-more"/);
+  assert.match(html, /id="fast-toggle-sheet"/);
+  assert.doesNotMatch(html, /stage-sparkles/);
+  // bottom bar order Rip/Swipe/Adventure/Binder/Ranks; More in header
+  const order = [...html.matchAll(/class="tab[^"]*" data-view="(\w+)"/g)].map((m) => m[1]);
+  assert.deepEqual(order.slice(0, 5), ["rip", "swipe", "adventure", "binder", "leaderboard"]);
+  assert.match(html, /class="header-more" id="tab-more"/);
 });

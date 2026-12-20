@@ -9,6 +9,9 @@ const Cloud = (() => {
   const SAVE_KEYS = ["ppo-collection-v1", "ppo-adventure-v1", "ppo-player-v1", "ppo-ui-v1", "ppo-base-variant", "ppo-sound-v1", "ppo-badges-v1"];
   const META_KEY = "ppo-cloud-v1";
   const CHAT_UI_KEY = "ppo-chat-ui-v1";
+  /* Chat disabled Dec 19 (Michael: declutter, match Mystic). Backend
+     endpoints/data untouched; flip this one flag + unhide #chat to restore. */
+  const CHAT_ENABLED = false;
   let enabled = false;
   let user = null;
   /* Server-authoritative host test flag ("king" free packs, off leaderboard). */
@@ -387,7 +390,7 @@ const Cloud = (() => {
     if (force || near) list.scrollTop = list.scrollHeight;
   }
   async function poll() {
-    if (!enabled) return;
+    if (!CHAT_ENABLED || !enabled) return;
     try {
       const r = await api("/api/chat" + (lastChatId ? "?after=" + lastChatId : ""));
       if (r.ok && Array.isArray(r.data.messages)) {
@@ -410,12 +413,14 @@ const Cloud = (() => {
     schedulePoll();
   }
   function schedulePoll(delay) {
+    if (!CHAT_ENABLED) return;
     clearTimeout(pollTimer);
     const hidden = document.visibilityState === "hidden";
     const d = delay != null ? delay : hidden ? 30000 : chatOpen() ? 4000 : 12000;
     pollTimer = setTimeout(poll, d);
   }
   function renderChatForm() {
+    if (!CHAT_ENABLED) return;
     const form = q("#chat-form"); if (!form) return;
     const input = q("#chat-input"), send = q("#chat-send"), join = q("#chat-join");
     const signedIn = !!user;
@@ -439,6 +444,7 @@ const Cloud = (() => {
     schedulePoll(0);
   }
   function buildChat() {
+    if (!CHAT_ENABLED) return;
     const c = q("#chat"); if (!c) return;
     c.hidden = false;
     q("#chat-toggle").addEventListener("click", () => setChatOpen(!chatOpen()));
@@ -460,6 +466,7 @@ const Cloud = (() => {
 
   /* ---------- hit announcements ---------- */
   function announcePack(set, pulls, packId, mode) {
+    if (!CHAT_ENABLED) return;
     // chat announcements come only from Adventure pulls by registered players
     if (!enabled || !user || mode !== "adventure" || !set || !pulls || !pulls.length) return;
     const key = packId || pulls.map((p) => p.card.id).join(",");
@@ -510,7 +517,7 @@ const Cloud = (() => {
     if (btn) btn.addEventListener("click", () => (user ? accountPanel() : authForm("register")));
     const ctaBtn = q("#cloud-cta-btn"); if (ctaBtn) ctaBtn.addEventListener("click", () => authForm("register"));
     const ctaIn = q("#cloud-cta-login"); if (ctaIn) ctaIn.addEventListener("click", () => authForm("login"));
-    buildChat();
+    if (CHAT_ENABLED) buildChat();
     const me = await api("/api/me");
     setUser(me.data.user || null);
     renderAccount(); renderChatForm();
@@ -524,7 +531,7 @@ const Cloud = (() => {
       const sent = navigator.sendBeacon("/api/save", new Blob([JSON.stringify({ data, baseVersion: m.version ?? null })], { type: "application/json" }));
       if (sent && m.version != null) setMeta({ ...m, version: m.version + 1, hash: snapHash(data), syncedAt: Date.now() }); // optimistic: the beacon bumps the server version
     });
-    poll();
+    if (CHAT_ENABLED) poll();
   }
   if (typeof document !== "undefined") {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
@@ -565,6 +572,6 @@ const Cloud = (() => {
   // profile: full badge collection + main badge picker (rendered by app.js)
   function badgeProfileBox() { const d = el("div", "badge-shelf profile-badges"); d.id = "profile-badges"; return d; }
 
-  return { badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, flushSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
+  return { chatEnabled: CHAT_ENABLED, badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, flushSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
 })();
 if (typeof window !== "undefined") window.Cloud = Cloud;
