@@ -104,4 +104,11 @@ test("rip battle replaces swipe: tab, view, share link, sealed totals", () => {
   assert.match(worker, /\/api\/battles/);
   assert.match(worker, /ensureBattleTables/);
   assert.match(css, /\.battle-players/);
+  assert.match(battle, /\[1, 2, 3\]\.map/); // pack counts 1/2/3
+  assert.match(battle, /Flip card/); // one pack at a time, cards in order
+  assert.match(battle, /Next pack/);
+  assert.match(battle, /Reveal pack/);
+  assert.doesNotMatch(battle, /side by side|row at a time/);
+  assert.match(worker, /Pick 1, 2 or 3 packs/);
+  assert.match(css, /\.ba-single/);
 });

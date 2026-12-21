@@ -1,9 +1,9 @@
 /* Rip Battle pure logic, shared by the Worker (authoritative validation),
    the browser (totals / replay), and node tests. No DOM, no fetch. */
 
-export const BATTLE_PACK_COUNTS = [1, 3, 5];
+export const BATTLE_PACK_COUNTS = [1, 2, 3];
 /* Sizes older battles were created with; they can still be finished and viewed. */
-export const BATTLE_LEGACY_PACK_COUNTS = [10];
+export const BATTLE_LEGACY_PACK_COUNTS = [5, 10];
 export const BATTLE_MODES = ["same", "own"];
 export const BATTLE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const BATTLE_HIT_MIN = 20;      // system chat announces cards at/above this
@@ -96,8 +96,49 @@ export function battleHitAnnouncements(packs, cap = 10) {
   return [all.slice().sort((a, b) => b.value - a.value)[0]];
 }
 
+/* Sequential one-pack-at-a-time reveal: given each pack's card count and a
+   total number of revealed cards, where are we? Cards reveal in order, pack 1
+   first. Landing exactly on a pack boundary (and not the last pack) means
+   that pack is fully shown and the player taps "Next pack" to move on. */
+export function battleSequentialReveal(packLengths, totalRevealed) {
+  const lengths = (Array.isArray(packLengths) ? packLengths : []).map((n) => Math.max(0, n | 0));
+  const cap = lengths.reduce((a, n) => a + n, 0);
+  let left = Math.max(0, Math.min(cap, Math.floor(Number(totalRevealed) || 0)));
+  const revealed = left;
+  for (let i = 0; i < lengths.length; i++) {
+    if (left <= lengths[i]) return { pack: i, shown: left, revealed };
+    left -= lengths[i];
+  }
+  return { pack: Math.max(0, lengths.length - 1), shown: lengths[lengths.length - 1] || 0, revealed };
+}
+
+/* Normalize a saved arena state to {packs, pack, shown, sent}. The old arena
+   flipped one row across every pack at once and saved {packs, row, flipped,
+   sent} (row = rows already flipped past, flipped = current row face up), so
+   each pack had row + (flipped ? 1 : 0) cards revealed. Convert that to the
+   same total card count mapped onto sequential pack-by-pack reveal — packs
+   themselves are untouched, so nobody rerolls mid-battle. `sent` (progress
+   already reported) is preserved; the new revealed total is a card count,
+   which is >= the old row count the server last saw, so progress never reads
+   as stale. Returns null when there are no saved packs. */
+export function battleMigrateArenaState(state) {
+  if (!state || !Array.isArray(state.packs) || !state.packs.length) return null;
+  const packs = state.packs;
+  const lengths = packs.map((p) => (p && Array.isArray(p.cards) ? p.cards.length : 0));
+  const sent = Math.max(0, state.sent | 0);
+  if (typeof state.pack === "number" || typeof state.shown === "number") {
+    const pack = Math.max(0, Math.min(packs.length - 1, state.pack | 0));
+    const shown = Math.max(0, Math.min(lengths[pack] || 0, state.shown | 0));
+    return { packs, pack, shown, sent };
+  }
+  const perPack = Math.max(0, (state.row | 0) + (state.flipped ? 1 : 0));
+  const total = lengths.reduce((a, n) => a + Math.min(perPack, n), 0);
+  const { pack, shown } = battleSequentialReveal(lengths, total);
+  return { packs, pack, shown, sent };
+}
+
 if (typeof globalThis !== "undefined" && typeof window !== "undefined") {
   window.PPOBattle = { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, BATTLE_HIT_MIN,
     validBattleName, cleanBattleName, packTotal, battleTotal, battleWinner,
-    validateBattleResult, battleHitAnnouncements };
+    validateBattleResult, battleHitAnnouncements, battleSequentialReveal, battleMigrateArenaState };
 }

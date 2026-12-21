@@ -403,7 +403,7 @@ body.sheet-open{overflow:hidden}
   .battle-share input{flex:1 1 100%}
 }
 
-/* ---------- Rip Battle arena: packs side by side, cards flip one row at a time ---------- */
+/* ---------- Rip Battle arena: one pack at a time, cards flip in order ---------- */
 .battle-layout:has(.ba-arena),.battle-layout:has(.ba-final){max-width:1240px}
 .ba-arena{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
 .ba-final{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
@@ -440,11 +440,21 @@ body.sheet-open{overflow:hidden}
 .ba-actions .battle-cta{flex:1;margin-top:0}
 .ba-actions .btn.secondary{min-height:44px}
 .ba-wait{padding:18px;text-align:center;border:1px dashed var(--line);border-radius:12px}
+/* single current pack, big cards; completed packs collapse to subtotal chips */
+.ba-single{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;align-items:start;
+  background:#111418;border:1px solid var(--line);border-radius:12px;padding:12px}
+.ba-single-foot{margin-top:8px}
+.ba-done-row{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 10px}
+.ba-done-chip{font-size:12px;color:var(--muted);background:#171a1f;border:1px solid var(--line);
+  border-radius:999px;padding:5px 11px;font-variant-numeric:tabular-nums}
+.ba-done-chip b{color:var(--gold)}
 .ba-start .battle-cta{margin-top:10px}
 @media (max-width:900px){
   .ba-arena,.ba-final{grid-template-columns:1fr}
 }
 @media (max-width:640px){
+  .ba-single{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:10px}
+  .ba-single .ba-name,.ba-single .ba-val{font-size:11px}
   .ba-cols{gap:6px}
   .ba-col{padding:5px;gap:6px;border-radius:9px}
   .ba-col-head{font-size:10px}

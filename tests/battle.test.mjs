@@ -2,14 +2,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validBattleName, battleTotal, packTotal, battleWinner,
-  validateBattleResult, battleHitAnnouncements, BATTLE_PACK_COUNTS } from "../shared/battle.js";
+  validateBattleResult, battleHitAnnouncements, BATTLE_PACK_COUNTS, BATTLE_LEGACY_PACK_COUNTS,
+  battleSequentialReveal, battleMigrateArenaState } from "../shared/battle.js";
 
 const card = (value, name = "Card") => ({ id: "base1-4", name, image: "https://assets.tcgdex.net/en/base/base1/4/low.webp", rarity: "Rare", value });
 const pack = (values, setId = "base1") => ({ setId, cards: values.map((v) => card(v)) });
 
-test("pack counts are 1/3/5", () => assert.deepEqual(BATTLE_PACK_COUNTS, [1, 3, 5]));
-test("legacy 10-pack battles can still submit", () => { const r = validateBattleResult(Array.from({length:10},()=>pack([1])), { packCount: 10, expectedSetId: "base1" }); assert.equal(r.packs.length, 10); });
-test("3-pack results validate", () => { const r = validateBattleResult([pack([1]),pack([2]),pack([3])], { packCount: 3, expectedSetId: "base1" }); assert.equal(r.total, 6); });
+test("pack counts are 1/2/3", () => assert.deepEqual(BATTLE_PACK_COUNTS, [1, 2, 3]));
+test("legacy 5/10-pack battles can still submit", () => {
+  assert.deepEqual(BATTLE_LEGACY_PACK_COUNTS, [5, 10]);
+  for (const n of [5, 10]) {
+    const r = validateBattleResult(Array.from({ length: n }, () => pack([1])), { packCount: n, expectedSetId: "base1" });
+    assert.equal(r.packs.length, n);
+  }
+});
+test("2-pack and 3-pack results validate", () => {
+  assert.equal(validateBattleResult([pack([1]), pack([2])], { packCount: 2, expectedSetId: "base1" }).total, 3);
+  assert.equal(validateBattleResult([pack([1]), pack([2]), pack([3])], { packCount: 3, expectedSetId: "base1" }).total, 6);
+});
 
 test("guest names 2-20 clean chars", () => {
   assert.equal(validBattleName("King"), null);
@@ -33,13 +43,13 @@ test("winner: highest total, tie is a draw", () => {
 });
 
 test("result validation: exact pack count and confirmed set", () => {
-  const ok = validateBattleResult([pack([5, 1]), pack([20])], { packCount: 2, expectedSetId: "base1" });
-  // 2 is not a legal battle size
+  const ok = validateBattleResult([pack([5, 1]), pack([20])], { packCount: 4, expectedSetId: "base1" });
+  // 4 is not a legal battle size (new or legacy)
   assert.match(ok.error, /Bad pack count/);
   const good = validateBattleResult([pack([5, 1])], { packCount: 1, expectedSetId: "base1" });
   assert.equal(good.total, 6);
   assert.equal(good.packs[0].total, 6);
-  assert.match(validateBattleResult([pack([5])], { packCount: 5, expectedSetId: "base1" }).error, /exactly/);
+  assert.match(validateBattleResult([pack([5])], { packCount: 3, expectedSetId: "base1" }).error, /exactly/);
   assert.match(validateBattleResult([pack([5], "base2")], { packCount: 1, expectedSetId: "base1" }).error, /confirmed/);
 });
 
@@ -67,4 +77,34 @@ test("hit announcements: $20+ cards biggest-first, else best card", () => {
   assert.deepEqual(battleHitAnnouncements([]), []);
   const heater = battleHitAnnouncements(Array.from({ length: 10 }, () => pack([50, 60])));
   assert.equal(heater.length, 10); // capped, no chat flood
+});
+
+test("sequential reveal maps a card total onto pack-by-pack position", () => {
+  assert.deepEqual(battleSequentialReveal([10, 10, 10], 0), { pack: 0, shown: 0, revealed: 0 });
+  assert.deepEqual(battleSequentialReveal([10, 10, 10], 4), { pack: 0, shown: 4, revealed: 4 });
+  // exactly one pack shown: stay on it, waiting for "Next pack"
+  assert.deepEqual(battleSequentialReveal([10, 10, 10], 10), { pack: 0, shown: 10, revealed: 10 });
+  assert.deepEqual(battleSequentialReveal([10, 10, 10], 11), { pack: 1, shown: 1, revealed: 11 });
+  assert.deepEqual(battleSequentialReveal([10, 10, 10], 30), { pack: 2, shown: 10, revealed: 30 });
+  assert.deepEqual(battleSequentialReveal([10, 10], 999), { pack: 1, shown: 10, revealed: 20 }); // clamped
+  assert.deepEqual(battleSequentialReveal([], 5), { pack: 0, shown: 0, revealed: 0 });
+});
+
+test("old row-by-row arena state migrates without losing packs", () => {
+  const packs = [pack([1, 2, 3]), pack([4, 5, 6]), pack([7, 8, 9])];
+  // row 1 flipped past + current row face up = 2 cards revealed per pack = 6 total
+  const m = battleMigrateArenaState({ packs, row: 1, flipped: true, sent: 2 });
+  assert.equal(m.packs, packs); // same drawn packs, no reroll
+  assert.deepEqual({ pack: m.pack, shown: m.shown, sent: m.sent }, { pack: 1, shown: 3, sent: 2 });
+  // nothing flipped yet
+  assert.deepEqual(battleMigrateArenaState({ packs, row: 0, flipped: false, sent: 0 }),
+    { packs, pack: 0, shown: 0, sent: 0 });
+  // fully revealed old arena lands all-revealed, ready to submit
+  const done = battleMigrateArenaState({ packs, row: 3, flipped: false, sent: 3 });
+  assert.deepEqual({ pack: done.pack, shown: done.shown }, { pack: 2, shown: 3 });
+  // new-format state passes through, clamped
+  assert.deepEqual(battleMigrateArenaState({ packs, pack: 9, shown: 99, sent: 4 }),
+    { packs, pack: 2, shown: 3, sent: 4 });
+  assert.equal(battleMigrateArenaState(null), null);
+  assert.equal(battleMigrateArenaState({ packs: [] }), null);
 });

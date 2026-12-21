@@ -709,7 +709,7 @@ async function battleCreate(request, env) {
   const nameErr = battleNameError(body.name);
   if (nameErr) return err(nameErr);
   const packCount = Number(body.packCount);
-  if (!BATTLE_PACK_COUNTS.includes(packCount)) return err("Pick 1, 3 or 5 packs.");
+  if (!BATTLE_PACK_COUNTS.includes(packCount)) return err("Pick 1, 2 or 3 packs.");
   const mode = BATTLE_MODES.includes(body.mode) ? body.mode : null;
   if (!mode) return err("Pick same booster or pick your own.");
   const set = battleSetOk(cleanText(body.setId, 40));
@@ -797,7 +797,7 @@ async function battleProgress(request, env, id) {
     const sub = validateBattleResult(idx.map((i) => packs[i]), { packCount: row.pack_count, expectedSetId: row[role + "_set_id"] });
     let res = sub;
     if (sub.error) {
-      // a battle is 1, 3 or 5 packs, so validating a subset can fail the count check: pad with copies instead
+      // a battle is 1, 2 or 3 packs (legacy 5/10 still finish), so validating a subset can fail the count check: pad with copies instead
       const padded = idx.map((i) => packs[i]);
       while (padded.length < row.pack_count) padded.push(packs[idx[0]]);
       res = validateBattleResult(padded, { packCount: row.pack_count, expectedSetId: row[role + "_set_id"] });
