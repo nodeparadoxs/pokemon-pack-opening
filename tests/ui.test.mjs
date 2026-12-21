@@ -123,3 +123,9 @@ test("rip battle replaces swipe: tab, view, share link, sealed totals", () => {
   assert.doesNotMatch(build, /battle-mat/);
   assert.doesNotMatch(battle, /ba-arena|ba-single|battleColumnsHTML/);
 });
+
+test("battle pad action handlers are defined (start/step/reveal/finish)", () => {
+  const src = readFileSync(new URL("../battle.js", import.meta.url), "utf8");
+  for (const fn of ["battleStart", "battleStep", "battleRevealPack", "battleFinishMine", "battleSendProgress"])
+    assert.match(src, new RegExp(`(?:async )?function ${fn}\\(`), fn + " must be defined");
+});

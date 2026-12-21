@@ -445,6 +445,100 @@ function battlePadHTML(d) {
 /* ---------- opening (local packs persisted per pack — no rerolls) ---------- */
 const battleOpenKey = (id) => "ppo-battle-open-" + id;
 const battleOpened = (id) => loadJSON(battleOpenKey(id), { packs: [], submitted: false });
+async function battleStart(d) {
+  if (B.busy) return;
+  const me = d[d.you];
+  const set = findSet(me.setId);
+  if (!set) return;
+  B.busy = true; renderBattle();
+  try {
+    const legacy = battleOpened(d.id);
+    let packs = [];
+    if (legacy.packs.length === d.packCount) packs = legacy.packs;
+    else {
+      const cards = await fetchCardsForSet(set);
+      for (let k = 0; k < d.packCount; k++) {
+        const pulls = drawPack(set, cards);
+        await pricePulls(pulls);
+        if (set.id === "promovault") pulls.forEach((p, i) => { p.price = capVaultPrice(p.price, i, p.card); });
+        packs.push({ setId: set.id, cards: pulls.map((p) => ({
+          id: p.card.id, name: p.card.name, localId: p.card.localId || "",
+          image: imgUrl(p.card, "low"), rarity: p.card.rarity || "",
+          value: Math.round(cardValue(p.price, p.card.rarity, set.serie) * 100) / 100,
+        })) });
+      }
+    }
+    saveBattleArena(d.id, { packs, pack: 0, shown: 0, sent: 0 });
+    if (typeof crinkle === "function") crinkle(0.7, 0.12);
+  } catch (e) { toast("Couldn't load that booster — try again."); console.error(e); }
+  B.busy = false; renderBattle();
+}
+
+/* progress: send the cards revealed so far (idempotent, retried on the next step) */
+let battleProgressBusy = false;
+async function battleSendProgress(d) {
+  if (battleProgressBusy) return;
+  const a = battleArena(d.id);
+  const revealed = battleRevealedCount(a);
+  if (!a.packs.length || revealed <= a.sent) return;
+  battleProgressBusy = true;
+  try {
+    const packs = a.packs.map((p, i) => ({ setId: p.setId, cards: i < a.pack ? p.cards : i === a.pack ? p.cards.slice(0, a.shown) : [] }));
+    await battleApi('/api/battles/' + d.id + '/progress', { method: "POST", body: JSON.stringify({ revealed, packs }) });
+    const cur = battleArena(d.id); cur.sent = Math.max(cur.sent, revealed); saveBattleArena(d.id, cur);
+  } catch { /* retried on the next reveal */ }
+  battleProgressBusy = false;
+}
+
+function battleFlipSound(cards) {
+  const best = cards.reduce((m, c) => Math.max(m, battleCardLevel(c)), 0);
+  if (typeof crinkle === "function") crinkle(0.25, 0.05);
+  if (typeof chime === "function" && (best >= 2 || cards.some(battleIsHit))) chime(best + 1);
+}
+function battleFlipCard(d) {
+  const a = battleArena(d.id);
+  const pack = a.packs[a.pack];
+  if (!pack || a.shown >= pack.cards.length) return;
+  B.flipFrom = a.shown;
+  a.shown++; saveBattleArena(d.id, a);
+  B.anim = true; renderBattle(); B.anim = false;
+  battleFlipSound([pack.cards[a.shown - 1]]);
+  battleSendProgress(d);
+}
+function battleRevealPack(d) {
+  const a = battleArena(d.id);
+  const pack = a.packs[a.pack];
+  if (!pack || a.shown >= pack.cards.length) return;
+  B.flipFrom = a.shown;
+  const fresh = pack.cards.slice(a.shown);
+  a.shown = pack.cards.length; saveBattleArena(d.id, a);
+  B.anim = true; renderBattle(); B.anim = false;
+  battleFlipSound(fresh);
+  battleSendProgress(d);
+}
+function battleNextPack(d) {
+  const a = battleArena(d.id);
+  if (!a.packs.length || battleAllRevealed(a) || a.shown < a.packs[a.pack].cards.length) return;
+  a.pack++; a.shown = 0; saveBattleArena(d.id, a);
+  if (typeof crinkle === "function") crinkle(0.7, 0.12);
+  renderBattle();
+}
+function battleStep(d) {
+  const a = battleArena(d.id);
+  if (!a.packs.length) return;
+  if (battleAllRevealed(a)) { battleFinishMine(d); return; }
+  if (a.shown < a.packs[a.pack].cards.length) battleFlipCard(d); else battleNextPack(d);
+}
+async function battleFinishMine(d) {
+  const a = battleArena(d.id);
+  if (!a.packs.length || !battleAllRevealed(a)) return;
+  await battleSendProgress(d);
+  const st = battleOpened(d.id);
+  st.packs = a.packs; saveBattleOpened(d.id, st);
+  await battleSubmit(d);
+}
+
+
 function saveBattleOpened(id, state) {
   try { localStorage.setItem(battleOpenKey(id), JSON.stringify(state)); } catch { /* ignore */ }
 }
