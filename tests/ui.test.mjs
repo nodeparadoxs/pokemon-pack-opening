@@ -110,5 +110,16 @@ test("rip battle replaces swipe: tab, view, share link, sealed totals", () => {
   assert.match(battle, /Reveal pack/);
   assert.doesNotMatch(battle, /side by side|row at a time/);
   assert.match(worker, /Pick 1, 2 or 3 packs/);
-  assert.match(css, /\.ba-single/);
+  // card pad: mat background, good cards on the pad, bulk pile, gold center
+  assert.match(battle, /battlePadHTML/);
+  assert.match(battle, /battlePadSplit/);
+  assert.match(battle, /Bulk pile/);
+  assert.match(battle, /data-bp-pile/);
+  assert.match(battle, /aria-expanded/);
+  assert.match(battle, /bp-deck/); // face-down deck, tap to flip
+  assert.match(css, /\.bp-pad\{[^}]*data:image\/webp;base64,/);
+  assert.match(css, /\.bp-half\.winner/);
+  assert.match(css, /\.bp-center::before/); // gold center line
+  assert.doesNotMatch(build, /battle-mat/);
+  assert.doesNotMatch(battle, /ba-arena|ba-single|battleColumnsHTML/);
 });

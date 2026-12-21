@@ -7,6 +7,7 @@ export const STATIC_FILES = ["index.html", "app.js", "game.js", "cloud.js", "bat
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out + "/data", { recursive: true });
 mkdirSync(out + "/shared", { recursive: true });
+mkdirSync(out + "/assets", { recursive: true });
 for (const f of STATIC_FILES) cpSync(f, out + "/" + f);
 // same caching rule as vercel.json: always revalidate (files are cache-busted with ?v=)
 writeFileSync(out + "/_headers", "/*\n  Cache-Control: no-cache, must-revalidate\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n");

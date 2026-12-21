@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { validBattleName, battleTotal, packTotal, battleWinner,
   validateBattleResult, battleHitAnnouncements, BATTLE_PACK_COUNTS, BATTLE_LEGACY_PACK_COUNTS,
-  battleSequentialReveal, battleMigrateArenaState } from "../shared/battle.js";
+  battleSequentialReveal, battleMigrateArenaState, battlePadSplit,
+  BATTLE_PAD_GOOD_MIN } from "../shared/battle.js";
 
 const card = (value, name = "Card") => ({ id: "base1-4", name, image: "https://assets.tcgdex.net/en/base/base1/4/low.webp", rarity: "Rare", value });
 const pack = (values, setId = "base1") => ({ setId, cards: values.map((v) => card(v)) });
@@ -107,4 +108,26 @@ test("old row-by-row arena state migrates without losing packs", () => {
     { packs, pack: 2, shown: 3, sent: 4 });
   assert.equal(battleMigrateArenaState(null), null);
   assert.equal(battleMigrateArenaState({ packs: [] }), null);
+});
+
+test("pad split: $2+ or high-rarity on the pad, rest in the bulk pile", () => {
+  const tierOf = (r) => ({ "Illustration rare": 92, "Double rare": 80, Rare: 70, Common: 10 })[r] ?? 50;
+  const cards = [
+    { name: "Bulk A", rarity: "Common", value: 0.14 },
+    { name: "Chase", rarity: "Illustration rare", value: 83.4 },
+    { name: "Cheap IR", rarity: "Illustration rare", value: 1.1 },   // rarity earns the pad
+    { name: "Solid rare", rarity: "Rare", value: 2.0 },              // exactly at the bar
+    { name: "Almost", rarity: "Double rare", value: 1.99 },          // under both bars -> pile
+    { name: "Bulk B", rarity: "Common", value: 0.2 },
+  ];
+  const { good, bulk, goodTotal, bulkTotal } = battlePadSplit(cards, tierOf);
+  assert.deepEqual(good.map((c) => c.name), ["Chase", "Solid rare", "Cheap IR"]); // biggest first
+  assert.deepEqual(bulk.map((c) => c.name), ["Bulk A", "Almost", "Bulk B"]);      // reveal order kept
+  assert.equal(goodTotal, 86.5);
+  assert.equal(bulkTotal, 2.33);
+  assert.equal(BATTLE_PAD_GOOD_MIN, 2);
+  // no tier function: value bar only
+  assert.deepEqual(battlePadSplit(cards).good.map((c) => c.name), ["Chase", "Solid rare"]);
+  assert.deepEqual(battlePadSplit([]), { good: [], bulk: [], goodTotal: 0, bulkTotal: 0 });
+  assert.deepEqual(battlePadSplit(null).bulk, []);
 });

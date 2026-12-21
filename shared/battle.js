@@ -137,8 +137,34 @@ export function battleMigrateArenaState(state) {
   return { packs, pack, shown, sent };
 }
 
+/* Card-pad display split: "good" cards lie face-up on the pad, the rest go
+   in the bulk pile. Good = worth at least $2, or a high-rarity pull (tier
+   >= 85, the same rarity bar battleIsHit uses in the browser) even when the
+   market price is low. tierOf(rarity) is injected because the rarity table
+   lives in app.js; without it only the value bar applies. A typical modern
+   pack puts 1–3 cards on the pad. Good cards sort biggest-first for the
+   showcase row; bulk keeps reveal order (pile top = most recent). */
+export const BATTLE_PAD_GOOD_MIN = 2;
+export const BATTLE_PAD_GOOD_TIER = 85;
+export function battlePadSplit(cards, tierOf) {
+  const list = Array.isArray(cards) ? cards : [];
+  const good = [], bulk = [];
+  for (const c of list) {
+    const v = Number(c && c.value) || 0;
+    const t = typeof tierOf === "function" ? Number(tierOf(c && c.rarity)) || 0 : 0;
+    (v >= BATTLE_PAD_GOOD_MIN || t >= BATTLE_PAD_GOOD_TIER ? good : bulk).push(c);
+  }
+  good.sort((a, b) => (Number(b.value) || 0) - (Number(a.value) || 0));
+  return {
+    good, bulk,
+    goodTotal: round2(good.reduce((a, c) => a + (Number(c.value) || 0), 0)),
+    bulkTotal: round2(bulk.reduce((a, c) => a + (Number(c.value) || 0), 0)),
+  };
+}
+
 if (typeof globalThis !== "undefined" && typeof window !== "undefined") {
   window.PPOBattle = { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, BATTLE_HIT_MIN,
+    BATTLE_PAD_GOOD_MIN, BATTLE_PAD_GOOD_TIER, battlePadSplit,
     validBattleName, cleanBattleName, packTotal, battleTotal, battleWinner,
     validateBattleResult, battleHitAnnouncements, battleSequentialReveal, battleMigrateArenaState };
 }
