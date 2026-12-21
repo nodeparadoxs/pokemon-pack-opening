@@ -1,7 +1,9 @@
 /* Rip Battle pure logic, shared by the Worker (authoritative validation),
    the browser (totals / replay), and node tests. No DOM, no fetch. */
 
-export const BATTLE_PACK_COUNTS = [1, 5, 10];
+export const BATTLE_PACK_COUNTS = [1, 3, 5];
+/* Sizes older battles were created with; they can still be finished and viewed. */
+export const BATTLE_LEGACY_PACK_COUNTS = [10];
 export const BATTLE_MODES = ["same", "own"];
 export const BATTLE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const BATTLE_HIT_MIN = 20;      // system chat announces cards at/above this
@@ -44,7 +46,7 @@ export function battleWinner(creatorTotal, opponentTotal) {
    must match every pack. Totals are recomputed here from card values —
    a client-sent total is never trusted. */
 export function validateBattleResult(packs, { packCount, expectedSetId } = {}) {
-  if (!BATTLE_PACK_COUNTS.includes(packCount)) return { error: "Bad pack count." };
+  if (!BATTLE_PACK_COUNTS.includes(packCount) && !BATTLE_LEGACY_PACK_COUNTS.includes(packCount)) return { error: "Bad pack count." };
   if (!Array.isArray(packs) || packs.length !== packCount)
     return { error: `This battle is ${packCount} pack${packCount === 1 ? "" : "s"} — submit exactly that many.` };
   let bytes = 0;

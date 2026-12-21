@@ -14,7 +14,7 @@ const LS_BATTLE_NAME = "ppo-battle-name-v1";
 const B = {
   id: null, data: null, error: null, busy: false,
   messages: [], lastMsg: 0, poll: 0, sig: "",
-  create: { packCount: 5, mode: "same", setId: null },
+  create: { packCount: 3, mode: "same", setId: null },
   replay: { who: "opponent", idx: 0, playing: false, timer: 0 },
 };
 
@@ -78,12 +78,13 @@ function renderBattleCreate(root) {
     <section class="panel battle-card">
       <h3>Create a battle</h3>
       <p class="hint">Free boosters, highest total value wins. Send the link to a friend —
-      you can open at different times; totals stay sealed until both of you are done.</p>
+      you can open at different times. Cards are shown to both of you as they are revealed;
+      totals stay sealed until both of you are done. Battles cost nothing and pay nothing.</p>
       <label class="battle-field"><span>Your name</span>
         <input id="battle-name" maxlength="20" autocomplete="off" placeholder="Your name" value="${esc(myBattleName())}"></label>
-      <div class="battle-field"><span>Packs each</span>
+      <div class="battle-field"><span>Packs each (decks)</span>
         <div class="battle-pills" role="group" aria-label="Packs each">
-          ${[1, 5, 10].map((n) => `<button type="button" class="battle-pill${B.create.packCount === n ? " on" : ""}" data-battle-count="${n}">${n} pack${n === 1 ? "" : "s"}</button>`).join("")}
+          ${[1, 3, 5].map((n) => `<button type="button" class="battle-pill${B.create.packCount === n ? " on" : ""}" data-battle-count="${n}">${n} pack${n === 1 ? "" : "s"}</button>`).join("")}
         </div></div>
       <div class="battle-field"><span>Boosters</span>
         <div class="battle-pills" role="group" aria-label="Booster mode">
@@ -127,7 +128,7 @@ function renderBattleCreate(root) {
       renderBattle(); startBattlePoll();
       toast("Battle created — send your friend the link!");
     } catch (e) { errEl.textContent = e.message; }
-    B.busy = false;
+    B.busy = false; renderBattle(); // the room was drawn while busy: redraw so "Open my packs" is enabled
   });
 }
 
@@ -168,6 +169,217 @@ function wireBattleShare(d) {
   const share = $("#battle-share-btn");
   if (share) share.addEventListener("click", () =>
     navigator.share({ title: "Rip Battle", text: `Battle me: ${battleTerms(d)}`, url: battleLink(d.id) }).catch(() => {}));
+}
+
+
+/* ---------- battle arena: every pack side by side, revealed one card at a time ----------
+   All of a player's packs are drawn up front (persisted, so a reload can't reroll). Cards then
+   open one row at a time, each row flipping together across the packs, with the same flip,
+   glow and sounds as a normal pack opening. Revealed cards are sent to the server as progress so
+   the opponent's columns show their cards, good hits included, as they are revealed. */
+const battleArenaKey = (id) => "ppo-battle-arena-" + id;
+function battleArena(id) {
+  const a = loadJSON(battleArenaKey(id), null);
+  return a && Array.isArray(a.packs) ? { packs: a.packs, row: a.row | 0, flipped: !!a.flipped, sent: a.sent | 0 } : { packs: [], row: 0, flipped: false, sent: 0 };
+}
+function saveBattleArena(id, a) { try { localStorage.setItem(battleArenaKey(id), JSON.stringify(a)); } catch { /* ignore */ } }
+const battleRows = (packs) => packs.reduce((m, p) => Math.max(m, p.cards.length), 0);
+const battleRevealedCount = (a) => a.packs.length ? a.row + (a.flipped ? 1 : 0) : 0;
+function battleCardLevel(c) {
+  const t = tier(c.rarity);
+  if (t >= 96 || c.value >= 150) return 3;
+  if (t >= 85 || c.value >= 25) return 2;
+  if (t >= 78 || c.value >= 20) return 1;
+  return 0;
+}
+const battleIsHit = (c) => c.value >= 20 || tier(c.rarity) >= 85;
+function battleCardObj(c, setId) { return { id: c.id, name: c.name, image: c.image, rarity: c.rarity, setId, localId: c.localId }; }
+
+/* One card slot. state: "back" (face down), "flip" (animate the flip now), "open" (already face up), "wait" (not dealt yet) */
+function battleSlotHTML(c, setId, set, state) {
+  if (!c) return '<div class="ba-slot empty" aria-hidden="true"></div>';
+  const open = state === "open" || state === "flip";
+  const lvl = open ? battleCardLevel(c) : 0;
+  const hit = open && battleIsHit(c);
+  const front = open ? cardFrontHTML(battleCardObj(c, setId), "low", true) : "";
+  return '<div class="ba-slot ' + state + (hit ? " hit" : "") + '" data-ba-slot>' +
+    '<div class="flip-card ba-flip' + (state === "open" || (state === "flip" && !B.anim) ? " flipped" : "") + (state === "flip" && B.anim ? " anim" : "") + (lvl ? " aura aura-" + lvl : "") + '">' +
+      '<div class="flip-inner">' +
+        '<div class="flip-side">' + cardBackHTML(set) + '</div>' +
+        '<div class="flip-side flip-front">' + front + '</div>' +
+      '</div>' +
+    '</div>' +
+    '<div class="ba-cap">' + (open
+      ? '<b class="ba-name">' + esc(c.name) + '</b><span class="ba-val' + (hit ? " hit" : "") + '">' + money(c.value) + (hit ? ' <em>HIT</em>' : "") + '</span>'
+      : '<span class="ba-hidden">' + (state === "wait" ? "" : "Tap to flip") + '</span>') + '</div>' +
+  '</div>';
+}
+
+/* A player's packs as columns. */
+function battleColumnsHTML(packs, opts) {
+  return '<div class="ba-cols" style="--cols:' + packs.length + '">' + packs.map((p, i) => {
+    const set = battleSetOf(p.setId);
+    const shown = p.cards.filter((c, j) => opts.revealedAt(i, j)).length;
+    const sub = p.cards.reduce((a, c, j) => a + (opts.revealedAt(i, j) ? c.value : 0), 0);
+    return '<div class="ba-col">' +
+      '<div class="ba-col-head"><b>Pack ' + (i + 1) + '</b><span>' + shown + '/' + p.cards.length + '</span></div>' +
+      p.cards.map((c, j) => battleSlotHTML(c, p.setId, set, opts.stateAt(i, j))).join("") +
+      '<div class="ba-col-foot">' + money(sub) + '</div>' +
+    '</div>';
+  }).join("") + '</div>';
+}
+const battleSetOf = (id) => findSet(id) || { id, serie: "" };
+
+function battleMyArenaHTML(d) {
+  const a = battleArena(d.id);
+  const me = d[d.you];
+  if (!a.packs.length) {
+    const legacy = battleOpened(d.id);
+    return '<div class="ba-start">' +
+      '<p class="hint">Open ' + d.packCount + ' free pack' + (d.packCount === 1 ? "" : "s") + ' of <b>' + esc(me.setName) + '</b>. Every pack sits side by side and the cards flip one row at a time, just like a normal pack opening. Battles are free: nothing is charged and nothing is paid out.</p>' +
+      (legacy.packs.length && !legacy.submitted ? '<p class="hint">Packs you already opened in the old battle screen will be reused.</p>' : "") +
+      '<button class="btn battle-cta" id="battle-start" type="button"' + (B.busy ? " disabled" : "") + '>' + (B.busy ? "Opening…" : 'Open my ' + d.packCount + ' pack' + (d.packCount === 1 ? "" : "s") + ' · FREE') + '</button>' +
+    '</div>';
+  }
+  const rows = battleRows(a.packs);
+  const done = a.row >= rows;
+  const revealed = (i, j) => j < a.row || (j === a.row && a.flipped);
+  const cols = battleColumnsHTML(a.packs, {
+    revealedAt: revealed,
+    stateAt: (i, j) => (j < a.row ? "open" : j === a.row ? (a.flipped ? "flip" : "back") : "wait"),
+  });
+  const total = a.packs.reduce((s, p, i) => s + p.cards.reduce((x, c, j) => x + (revealed(i, j) ? c.value : 0), 0), 0);
+  const hits = a.packs.reduce((s, p, i) => s + p.cards.filter((c, j) => revealed(i, j) && battleIsHit(c)).length, 0);
+  const label = done ? (B.busy ? "Locking in…" : "See results") : a.flipped ? (a.row + 1 >= rows ? "Finish ›" : "Next cards ›") : "Flip cards";
+  return '<div class="ba-progress"><span>Card row ' + Math.min(a.row + 1, rows) + ' of ' + rows + '</span><span>Revealed card value <b>' + money(total) + '</b>' + (hits ? ' · <b class="ba-hitcount">' + hits + ' good hit' + (hits === 1 ? "" : "s") + '</b>' : "") + '</span></div>' +
+    '<div class="ba-actions">' +
+      '<button class="btn battle-cta" id="battle-step" type="button">' + label + '</button>' +
+      (!done ? '<button class="btn secondary" id="battle-reveal-all" type="button">Reveal all</button>' : "") +
+    '</div>' +
+    cols;
+}
+
+async function battleStart(d) {
+  if (B.busy) return;
+  const me = d[d.you];
+  const set = findSet(me.setId);
+  if (!set) return;
+  B.busy = true; renderBattle();
+  try {
+    const legacy = battleOpened(d.id);
+    let packs = [];
+    if (legacy.packs.length === d.packCount) packs = legacy.packs;
+    else {
+      const cards = await fetchCardsForSet(set);
+      for (let k = 0; k < d.packCount; k++) {
+        const pulls = drawPack(set, cards);
+        await pricePulls(pulls);
+        if (set.id === "promovault") pulls.forEach((p, i) => { p.price = capVaultPrice(p.price, i, p.card); });
+        packs.push({ setId: set.id, cards: pulls.map((p) => ({
+          id: p.card.id, name: p.card.name, localId: p.card.localId || "",
+          image: imgUrl(p.card, "low"), rarity: p.card.rarity || "",
+          value: Math.round(cardValue(p.price, p.card.rarity, set.serie) * 100) / 100,
+        })) });
+      }
+    }
+    saveBattleArena(d.id, { packs, row: 0, flipped: false, sent: 0 });
+    if (typeof crinkle === "function") crinkle(0.7, 0.12);
+  } catch (e) { toast("Couldn't load that booster — try again."); console.error(e); }
+  B.busy = false; renderBattle();
+}
+
+/* progress: send the cards revealed so far (idempotent, retried on the next step) */
+let battleProgressBusy = false;
+async function battleSendProgress(d) {
+  if (battleProgressBusy) return;
+  const a = battleArena(d.id);
+  const revealed = battleRevealedCount(a);
+  if (!a.packs.length || revealed <= a.sent) return;
+  battleProgressBusy = true;
+  try {
+    const packs = a.packs.map((p) => ({ setId: p.setId, cards: p.cards.filter((c, j) => j < a.row || (j === a.row && a.flipped)) }));
+    await battleApi('/api/battles/' + d.id + '/progress', { method: "POST", body: JSON.stringify({ revealed, packs }) });
+    const cur = battleArena(d.id); cur.sent = Math.max(cur.sent, revealed); saveBattleArena(d.id, cur);
+  } catch { /* retried on the next reveal */ }
+  battleProgressBusy = false;
+}
+
+function battleFlipRow(d) {
+  const a = battleArena(d.id);
+  if (!a.packs.length || a.flipped || a.row >= battleRows(a.packs)) return;
+  a.flipped = true; saveBattleArena(d.id, a);
+  B.anim = true; renderBattle(); B.anim = false;
+  const rowCards = a.packs.map((p) => p.cards[a.row]).filter(Boolean);
+  const best = rowCards.reduce((m, c) => Math.max(m, battleCardLevel(c)), 0);
+  if (typeof crinkle === "function") crinkle(0.25, 0.05);
+  if (typeof chime === "function" && (best >= 2 || rowCards.some(battleIsHit))) chime(best + 1);
+  battleSendProgress(d);
+}
+function battleNextRow(d) {
+  const a = battleArena(d.id);
+  if (!a.flipped) return;
+  a.row++; a.flipped = false; saveBattleArena(d.id, a);
+  renderBattle();
+  if (a.row >= battleRows(a.packs)) battleFinishMine(d);
+}
+function battleRevealAll(d) {
+  const a = battleArena(d.id);
+  if (!a.packs.length) return;
+  a.row = battleRows(a.packs); a.flipped = false; saveBattleArena(d.id, a);
+  renderBattle();
+  battleSendProgress(d).then(() => battleFinishMine(d));
+}
+function battleStep(d) {
+  const a = battleArena(d.id);
+  if (!a.packs.length) return;
+  if (a.row >= battleRows(a.packs)) { battleFinishMine(d); return; }
+  if (!a.flipped) battleFlipRow(d); else battleNextRow(d);
+}
+async function battleFinishMine(d) {
+  const a = battleArena(d.id);
+  if (!a.packs.length || a.row < battleRows(a.packs)) return;
+  await battleSendProgress(d);
+  const st = battleOpened(d.id);
+  st.packs = a.packs; saveBattleOpened(d.id, st);
+  await battleSubmit(d);
+}
+
+function battleMineDoneHTML(d) {
+  const me = d[d.you];
+  const packs = me.packs || battleArena(d.id).packs;
+  const other = d[d.you === "creator" ? "opponent" : "creator"];
+  return `<p class="hint">🔒 Your result is locked in: <b>${money(me.total)}</b>. ${other ? "Waiting for " + esc(other.name) + " to finish — their cards appear here as they reveal them." : "Waiting for an opponent to join."}</p>` +
+    battleColumnsHTML(packs, { revealedAt: () => true, stateAt: () => "open" });
+}
+
+/* Opponent side, live: their columns with the cards they have revealed so far. */
+function battleOpponentLiveHTML(d) {
+  const other = d.you === "creator" ? "opponent" : "creator";
+  const them = d.you ? d[other] : null;
+  if (!d.you) return "";
+  if (!them) return '<p class="hint ba-wait">Waiting for an opponent to join. Send them the link above.</p>';
+  const live = them.live;
+  const packs = live && Array.isArray(live.packs) && live.packs.some((p) => p.cards && p.cards.length) ? live.packs : null;
+  if (!packs) return '<p class="hint ba-wait">' + esc(them.name) + ' hasn’t revealed any cards yet.</p>';
+  const cols = battleColumnsHTML(packs.map((p) => ({ setId: p.setId, cards: p.cards || [] })), { revealedAt: () => true, stateAt: () => "open" });
+  const shown = packs.reduce((s, p) => s + p.cards.length, 0);
+  const hits = packs.reduce((s, p) => s + p.cards.filter(battleIsHit).length, 0);
+  return '<div class="ba-progress"><span>' + esc(them.name) + ' · ' + shown + ' card' + (shown === 1 ? "" : "s") + ' revealed' + (them.state === "done" ? " · finished opening" : "") + '</span>' + (hits ? '<span><b class="ba-hitcount">' + hits + ' good hit' + (hits === 1 ? "" : "s") + '</b></span>' : "") + '</div>' + cols;
+}
+
+/* Final side-by-side comparison: both players, all packs, all cards. */
+function battleFinalHTML(d) {
+  const sides = ["creator", "opponent"].filter((w) => d[w] && d[w].packs);
+  return '<div class="ba-final">' + sides.map((w) => {
+    const p = d[w];
+    const won = d.winner === w;
+    const best = p.packs.flatMap((pk) => pk.cards).sort((a, b) => b.value - a.value)[0];
+    return '<section class="panel battle-card ba-side' + (won ? " won" : "") + '">' +
+      '<div class="ba-side-head"><h3>' + (won ? "🏆 " : "") + esc(p.name) + (d.you === w ? " (you)" : "") + '</h3><span class="battle-total">' + money(p.total) + '</span></div>' +
+      (best ? '<p class="ba-best">Best hit: <b>' + esc(best.name) + '</b> · ' + money(best.value) + '</p>' : "") +
+      battleColumnsHTML(p.packs, { revealedAt: () => true, stateAt: () => "open" }) +
+    '</section>';
+  }).join("") + '</div>';
 }
 
 /* ---------- opening (local packs persisted per pack — no rerolls) ---------- */
@@ -368,7 +580,7 @@ function battleJoinHTML(d) {
   return `<section class="panel battle-card">
     <h3>${esc(d.creator.name)} challenged you!</h3>
     <p class="hint">${esc(battleTerms(d))}. Open whenever — ${esc(d.creator.name)}'s total stays
-    sealed until you've both finished, then you can watch each other's opens.</p>
+    sealed until you've both finished. You'll see each other's cards as they are revealed.</p>
     <label class="battle-field"><span>Your name</span>
       <input id="battle-join-name" maxlength="20" autocomplete="off" placeholder="Your name" value="${esc(myBattleName())}"></label>
     ${d.mode === "same"
@@ -409,11 +621,11 @@ function renderBattleRoom(root, d) {
   if (finished) {
     banner = d.winner === "draw"
       ? `<div class="battle-banner draw">🤝 Dead heat — ${money(d.creator.total)} vs ${money(d.opponent.total)}. It's a draw!</div>`
-      : `<div class="battle-banner win">🏆 ${esc(d[d.winner].name)} wins ${money(d.creator.total)} to ${money(d.opponent.total)}!</div>`;
+      : `<div class="battle-banner win">🏆 ${esc(d[d.winner].name)} wins with ${money(d[d.winner].total)} in cards to ${money(d[d.winner === "creator" ? "opponent" : "creator"].total)}!</div>`;
   } else if (d.status === "expired") banner = `<div class="battle-banner">⏰ This battle expired (7 days). Start a fresh one below.</div>`;
   else if (d.status === "cancelled") banner = `<div class="battle-banner">This battle was cancelled.</div>`;
-  else if (!d.opponent) banner = `<div class="battle-banner">⏳ Waiting for your opponent — send them the link. You can rip your packs now; totals stay sealed.</div>`;
-  else if (iAmDone) banner = `<div class="battle-banner">🔒 Your result is locked in. Waiting for ${esc(d[d.you === "creator" ? "opponent" : "creator"].name)} — you'll both see everything once they're done.</div>`;
+  else if (!d.opponent) banner = `<div class="battle-banner">⏳ Waiting for your opponent — send them the link. You can open your packs now; totals stay sealed.</div>`;
+  else if (iAmDone) banner = `<div class="battle-banner">🔒 Your result is locked in. Waiting for ${esc(d[d.you === "creator" ? "opponent" : "creator"].name)} — their cards show up beside yours as they reveal them. Totals are revealed once they're done.</div>`;
 
   root.innerHTML = `
   <div class="battle-layout">
@@ -433,13 +645,12 @@ function renderBattleRoom(root, d) {
     ${!d.you && !d.opponent && d.status === "waiting" ? battleJoinHTML(d) : ""}
     ${!d.you && d.opponent && !finished ? `<section class="panel battle-card"><h3>This battle is full</h3>
       <p class="hint">${esc(d.creator.name)} vs ${esc(d.opponent.name)} — results and chat open to spectators once both finish.</p></section>` : ""}
-    ${d.you && !iAmDone && (d.status === "waiting" || d.status === "active") ? battleOpeningHTML(d) : ""}
-    ${d.you && iAmDone && !finished && me.packs ? `<section class="panel battle-card"><h3>Your packs (sealed from your opponent)</h3>
-      ${me.packs.map((p, i) => battlePackGrid(p, "Pack " + (i + 1))).join("")}</section>` : ""}
+    ${d.you && !finished && (d.status === "waiting" || d.status === "active") ? `<div class="ba-arena">
+      <section class="panel battle-card ba-pane"><h3>You · ${esc(me.name)}</h3>${iAmDone ? battleMineDoneHTML(d) : battleMyArenaHTML(d)}</section>
+      <section class="panel battle-card ba-pane"><h3>Opponent${d[d.you === "creator" ? "opponent" : "creator"] ? " · " + esc(d[d.you === "creator" ? "opponent" : "creator"].name) : ""}</h3>${battleOpponentLiveHTML(d)}</section>
+    </div>` : ""}
+    ${finished ? battleFinalHTML(d) : ""}
     ${finished ? battleReplayHTML(d) : ""}
-    ${finished ? ["creator", "opponent"].map((w) => `<section class="panel battle-card">
-      <h3>${esc(d[w].name)}'s packs · ${money(d[w].total)}</h3>
-      ${d[w].packs.map((p, i) => battlePackGrid(p, "Pack " + (i + 1))).join("")}</section>`).join("") : ""}
     ${d.you || finished ? battleChatHTML(d) : ""}
   </div>`;
 
@@ -447,10 +658,15 @@ function renderBattleRoom(root, d) {
   wireBattleJoin(d);
   wireBattleChat(d);
   if (finished) wireBattleReplay(d);
-  const rip = $("#battle-rip");
-  if (rip) rip.addEventListener("click", () => battleRipNext(d));
-  const submit = $("#battle-submit");
-  if (submit) submit.addEventListener("click", () => battleSubmit(d));
+  const start = $("#battle-start");
+  if (start) start.addEventListener("click", () => battleStart(d));
+  const step = $("#battle-step");
+  if (step) step.addEventListener("click", () => battleStep(d));
+  const rall = $("#battle-reveal-all");
+  if (rall) rall.addEventListener("click", () => battleRevealAll(d));
+  root.querySelectorAll(".ba-pane .ba-slot.back").forEach((el) => el.addEventListener("click", () => battleStep(d)));
+  // resumed after a reload with everything revealed but not yet submitted
+  if (d.you && !iAmDone && !finished) { const a = battleArena(d.id); if (a.packs.length && a.row >= battleRows(a.packs) && !B.busy) setTimeout(() => battleFinishMine(d), 50); }
   const cancel = $("#battle-cancel");
   if (cancel) cancel.addEventListener("click", async () => {
     if (!(await appConfirm("Cancel this battle? The link will stop working.", "Cancel battle", "Keep it"))) return;
@@ -543,6 +759,9 @@ function renderBattle() {
   const typing = active && (active.id === "battle-chat-input" || active.id === "battle-join-name");
   const draft = typing ? active.value : null;
   renderBattleRoom(root, B.data);
+  // play the flip: the freshly flipped row starts face down, then turns over on the next frame
+  const anims = root.querySelectorAll(".ba-flip.anim");
+  if (anims.length) requestAnimationFrame(() => requestAnimationFrame(() => anims.forEach((el) => el.classList.add("flipped"))));
   if (typing) {
     const el = document.getElementById(active.id);
     if (el) { el.value = draft; el.focus(); }

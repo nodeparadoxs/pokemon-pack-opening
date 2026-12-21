@@ -19,7 +19,7 @@ import SETS_DATA from "../data/sets.json";
 import { maskProfanity, usernameIsClean, containsLink, LINK_MESSAGE } from "../shared/filter.js";
 import { capLowRarity, unpricedFloor, pocketValue, isDigitalSetId, SELL_RATE } from "../shared/pricing.js";
 import { isTestUnlimited, saveDecision } from "../shared/progress.js";
-import { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, validBattleName, cleanBattleName,
+import { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, BATTLE_HIT_MIN, validBattleName, cleanBattleName,
   validateBattleResult, battleWinner, battleHitAnnouncements } from "../shared/battle.js";
 /* Host test account ("king"): free packs client-side through 2026-12-26 ET
    and excluded from leaderboard standings while active. See progress.js. */
@@ -633,6 +633,18 @@ function ensureBattleTables(env) {
   }
   return battleTablesReady;
 }
+/* Live progress (cards revealed so far) so the other player sees good hits as they happen. */
+let battleProgressReady = null;
+function ensureBattleProgress(env) {
+  if (!battleProgressReady) {
+    battleProgressReady = (async () => {
+      for (const col of ["creator_progress", "opponent_progress"]) {
+        try { await env.DB.prepare("ALTER TABLE battles ADD COLUMN " + col + " TEXT").run(); } catch { /* already there */ }
+      }
+    })().catch((e) => { battleProgressReady = null; throw e; });
+  }
+  return battleProgressReady;
+}
 const battleSetOk = (setId) => {
   const s = SETS_DATA.find((x) => x.id === setId);
   return s && s.serie !== "tcgp" ? s : null; // Pocket is digital-only, never in pack pools
@@ -675,9 +687,11 @@ function battlePublic(row, role) {
     return {
       name, setId: row[who + "_set_id"], setName: battleSetName(row[who + "_set_id"]),
       state: done ? "done" : "opening",
-      // sealed until both submitted: only your own cards/total come back
+      // totals stay sealed until both submitted (nobody learns the score to beat);
+      // the cards themselves are shared live as each player reveals them
       total: finished || mine ? row[who + "_total"] : null,
       packs: (finished || mine) && row[who + "_result"] ? JSON.parse(row[who + "_result"]) : null,
+      live: !mine && !finished && row[who + "_progress"] ? JSON.parse(row[who + "_progress"]) : null,
     };
   };
   return {
@@ -695,7 +709,7 @@ async function battleCreate(request, env) {
   const nameErr = battleNameError(body.name);
   if (nameErr) return err(nameErr);
   const packCount = Number(body.packCount);
-  if (!BATTLE_PACK_COUNTS.includes(packCount)) return err("Pick 1, 5 or 10 packs.");
+  if (!BATTLE_PACK_COUNTS.includes(packCount)) return err("Pick 1, 3 or 5 packs.");
   const mode = BATTLE_MODES.includes(body.mode) ? body.mode : null;
   if (!mode) return err("Pick same booster or pick your own.");
   const set = battleSetOk(cleanText(body.setId, 40));
@@ -748,6 +762,7 @@ async function battleFinishAnnounce(env, row) {
   for (const who of ["creator", "opponent"]) {
     const packs = JSON.parse(row[who + "_result"] || "[]");
     for (const hit of battleHitAnnouncements(packs)) {
+      if (row[who + "_progress"] && Number(hit.value) >= BATTLE_HIT_MIN) continue; // already announced live as it was revealed
       await battleSystem(env, row.id,
         `🔥 ${row[who + "_name"]} pulled ${hit.name}${hit.rarity ? ` (${hit.rarity})` : ""} — $${Number(hit.value).toFixed(2)} in pack ${hit.pack}!`,
         { card: hit.name, rarity: hit.rarity, value: hit.value, image: hit.image, pack: hit.pack, player: row[who + "_name"] });
@@ -759,6 +774,56 @@ async function battleFinishAnnounce(env, row) {
     ? `🤝 Dead heat — ${row.creator_name} ${money2(row.creator_total)} vs ${row.opponent_name} ${money2(row.opponent_total)}. It's a draw!`
     : `🏆 ${row[w + "_name"]} wins ${money2(row.creator_total)} to ${money2(row.opponent_total)}!`,
     { winner: w, creatorTotal: row.creator_total, opponentTotal: row.opponent_total });
+}
+/* POST /api/battles/:id/progress {revealed, packs:[{setId, cards:[...]}]}
+   Stores the cards this player has revealed so far (validated like a result, but may be partial)
+   and announces good hits ($20+) to the battle chat as they are revealed. Never touches totals. */
+async function battleProgress(request, env, id) {
+  const body = await readJSON(request);
+  if (!body) return err("Invalid progress.", 413);
+  const row = await battleRow(env, id);
+  if (!row) return err("Battle not found.", 404);
+  const role = await battleRole(request, row);
+  if (!role) return err("Only the two players can report progress.", 403);
+  if (["cancelled", "expired"].includes(row.status)) return err("This battle is over.", 410);
+  if (row[role + "_done_at"]) return json({ ok: true, ignored: true });
+  const packs = Array.isArray(body.packs) ? body.packs : null;
+  if (!packs || packs.length > row.pack_count) return err("Bad progress.", 422);
+  const revealed = Math.max(0, Math.min(500, Math.floor(Number(body.revealed) || 0)));
+  // validate the revealed cards with the same rules as a result; empty columns (nothing revealed yet) are allowed
+  const idx = packs.map((p, i) => i).filter((i) => packs[i] && Array.isArray(packs[i].cards) && packs[i].cards.length);
+  const clean = packs.map((p) => ({ setId: String((p && p.setId) || ""), cards: [] }));
+  if (idx.length) {
+    const sub = validateBattleResult(idx.map((i) => packs[i]), { packCount: row.pack_count, expectedSetId: row[role + "_set_id"] });
+    let res = sub;
+    if (sub.error) {
+      // a battle is 1, 3 or 5 packs, so validating a subset can fail the count check: pad with copies instead
+      const padded = idx.map((i) => packs[i]);
+      while (padded.length < row.pack_count) padded.push(packs[idx[0]]);
+      res = validateBattleResult(padded, { packCount: row.pack_count, expectedSetId: row[role + "_set_id"] });
+      if (res.error) return err(res.error, 422);
+    }
+    idx.forEach((i, k) => { clean[i] = { setId: res.packs[k].setId, cards: res.packs[k].cards }; });
+  }
+  const prev = row[role + "_progress"] ? JSON.parse(row[role + "_progress"]) : null;
+  if (prev && prev.revealed > revealed) return json({ ok: true, stale: true });
+  await env.DB.prepare("UPDATE battles SET " + role + "_progress = ?2 WHERE id = ?1")
+    .bind(id, JSON.stringify({ revealed, packs: clean })).run();
+  // good hits: announce each newly revealed card worth $20+, once
+  const seen = new Set();
+  if (prev) (prev.packs || []).forEach((p, i) => (p.cards || []).forEach((c, j) => seen.add(i + ":" + j)));
+  let posted = 0;
+  for (let i = 0; i < clean.length && posted < 6; i++) {
+    const cards = clean[i].cards || [];
+    for (let j = 0; j < cards.length && posted < 6; j++) {
+      const c = cards[j];
+      if (seen.has(i + ":" + j) || !(Number(c.value) >= BATTLE_HIT_MIN)) continue;
+      posted++;
+      await battleSystem(env, id, "\u{1F525} " + row[role + "_name"] + " just pulled " + c.name + (c.rarity ? " (" + c.rarity + ")" : "") + " \u2014 $" + Number(c.value).toFixed(2) + " in pack " + (i + 1) + "!",
+        { card: c.name, rarity: c.rarity, value: c.value, image: c.image, pack: i + 1, player: row[role + "_name"], live: true });
+    }
+  }
+  return json({ ok: true });
 }
 async function battleResult(request, env, id) {
   const body = await readJSON(request);
@@ -855,14 +920,15 @@ async function api(request, env) {
   if (p === "/api/login" && m === "POST") return login(request, env);
   if (p === "/api/logout" && m === "POST") return logout(request, env);
   if (p === "/api/chat" && m === "GET") return chatList(request, env);
-  if (p === "/api/battles" && m === "POST") { await ensureBattleTables(env); return battleCreate(request, env); }
-  const bm = p.match(/^\/api\/battles\/([a-f0-9]{18})(\/(join|result|cancel|messages))?$/);
+  if (p === "/api/battles" && m === "POST") { await ensureBattleTables(env); await ensureBattleProgress(env); return battleCreate(request, env); }
+  const bm = p.match(/^\/api\/battles\/([a-f0-9]{18})(\/(join|result|cancel|messages|progress))?$/);
   if (bm) {
-    await ensureBattleTables(env);
+    await ensureBattleTables(env); await ensureBattleProgress(env);
     const [, bid, , action] = bm;
     if (!action && m === "GET") return battleGet(request, env, bid);
     if (action === "join" && m === "POST") return battleJoin(request, env, bid);
     if (action === "result" && m === "POST") return battleResult(request, env, bid);
+    if (action === "progress" && m === "POST") return battleProgress(request, env, bid);
     if (action === "cancel" && m === "POST") return battleCancel(request, env, bid);
     if (action === "messages" && m === "GET") return battleMessages(request, env, bid);
     if (action === "messages" && m === "POST") return battleMessagePost(request, env, bid);
