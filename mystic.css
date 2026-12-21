@@ -354,7 +354,7 @@ body.sheet-open{overflow:hidden}
 .battle-player.you{border-color:rgba(26,107,255,.55)}
 .battle-player.won{border-color:rgba(245,179,1,.65)}
 .battle-player-label{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
-.battle-player b{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.battle-player b{font-size:17px;overflow-wrap:anywhere;line-height:1.2}
 .battle-player small{color:var(--muted)}
 .battle-total{font-size:20px;font-weight:800;color:var(--gold)}
 .battle-sealed{color:var(--muted);font-weight:600}
@@ -402,3 +402,61 @@ body.sheet-open{overflow:hidden}
   .battle-share{flex-wrap:wrap}
   .battle-share input{flex:1 1 100%}
 }
+
+/* ---------- Rip Battle arena: packs side by side, cards flip one row at a time ---------- */
+.battle-layout:has(.ba-arena),.battle-layout:has(.ba-final){max-width:1240px}
+.ba-arena{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.ba-final{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+.ba-pane h3,.ba-side h3{font-size:16px}
+.ba-side.won{border-color:rgba(245,179,1,.7);box-shadow:0 0 0 2px rgba(245,179,1,.25)}
+.ba-side-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.ba-best{margin:0 0 10px;color:var(--muted);font-size:13px}
+.ba-best b{color:var(--text)}
+.ba-progress{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13px;color:var(--muted);margin:4px 0 10px}
+.ba-progress b{color:var(--text)}
+.ba-hitcount{color:var(--gold)!important}
+.ba-cols{display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));gap:10px;align-items:start}
+.ba-col{display:flex;flex-direction:column;gap:8px;min-width:0;background:#111418;border:1px solid var(--line);border-radius:12px;padding:8px}
+.ba-col-head{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.05em}
+.ba-col-head b{color:var(--text)}
+.ba-col-foot{text-align:center;font-weight:800;color:var(--gold);font-size:14px;font-variant-numeric:tabular-nums}
+.ba-slot{display:flex;flex-direction:column;gap:4px;min-width:0}
+.ba-slot.empty{display:none}
+.ba-flip{width:100%!important;aspect-ratio:63/88;cursor:default}
+.ba-slot.back .ba-flip{cursor:pointer}
+.ba-slot.wait .ba-flip{opacity:.28;filter:grayscale(.6)}
+.ba-slot.back .ba-flip{animation:ba-pulse 2.2s ease-in-out infinite}
+@keyframes ba-pulse{50%{filter:drop-shadow(0 0 10px rgba(125,177,255,.55))}}
+.ba-flip.anim .flip-inner{animation:none}
+.ba-slot .flip-side{border-radius:8px}
+.ba-slot.hit .ba-flip{filter:drop-shadow(0 0 14px rgba(245,179,1,.75))}
+.ba-cap{min-height:34px;display:flex;flex-direction:column;align-items:center;text-align:center;line-height:1.2}
+.ba-name{font-size:12px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ba-val{font-size:12px;font-weight:800;color:var(--muted);font-variant-numeric:tabular-nums}
+.ba-val.hit{color:var(--gold)}
+.ba-val em{font-style:normal;font-size:10px;background:rgba(245,179,1,.18);border:1px solid rgba(245,179,1,.6);border-radius:4px;padding:0 4px;margin-left:2px}
+.ba-hidden{font-size:11px;color:var(--faint)}
+.ba-actions{display:flex;gap:10px;margin:4px 0 12px;flex-wrap:wrap}
+.ba-actions .battle-cta{flex:1;margin-top:0}
+.ba-actions .btn.secondary{min-height:44px}
+.ba-wait{padding:18px;text-align:center;border:1px dashed var(--line);border-radius:12px}
+.ba-start .battle-cta{margin-top:10px}
+@media (max-width:900px){
+  .ba-arena,.ba-final{grid-template-columns:1fr}
+}
+@media (max-width:640px){
+  .ba-cols{gap:6px}
+  .ba-col{padding:5px;gap:6px;border-radius:9px}
+  .ba-col-head{font-size:10px}
+  .ba-name,.ba-val{font-size:10px}
+  .ba-cap{min-height:28px}
+  .ba-cols[style*="--cols:5"] .ba-name{display:none}
+  .ba-pane,.ba-side{padding:12px}
+}
+@media (prefers-reduced-motion:reduce){.ba-slot.back .ba-flip{animation:none}}
+@media (max-width:480px){.battle-players{gap:6px}.battle-player{padding:10px}.battle-player b{font-size:15px}.battle-player small{font-size:12px}}
+}
+@media (max-width:480px){.ba-cols[style*="--cols:5"] .ba-hidden{font-size:0}.ba-cols[style*="--cols:5"] .ba-hidden::after{content:"Tap";font-size:9px}}
+/* a single-pack battle column stays card-sized instead of stretching across the pane */
+.ba-cols[style*="--cols:1"]{grid-template-columns:minmax(0,240px);justify-content:center}
+@media (max-width:640px){.ba-cols[style*="--cols:1"]{grid-template-columns:minmax(0,190px)}}

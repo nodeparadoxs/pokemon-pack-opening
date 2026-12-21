@@ -7,7 +7,9 @@ import { validBattleName, battleTotal, packTotal, battleWinner,
 const card = (value, name = "Card") => ({ id: "base1-4", name, image: "https://assets.tcgdex.net/en/base/base1/4/low.webp", rarity: "Rare", value });
 const pack = (values, setId = "base1") => ({ setId, cards: values.map((v) => card(v)) });
 
-test("pack counts are 1/5/10", () => assert.deepEqual(BATTLE_PACK_COUNTS, [1, 5, 10]));
+test("pack counts are 1/3/5", () => assert.deepEqual(BATTLE_PACK_COUNTS, [1, 3, 5]));
+test("legacy 10-pack battles can still submit", () => { const r = validateBattleResult(Array.from({length:10},()=>pack([1])), { packCount: 10, expectedSetId: "base1" }); assert.equal(r.packs.length, 10); });
+test("3-pack results validate", () => { const r = validateBattleResult([pack([1]),pack([2]),pack([3])], { packCount: 3, expectedSetId: "base1" }); assert.equal(r.total, 6); });
 
 test("guest names 2-20 clean chars", () => {
   assert.equal(validBattleName("King"), null);
