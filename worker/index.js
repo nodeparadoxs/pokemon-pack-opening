@@ -19,6 +19,8 @@ import SETS_DATA from "../data/sets.json";
 import { maskProfanity, usernameIsClean, containsLink, LINK_MESSAGE } from "../shared/filter.js";
 import { capLowRarity, unpricedFloor, pocketValue, isDigitalSetId, SELL_RATE } from "../shared/pricing.js";
 import { isTestUnlimited, saveDecision } from "../shared/progress.js";
+import { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, validBattleName, cleanBattleName,
+  validateBattleResult, battleWinner, battleHitAnnouncements } from "../shared/battle.js";
 /* Host test account ("king"): free packs client-side through 2026-12-26 ET
    and excluded from leaderboard standings while active. See progress.js. */
 const userPayload = (username) => ({ username, testUnlimited: isTestUnlimited(username) });
@@ -602,6 +604,240 @@ async function deleteAccount(request, env, user) {
   return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
 }
 
+/* ---------- Rip Battle: 1v1 free-pack battles over a share link ----------
+   Creator picks 1/5/10 packs, same booster for both or each their own.
+   Packs are drawn client-side with the free-play odds/pricing (trust model:
+   values are sanity-capped and totals recomputed here, but a modified
+   client could fabricate pulls — same honesty bar as the rest of the site;
+   nothing of value rides on it). Fairness sealing: neither side's cards or
+   total leave the server until BOTH have submitted, and system good-hit /
+   winner announcements post only then, so nobody learns the score to beat.
+   Player identity = a per-battle token (sha256 at rest, like sessions). */
+let battleTablesReady = null;
+function ensureBattleTables(env) {
+  if (!battleTablesReady) {
+    battleTablesReady = (async () => {
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS battles (
+        id TEXT PRIMARY KEY, pack_count INTEGER NOT NULL, mode TEXT NOT NULL, set_id TEXT,
+        creator_name TEXT NOT NULL, creator_set_id TEXT NOT NULL, creator_token_hash TEXT NOT NULL,
+        creator_result TEXT, creator_total REAL, creator_done_at INTEGER,
+        opponent_name TEXT, opponent_set_id TEXT, opponent_token_hash TEXT,
+        opponent_result TEXT, opponent_total REAL, opponent_done_at INTEGER,
+        status TEXT NOT NULL, announced INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, finished_at INTEGER)`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS battle_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, battle_id TEXT NOT NULL, kind TEXT NOT NULL,
+        sender TEXT, text TEXT NOT NULL, meta TEXT, created_at INTEGER NOT NULL)`).run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS battle_messages_battle ON battle_messages(battle_id, id)").run();
+    })().catch((e) => { battleTablesReady = null; throw e; });
+  }
+  return battleTablesReady;
+}
+const battleSetOk = (setId) => {
+  const s = SETS_DATA.find((x) => x.id === setId);
+  return s && s.serie !== "tcgp" ? s : null; // Pocket is digital-only, never in pack pools
+};
+const battleSetName = (setId) => { const s = SETS_DATA.find((x) => x.id === setId); return s ? s.name : setId; };
+function battleNameError(raw) {
+  const bad = validBattleName(raw);
+  if (bad) return bad;
+  if (!usernameIsClean(cleanBattleName(raw))) return "That name isn't allowed — please choose another.";
+  return null;
+}
+async function battleRow(env, id) {
+  if (!/^[a-f0-9]{18}$/.test(String(id || ""))) return null;
+  let row = await env.DB.prepare("SELECT * FROM battles WHERE id = ?1").bind(id).first();
+  if (row && !["finished", "cancelled", "expired"].includes(row.status) && now() > row.expires_at) {
+    await env.DB.prepare("UPDATE battles SET status = 'expired' WHERE id = ?1 AND status NOT IN ('finished','cancelled','expired')").bind(id).run();
+    row = { ...row, status: "expired" };
+  }
+  return row || null;
+}
+async function battleRole(request, row) {
+  const tok = request.headers.get("X-Battle-Token") || "";
+  if (!/^[a-f0-9]{64}$/.test(tok)) return null;
+  const hash = await sha256(tok);
+  if (timingSafeEqual(hash, row.creator_token_hash)) return "creator";
+  if (row.opponent_token_hash && timingSafeEqual(hash, row.opponent_token_hash)) return "opponent";
+  return null;
+}
+async function battleSystem(env, battleId, text, meta) {
+  await env.DB.prepare("INSERT INTO battle_messages (battle_id, kind, sender, text, meta, created_at) VALUES (?1, 'system', NULL, ?2, ?3, ?4)")
+    .bind(battleId, text, meta ? JSON.stringify(meta) : null, now()).run();
+}
+function battlePublic(row, role) {
+  const finished = row.status === "finished";
+  const side = (who) => {
+    const name = row[who + "_name"];
+    if (!name) return null;
+    const done = !!row[who + "_done_at"];
+    const mine = role === who;
+    return {
+      name, setId: row[who + "_set_id"], setName: battleSetName(row[who + "_set_id"]),
+      state: done ? "done" : "opening",
+      // sealed until both submitted: only your own cards/total come back
+      total: finished || mine ? row[who + "_total"] : null,
+      packs: (finished || mine) && row[who + "_result"] ? JSON.parse(row[who + "_result"]) : null,
+    };
+  };
+  return {
+    id: row.id, packCount: row.pack_count, mode: row.mode,
+    setId: row.set_id, setName: row.set_id ? battleSetName(row.set_id) : null,
+    status: row.status, you: role, createdAt: row.created_at, expiresAt: row.expires_at,
+    finishedAt: row.finished_at,
+    creator: side("creator"), opponent: side("opponent"),
+    winner: finished ? battleWinner(row.creator_total, row.opponent_total) : null,
+  };
+}
+async function battleCreate(request, env) {
+  const body = await readJSON(request);
+  if (!body) return err("Invalid request.");
+  const nameErr = battleNameError(body.name);
+  if (nameErr) return err(nameErr);
+  const packCount = Number(body.packCount);
+  if (!BATTLE_PACK_COUNTS.includes(packCount)) return err("Pick 1, 5 or 10 packs.");
+  const mode = BATTLE_MODES.includes(body.mode) ? body.mode : null;
+  if (!mode) return err("Pick same booster or pick your own.");
+  const set = battleSetOk(cleanText(body.setId, 40));
+  if (!set) return err("Pick a booster.");
+  if (await limited(env, "battle-create:" + await sha256(ipOf(request)), 20, 3600))
+    return err("Too many battles from this network — try again later.", 429);
+  const id = randomToken(9), token = randomToken(), t = now();
+  const name = cleanBattleName(body.name);
+  await env.DB.prepare(`INSERT INTO battles (id, pack_count, mode, set_id, creator_name, creator_set_id,
+      creator_token_hash, status, created_at, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'waiting', ?8, ?9)`)
+    .bind(id, packCount, mode, mode === "same" ? set.id : null, name, set.id, await sha256(token), t, t + BATTLE_TTL_MS).run();
+  await battleSystem(env, id, `${name} created a ${packCount}-pack battle — ` +
+    (mode === "same" ? `both rip ${set.name}.` : `${name} is ripping ${set.name}; challenger picks their own booster.`) +
+    " Highest total value wins. Boosters are free.");
+  const row = await battleRow(env, id);
+  return json({ ok: true, token, role: "creator", battle: battlePublic(row, "creator") });
+}
+async function battleGet(request, env, id) {
+  const row = await battleRow(env, id);
+  if (!row) return err("Battle not found — the link may be wrong.", 404);
+  return json({ ok: true, battle: battlePublic(row, await battleRole(request, row)) });
+}
+async function battleJoin(request, env, id) {
+  const body = await readJSON(request);
+  if (!body) return err("Invalid request.");
+  const row = await battleRow(env, id);
+  if (!row) return err("Battle not found — the link may be wrong.", 404);
+  if (row.status === "cancelled") return err("This battle was cancelled.", 410);
+  if (row.status === "expired") return err("This battle expired (7 days). Ask for a fresh link.", 410);
+  if (row.opponent_name) return err("This battle already has two players.", 409);
+  const nameErr = battleNameError(body.name);
+  if (nameErr) return err(nameErr);
+  const setId = row.mode === "same" ? row.set_id : cleanText(body.setId, 40);
+  const set = battleSetOk(setId);
+  if (!set) return err("Pick your booster.");
+  if (await limited(env, "battle-join:" + await sha256(ipOf(request)), 30, 3600))
+    return err("Too many join attempts — try again later.", 429);
+  const token = randomToken(), name = cleanBattleName(body.name);
+  const res = await env.DB.prepare(`UPDATE battles SET opponent_name = ?2, opponent_set_id = ?3,
+      opponent_token_hash = ?4, status = 'active' WHERE id = ?1 AND opponent_name IS NULL AND status = 'waiting'`)
+    .bind(id, name, set.id, await sha256(token)).run();
+  if (!res.meta || !res.meta.changes) return err("This battle already has two players.", 409);
+  await battleSystem(env, id, `${name} joined, ripping ${set.name}. Good luck — highest total wins!`);
+  return json({ ok: true, token, role: "opponent", battle: battlePublic(await battleRow(env, id), "opponent") });
+}
+async function battleFinishAnnounce(env, row) {
+  // conditional claim so a race can't double-post hits/winner
+  const claim = await env.DB.prepare("UPDATE battles SET announced = 1 WHERE id = ?1 AND announced = 0").bind(row.id).run();
+  if (!claim.meta || !claim.meta.changes) return;
+  for (const who of ["creator", "opponent"]) {
+    const packs = JSON.parse(row[who + "_result"] || "[]");
+    for (const hit of battleHitAnnouncements(packs)) {
+      await battleSystem(env, row.id,
+        `🔥 ${row[who + "_name"]} pulled ${hit.name}${hit.rarity ? ` (${hit.rarity})` : ""} — $${Number(hit.value).toFixed(2)} in pack ${hit.pack}!`,
+        { card: hit.name, rarity: hit.rarity, value: hit.value, image: hit.image, pack: hit.pack, player: row[who + "_name"] });
+    }
+  }
+  const w = battleWinner(row.creator_total, row.opponent_total);
+  const money2 = (n) => "$" + Number(n || 0).toFixed(2);
+  await battleSystem(env, row.id, w === "draw"
+    ? `🤝 Dead heat — ${row.creator_name} ${money2(row.creator_total)} vs ${row.opponent_name} ${money2(row.opponent_total)}. It's a draw!`
+    : `🏆 ${row[w + "_name"]} wins ${money2(row.creator_total)} to ${money2(row.opponent_total)}!`,
+    { winner: w, creatorTotal: row.creator_total, opponentTotal: row.opponent_total });
+}
+async function battleResult(request, env, id) {
+  const body = await readJSON(request);
+  if (!body) return err("Invalid or oversized result.", 413);
+  const row = await battleRow(env, id);
+  if (!row) return err("Battle not found.", 404);
+  const role = await battleRole(request, row);
+  if (!role) return err("Only the two players can submit a result.", 403);
+  if (row.status === "cancelled") return err("This battle was cancelled.", 410);
+  if (row.status === "expired") return err("This battle expired (7 days).", 410);
+  if (row[role + "_done_at"]) return err("Your result is already locked in.", 409);
+  const check = validateBattleResult(body.packs, { packCount: row.pack_count, expectedSetId: row[role + "_set_id"] });
+  if (check.error) return err(check.error, 422);
+  const t = now();
+  const res = await env.DB.prepare(
+    `UPDATE battles SET ${role}_result = ?2, ${role}_total = ?3, ${role}_done_at = ?4
+     WHERE id = ?1 AND ${role}_done_at IS NULL AND status IN ('waiting','active')`)
+    .bind(id, JSON.stringify(check.packs), check.total, t).run();
+  if (!res.meta || !res.meta.changes) return err("Your result is already locked in.", 409);
+  const otherDone = !!row[(role === "creator" ? "opponent" : "creator") + "_done_at"];
+  await battleSystem(env, id, `${row[role + "_name"]} finished opening. ` +
+    (otherDone ? "Both are in — revealing…" : "Waiting on the other side — totals stay sealed until both are done."));
+  let fresh = await battleRow(env, id);
+  if (fresh.creator_done_at && fresh.opponent_done_at && fresh.status !== "finished") {
+    await env.DB.prepare("UPDATE battles SET status = 'finished', finished_at = ?2 WHERE id = ?1 AND status != 'finished'")
+      .bind(id, now()).run();
+    fresh = await battleRow(env, id);
+    await battleFinishAnnounce(env, fresh);
+    fresh = await battleRow(env, id);
+  }
+  return json({ ok: true, battle: battlePublic(fresh, role) });
+}
+async function battleCancel(request, env, id) {
+  const row = await battleRow(env, id);
+  if (!row) return err("Battle not found.", 404);
+  const role = await battleRole(request, row);
+  if (role !== "creator") return err("Only the creator can cancel.", 403);
+  if (row.opponent_name) return err("Your opponent already joined — this battle is on.", 409);
+  if (row.status !== "waiting") return err("This battle can't be cancelled now.", 409);
+  await env.DB.prepare("UPDATE battles SET status = 'cancelled' WHERE id = ?1 AND status = 'waiting'").bind(id).run();
+  await battleSystem(env, id, `${row.creator_name} cancelled the battle.`);
+  return json({ ok: true, battle: battlePublic(await battleRow(env, id), role) });
+}
+async function battleMessages(request, env, id) {
+  const row = await battleRow(env, id);
+  if (!row) return err("Battle not found.", 404);
+  const role = await battleRole(request, row);
+  if (!role && row.status !== "finished")
+    return err("Battle chat is private until the battle finishes.", 403);
+  const url = new URL(request.url);
+  const after = Math.max(0, parseInt(url.searchParams.get("after") || "0", 10) || 0);
+  const list = after
+    ? (await env.DB.prepare("SELECT id, kind, sender, text, meta, created_at FROM battle_messages WHERE battle_id = ?1 AND id > ?2 ORDER BY id ASC LIMIT 80").bind(id, after).all()).results
+    : (await env.DB.prepare("SELECT id, kind, sender, text, meta, created_at FROM battle_messages WHERE battle_id = ?1 ORDER BY id DESC LIMIT 60").bind(id).all()).results.reverse();
+  return json({ ok: true, messages: list.map((r) => ({
+    id: r.id, kind: r.kind, sender: r.sender, text: r.text,
+    meta: r.meta ? JSON.parse(r.meta) : null, at: r.created_at,
+  })), status: row.status });
+}
+async function battleMessagePost(request, env, id) {
+  const body = await readJSON(request);
+  if (!body) return err("Invalid request.");
+  const row = await battleRow(env, id);
+  if (!row) return err("Battle not found.", 404);
+  const role = await battleRole(request, row);
+  if (!role) return err("Only the two players can chat here.", 403);
+  const raw = cleanText(body.text, 1000);
+  if (!raw) return err("Say something first.");
+  if (raw.length > CHAT_MAX) return err("Messages are limited to " + CHAT_MAX + " characters.");
+  if (containsLink(raw)) return err(LINK_MESSAGE, 400);
+  const who = id + ":" + role;
+  if (await limited(env, "battle-chat-gap:" + who, 1, 2) || await limited(env, "battle-chat-min:" + who, 15, 60))
+    return err("Slow down a little — you're sending messages too fast.", 429);
+  const { text, flagged } = maskProfanity(raw);
+  const r = await env.DB.prepare("INSERT INTO battle_messages (battle_id, kind, sender, text, meta, created_at) VALUES (?1, 'chat', ?2, ?3, NULL, ?4) RETURNING id")
+    .bind(id, row[role + "_name"], text, now()).first();
+  return json({ ok: true, id: r ? r.id : null, text, filtered: flagged });
+}
+
 /* ---------- router ---------- */
 async function api(request, env) {
   const url = new URL(request.url);
@@ -619,6 +855,19 @@ async function api(request, env) {
   if (p === "/api/login" && m === "POST") return login(request, env);
   if (p === "/api/logout" && m === "POST") return logout(request, env);
   if (p === "/api/chat" && m === "GET") return chatList(request, env);
+  if (p === "/api/battles" && m === "POST") { await ensureBattleTables(env); return battleCreate(request, env); }
+  const bm = p.match(/^\/api\/battles\/([a-f0-9]{18})(\/(join|result|cancel|messages))?$/);
+  if (bm) {
+    await ensureBattleTables(env);
+    const [, bid, , action] = bm;
+    if (!action && m === "GET") return battleGet(request, env, bid);
+    if (action === "join" && m === "POST") return battleJoin(request, env, bid);
+    if (action === "result" && m === "POST") return battleResult(request, env, bid);
+    if (action === "cancel" && m === "POST") return battleCancel(request, env, bid);
+    if (action === "messages" && m === "GET") return battleMessages(request, env, bid);
+    if (action === "messages" && m === "POST") return battleMessagePost(request, env, bid);
+    return err("Not found.", 404);
+  }
   const user = await currentUser(request, env);
   if (p === "/api/chat" && m === "POST") return chatPost(request, env, user);
   if (p === "/api/hit" && m === "POST") return hitPost(request, env, user);

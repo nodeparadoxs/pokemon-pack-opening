@@ -3230,7 +3230,7 @@ function goToWheel() {
 }
 /* A paid Adventure pack mid-reveal keeps its mode; everything else that
    lands on the Rip tab is free play. Adventure ripping is entered only
-   explicitly (shop card, Swipe rip, Adventure segmented control) via
+   explicitly (shop card, Adventure segmented control) via
    { keepMode: true } — tapping the Rip tab can never surface prices, the
    wheel, Lucky Charms or a balance gate. */
 function paidPackInFlight() {
@@ -3245,7 +3245,7 @@ function switchView(name, opts = {}) {
   });
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
   if (name === "boosters") renderBoosters();
-  if (name === "swipe") renderSwipe();
+  if (name === "battle" && typeof renderBattle === "function") renderBattle();
   if (name === "binder") renderBinder();
   if (name === "adventure") {
     // arriving at the shop starts fresh — an old search from last time hid most packs
@@ -3341,7 +3341,7 @@ async function init() {
   // view-transition animation; spinWheel's own guard prevents double spins.
   spinBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); spinWheel(); });
   spinBtn.addEventListener("click", spinWheel);
-  $("#adv-go-rip").addEventListener("click", () => switchView("swipe"));
+  $("#adv-go-rip").addEventListener("click", () => switchView("battle"));
   $("#adv-go-leaderboard").addEventListener("click", () => switchView("leaderboard"));
   const howTo = $("#how-to");
   if (howTo) {
@@ -3355,7 +3355,7 @@ async function init() {
     o.hidden = !o.hidden;
   });
   fillEraSelect($("#shop-era"));
-  initSwipe();
+  if (typeof initBattle === "function") initBattle();
   $("#shop-search").addEventListener("input", renderShop);
   $("#shop-era").addEventListener("change", renderShop);
   $("#shop-sort").addEventListener("change", renderShop);
@@ -3455,6 +3455,7 @@ async function init() {
     renderSelector();
   }
   checkSharedHash();
+  if (typeof battleBoot === "function") battleBoot();
   setTimeout(repriceStoredCards, 2500); // one-time fix for saves priced before the 1st Edition / Unlimited split
   if (new URLSearchParams(location.search).has("test")) {
     window.__ppoTest = {
@@ -3632,181 +3633,6 @@ async function syncLoginCalendar() {
 }
 window.PPOLogin = { open: openLoginCalendar, sync: syncLoginCalendar, dot: updateLoginDot,
   setDate(d) { try { if (d) sessionStorage.setItem("ppo-cal-testdate", d); else sessionStorage.removeItem("ppo-cal-testdate"); } catch {} loginTestDate = d || null; renderLoginCalendar(); updateLoginDot(); } };
-
-/* ---------------- swipe mode (Adventure pack shop) ----------------
-   Dating-app deck over the Adventure shop: drag right = rip (paid,
-   explicitly Adventure), left = skip, up = Best Hits / set progress.
-   The Rip tab itself stays free play; this view is badged ADVENTURE. */
-const swipeState = { queue: [], idx: 0, skipped: [], built: false };
-function swipeFilteredSets() {
-  const era = ($("#swipe-era") || {}).value || "all";
-  const range = ($("#swipe-price") || {}).value || "all";
-  const [lo, hi] = range === "all" ? [0, Infinity] : range.split("-").map(Number);
-  return SETS.filter((s) => (era === "all" || s.serie === era) &&
-    packPrice(s) >= lo && packPrice(s) <= hi);
-}
-function buildSwipeDeck(shuffle = false) {
-  const sets = swipeFilteredSets();
-  swipeState.queue = [...sets].reverse().map((s) => s.id); // newest first
-  if (shuffle) for (let i = swipeState.queue.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [swipeState.queue[i], swipeState.queue[j]] = [swipeState.queue[j], swipeState.queue[i]];
-  }
-  swipeState.idx = 0; swipeState.skipped = []; swipeState.built = true;
-}
-function swipeCurrent() {
-  return SETS.find((s) => s.id === swipeState.queue[swipeState.idx]) || null;
-}
-function swipeCardHTML(set, peek = false) {
-  const price = packPrice(set);
-  const locked = !canAfford(price);
-  const bought = set.id === "promovault" && promoVaultBoughtToday();
-  return `<div class="swipe-card pack-tile${peek ? " peek" : ""}${locked || bought ? " locked" : ""}" style="--tile-hue:${tileHue(set)}" ${peek ? 'aria-hidden="true"' : `data-swipe-card="${esc(set.id)}" aria-label="${esc(set.name)} pack, ${kingTest() ? "free, test account" : money0(price)}${bought ? ", bought today, back tomorrow" : locked ? `, need ${money(price - adventure.balance)} more` : ""}. Drag right to rip, left to skip, up for Best Hits."`}>
-    <span class="swipe-stamp rip">RIP</span><span class="swipe-stamp pass">PASS</span>
-    ${tileInnerHTML(set, kingTest() ? "FREE · TEST ∞" : money0(price) + (set.id === "promovault" ? " · 1/day" : ""))}
-  </div>`;
-}
-function renderSwipe() {
-  const deck = $("#swipe-deck");
-  if (!deck) return;
-  const bal = $("#swipe-balance");
-  if (bal) bal.textContent = "Balance " + balanceLabel();
-  if (!SETS.length) { deck.innerHTML = `<div class="empty-state">Loading packs…</div>`; return; }
-  if (!swipeState.built) buildSwipeDeck();
-  const set = swipeCurrent();
-  const undo = $("#swipe-undo");
-  if (undo) undo.disabled = !swipeState.skipped.length;
-  const ripBtn = $("#swipe-rip");
-  if (!set) {
-    deck.innerHTML = `<div class="empty-state">No more packs in this deck.<br>
-      <button class="btn secondary small" id="swipe-again" type="button">Start over</button></div>`;
-    const again = $("#swipe-again");
-    if (again) again.addEventListener("click", () => { buildSwipeDeck(); renderSwipe(); });
-    if (ripBtn) ripBtn.disabled = true;
-    return;
-  }
-  if (ripBtn) {
-    ripBtn.disabled = false;
-    ripBtn.textContent = kingTest() ? "RIP FREE →" : `RIP · ${money0(packPrice(set))} →`;
-  }
-  const next = SETS.find((s) => s.id === swipeState.queue[swipeState.idx + 1]);
-  deck.innerHTML = (next ? swipeCardHTML(next, true) : "") + swipeCardHTML(set);
-  attachSwipeDrag(deck.querySelector("[data-swipe-card]"));
-}
-function swipeSkip() {
-  const set = swipeCurrent(); if (!set) return;
-  swipeState.skipped.push(set.id);
-  swipeState.idx++;
-  buzz(8);
-  renderSwipe();
-}
-function swipeUndo() {
-  const id = swipeState.skipped.pop(); if (!id) return;
-  const at = swipeState.queue.indexOf(id);
-  if (at >= 0) swipeState.idx = at;
-  renderSwipe();
-}
-function swipeRip() {
-  const set = swipeCurrent(); if (!set) return;
-  if (set.id === "promovault" && promoVaultBoughtToday()) {
-    toast("Promo Vault bought today — back tomorrow. Limit 1 per day in Adventure.");
-    return;
-  }
-  if (!canAfford(packPrice(set))) {
-    toast(`Need ${money(packPrice(set) - adventure.balance)} more — spin the wheel or sell some cards.`);
-    const card = $("#swipe-deck [data-swipe-card]");
-    if (card) { card.classList.remove("shake"); void card.offsetWidth; card.classList.add("shake"); }
-    return;
-  }
-  // Explicit Adventure entry: priced rip on the stage, mode pill shows it.
-  setPlayMode("adventure", false);
-  selectSet(set.id);
-  renderSelector();
-  switchView("rip", { keepMode: true });
-  startRip(1, -0.25);
-}
-function swipeHits() {
-  const set = swipeCurrent(); if (!set) return;
-  const sheet = $("#swipe-sheet");
-  if (!sheet) return;
-  const pulled = pulledInSet(set.id);
-  const pct = set.total ? Math.min(100, Math.round((pulled / set.total) * 100)) : 0;
-  const st = PACK_STATS[set.id];
-  sheet.hidden = false;
-  sheet.innerHTML = `<div class="swipe-sheet-card">
-    <button class="am-x" id="swipe-sheet-x" type="button" aria-label="Close">×</button>
-    <h3>${esc(set.name)} — Best Hits</h3>
-    <div class="swipe-sheet-body">
-      <div class="swipe-sheet-thumb">${chaseThumb(set)}</div>
-      <div>
-        <p><b>Chase:</b> ${esc(set.chase ? set.chase.name : "—")}${set.chase ? ` · ${esc(set.chase.rarity || "")}` : ""}</p>
-        ${st ? `<p>Average pack ${money(st.ev)} · typical ${money(st.med)} · ${Math.round(st.beat)}% beat the ${money0(packPrice(set))} price.</p>
-        ${st.odds && st.odds.length ? `<p>Odds: ${st.odds.map(([r, n]) => esc(r) + " 1 in " + n).join(", ")}</p>` : ""}` : ""}
-        <p>Set progress: ${pulled}/${set.total} pulled (${pct}%) — sold cards still count.</p>
-        <span class="swipe-prog"><i style="width:${pct}%"></i></span>
-      </div>
-    </div>
-    <button class="btn secondary small" id="swipe-sheet-open" type="button">See full Best Hits rail</button>
-  </div>`;
-  $("#swipe-sheet-x").addEventListener("click", () => { sheet.hidden = true; });
-  sheet.addEventListener("click", (e) => { if (e.target === sheet) sheet.hidden = true; });
-  $("#swipe-sheet-open").addEventListener("click", () => {
-    sheet.hidden = true;
-    selectSet(set.id); // Best Hits rail lives on the Rip view (free play)
-    switchView("rip");
-    setTimeout(() => { const bh = $("#best-hits"); if (bh) bh.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth" }); }, 80);
-  });
-}
-function attachSwipeDrag(card) {
-  if (!card) return;
-  let sx = 0, sy = 0, dx = 0, dy = 0, dragging = false;
-  const ripStamp = card.querySelector(".swipe-stamp.rip");
-  const passStamp = card.querySelector(".swipe-stamp.pass");
-  card.addEventListener("pointerdown", (e) => {
-    dragging = true; sx = e.clientX; sy = e.clientY; dx = dy = 0;
-    card.setPointerCapture(e.pointerId);
-    card.classList.add("dragging");
-  });
-  card.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    dx = e.clientX - sx; dy = e.clientY - sy;
-    card.style.transform = `translate(${dx}px, ${dy * 0.6}px) rotate(${dx / 14}deg)`;
-    if (ripStamp) ripStamp.style.opacity = String(Math.min(1, Math.max(0, dx / 90)));
-    if (passStamp) passStamp.style.opacity = String(Math.min(1, Math.max(0, -dx / 90)));
-  });
-  const end = () => {
-    if (!dragging) return;
-    dragging = false;
-    card.classList.remove("dragging");
-    if (dx > 90) { card.style.transform = "translate(120vw,0) rotate(18deg)"; setTimeout(swipeRip, 160); return; }
-    if (dx < -90) { card.style.transform = "translate(-120vw,0) rotate(-18deg)"; setTimeout(swipeSkip, 160); return; }
-    if (dy < -80 && Math.abs(dy) > Math.abs(dx)) { card.style.transform = ""; swipeHits(); return; }
-    card.style.transform = "";
-    if (ripStamp) ripStamp.style.opacity = "0";
-    if (passStamp) passStamp.style.opacity = "0";
-  };
-  card.addEventListener("pointerup", end);
-  card.addEventListener("pointercancel", end);
-}
-function initSwipe() {
-  const era = $("#swipe-era");
-  if (era) { fillEraSelect(era); era.addEventListener("change", () => { buildSwipeDeck(); renderSwipe(); }); }
-  const price = $("#swipe-price");
-  if (price) price.addEventListener("change", () => { buildSwipeDeck(); renderSwipe(); });
-  const skip = $("#swipe-skip"); if (skip) skip.addEventListener("click", swipeSkip);
-  const rip = $("#swipe-rip"); if (rip) rip.addEventListener("click", swipeRip);
-  const hits = $("#swipe-hits"); if (hits) hits.addEventListener("click", swipeHits);
-  const undo = $("#swipe-undo"); if (undo) undo.addEventListener("click", swipeUndo);
-  const shuffle = $("#swipe-shuffle");
-  if (shuffle) shuffle.addEventListener("click", () => { buildSwipeDeck(true); renderSwipe(); });
-  document.addEventListener("keydown", (e) => {
-    if (!$("#view-swipe") || !$("#view-swipe").classList.contains("active")) return;
-    if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target || {}).tagName || "")) return;
-    if (e.key === "ArrowRight") swipeRip();
-    else if (e.key === "ArrowLeft") swipeSkip();
-    else if (e.key === "ArrowUp") { e.preventDefault(); swipeHits(); }
-  });
-}
 
 /* ---------------- Mystic-style chrome: sheets, More, chase peek, fast open ---------------- */
 let fastOpen = (() => { try { return localStorage.getItem("ppo-fast-open") === "on"; } catch { return false; } })();

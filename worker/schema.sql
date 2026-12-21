@@ -80,3 +80,20 @@ CREATE TABLE IF NOT EXISTS login_calendar (
   spins_granted INTEGER NOT NULL DEFAULT 0,
   claims INTEGER NOT NULL DEFAULT 0
 );
+
+-- Rip Battle (also created at runtime by ensureBattleTables in worker/index.js,
+-- so deploying the Worker is enough; this file stays the full record).
+CREATE TABLE IF NOT EXISTS battles (
+  id TEXT PRIMARY KEY, pack_count INTEGER NOT NULL, mode TEXT NOT NULL, set_id TEXT,
+  creator_name TEXT NOT NULL, creator_set_id TEXT NOT NULL, creator_token_hash TEXT NOT NULL,
+  creator_result TEXT, creator_total REAL, creator_done_at INTEGER,
+  opponent_name TEXT, opponent_set_id TEXT, opponent_token_hash TEXT,
+  opponent_result TEXT, opponent_total REAL, opponent_done_at INTEGER,
+  status TEXT NOT NULL, announced INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, finished_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS battle_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, battle_id TEXT NOT NULL, kind TEXT NOT NULL,
+  sender TEXT, text TEXT NOT NULL, meta TEXT, created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS battle_messages_battle ON battle_messages(battle_id, id);

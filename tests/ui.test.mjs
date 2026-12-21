@@ -15,7 +15,7 @@ test("mystic stylesheet is linked and shipped in cf build", () => {
   assert.match(build, /"mystic\.css"/);
 });
 test("all seven views remain reachable from nav", () => {
-  for (const v of ["rip", "adventure", "swipe", "boosters", "binder", "showcase", "leaderboard"])
+  for (const v of ["rip", "adventure", "battle", "boosters", "binder", "showcase", "leaderboard"])
     assert.match(html, new RegExp(`data-view="${v}"`));
   assert.match(html, /id="tab-more"/);
   assert.match(html, /data-more-view="boosters"/);
@@ -52,11 +52,11 @@ test("pack tile anatomy: composite art, name, meter, price only", () => {
   assert.match(app, /tile-art/); assert.match(app, /tile-pack mini-pack/);
   assert.match(app, /tile-chase/); assert.match(app, /tile-name/);
   assert.match(app, /tile-meter/); assert.match(app, /tile-price/);
-  for (const cls of ["booster-chip", "booster-card", "shop-card", "swipe-card"])
+  for (const cls of ["booster-chip", "booster-card", "shop-card"])
     assert.match(app, new RegExp("pack-tile[^\"]*" + cls + "|" + cls + "[^\"]*pack-tile|pack-tile " + cls));
   assert.doesNotMatch(app, /class="chip-price"/);
   assert.doesNotMatch(app, /class="shop-ev"/);
-  assert.doesNotMatch(app, /class="swipe-meta"/);
+  assert.doesNotMatch(app, /renderSwipe|initSwipe/);
   assert.match(css, /\.pack-tile\{[^}]*width:204px/);
   assert.match(css, /rotate\(-5deg\)/); assert.match(css, /rotate\(3deg\)/);
   assert.match(css, /--tile-hue/);
@@ -82,8 +82,26 @@ test("mystic background + phone stage inventory", () => {
   assert.match(html, /id="stage-back"/); assert.match(html, /id="stage-more"/);
   assert.match(html, /id="fast-toggle-sheet"/);
   assert.doesNotMatch(html, /stage-sparkles/);
-  // bottom bar order Rip/Swipe/Adventure/Binder/Ranks; More in header
+  // bottom bar order Rip/Battle/Adventure/Binder/Ranks; More in header
   const order = [...html.matchAll(/class="tab[^"]*" data-view="(\w+)"/g)].map((m) => m[1]);
-  assert.deepEqual(order.slice(0, 5), ["rip", "swipe", "adventure", "binder", "leaderboard"]);
+  assert.deepEqual(order.slice(0, 5), ["rip", "battle", "adventure", "binder", "leaderboard"]);
   assert.match(html, /class="header-more" id="tab-more"/);
+});
+
+test("rip battle replaces swipe: tab, view, share link, sealed totals", () => {
+  const battle = readFileSync(new URL("../battle.js", import.meta.url), "utf8");
+  const worker = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
+  assert.match(html, /data-view="battle"/);
+  assert.match(html, /id="view-battle"/);
+  assert.doesNotMatch(html, /data-view="swipe"|id="view-swipe"/);
+  assert.match(html, /battle\.js\?v=/);
+  assert.match(build, /"battle\.js"/);
+  assert.match(build, /"shared\/battle\.js"/);
+  assert.match(battle, /\?battle=/); // share link
+  assert.match(battle, /navigator\.share/);
+  assert.match(battle, /ppo-battle-open-/); // per-pack persistence, no rerolls
+  assert.match(battle, /drawPack\(set, cards\)/); // free-play odds
+  assert.match(worker, /\/api\/battles/);
+  assert.match(worker, /ensureBattleTables/);
+  assert.match(css, /\.battle-players/);
 });
