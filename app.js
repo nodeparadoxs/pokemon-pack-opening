@@ -1276,6 +1276,7 @@ function packStyle(set) {
   return foilVars(set);
 }
 function showPack(set) {
+  document.querySelectorAll(".stage-tools .stage-buy").forEach((e) => e.remove());
   // A fresh sealed pack means any previous pack is finished or abandoned.
   // Its cards were already credited at commit time, so clearing the
   // pending record here can never lose a paid pack.
@@ -1620,7 +1621,15 @@ function showReveal() {
         <div class="rname">${esc(p.card.name)}${finishBadges(p)} <button class="zoom-btn" id="zoom-card" type="button" aria-label="Zoom in on ${esc(p.card.name)}">🔍</button></div>
         <div class="rmeta">${esc(set.id === "promovault" ? (PROMO_SET_NAMES[p.card.setId] || "Promo") : set.name)} · #${esc(p.card.localId)} · ${esc(p.card.rarity)}</div>
         ${pullOddsLabel(set, p.card) ? `<div class="odds-badge">${esc(pullOddsLabel(set, p.card))}</div>` : ""}
-        ${p.price != null ? `<div class="rprice" data-countup="${p.price}">${money(p.price)}</div>` : (false ? `` : `<div class="rprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}`;
+        ${p.price != null ? `<div class="rprice" data-countup="${p.price}">${money(p.price)}</div>` : (false ? `` : `<div class="rprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}
+        ${buyLinksHTML(p.card, set, { big: true, firstEdition: p.firstEdition })}`;
+      { const ri = $("#reveal-info"), rp = ri.querySelector(".rprice"), bl = ri.querySelector(".buy-links");
+        if (rp && bl) { const row = document.createElement("div"); row.className = "rprice-row"; rp.replaceWith(row); row.append(rp, bl); } }
+      // Phones: the locked rip screen has no spare height under the price, so the buy links
+      // sit beside the PACK DETAILS pill instead (CSS picks which copy is shown).
+      document.querySelectorAll(".stage-tools .buy-links").forEach((e) => e.remove());
+      { const bl = $("#reveal-info .buy-links"), tools = $(".stage-tools");
+        if (bl && tools) { const c = bl.cloneNode(true); c.classList.add("stage-buy"); tools.appendChild(c); } }
       countUpPrice($("#reveal-info .rprice"));
       $("#stage-actions").innerHTML = index < pulls.length - 1
         ? `<button class="btn" id="next-card">NEXT CARD ›</button><button class="btn secondary" id="reveal-all">SKIP TO RESULTS</button>`
@@ -1665,6 +1674,39 @@ function revealAll() {
   // Reveal all means all: every card, hit included, is shown on the summary.
   packState.index = packState.pulls.length - 1;
   showSummary();
+}
+/* ---------- "Buy real card" links (TCGplayer + eBay) ----------
+   URLs and affiliate IDs live in shared/monetize.js. Links are small, open in a new tab,
+   and never change what tapping the card itself does (zoom / go rip the pack). */
+function buySetName(card, set) {
+  if (set && set.id === "promovault") return PROMO_SET_NAMES[card && card.setId] || "Promo";
+  if (set) return set.name;
+  const st = card && card.setId ? findSet(card.setId) : null;
+  return st ? st.name : "";
+}
+function buyLinksHTML(card, set, opts = {}) {
+  const M = window.PPOMonetize;
+  if (!M || !card || !card.name) return "";
+  const o = { setName: buySetName(card, set), firstEdition: !!opts.firstEdition };
+  const tcg = M.cardTcgplayerUrl(card, set, o), ebay = M.cardEbayUrl(card, set, o);
+  const aff = M.affiliateActive();
+  const rel = "noopener noreferrer sponsored";
+  const nm = esc(card.name);
+  const note = aff ? ` title="${esc(M.AFFILIATE_DISCLOSURE)}"` : "";
+  return `<div class="buy-links${opts.big ? " big" : ""}"${note}><span class="buy-lbl">Buy real card</span>` +
+    `<a class="buy-link" href="${esc(tcg)}" target="_blank" rel="${rel}" aria-label="Buy ${nm} on TCGplayer (opens in a new tab)">TCGplayer</a>` +
+    `<a class="buy-link" href="${esc(ebay)}" target="_blank" rel="${rel}" aria-label="Buy ${nm} on eBay (opens in a new tab)">eBay</a></div>` +
+    (aff && opts.big ? `<div class="buy-disclosure">${esc(M.AFFILIATE_DISCLOSURE)}</div>` : "");
+}
+function initMonetize() {
+  const M = window.PPOMonetize;
+  if (!M) return;
+  document.querySelectorAll("[data-coffee]").forEach((a) => { a.href = M.MONETIZE.buyMeACoffeeUrl; });
+  const fa = document.getElementById("footer-affiliate");
+  if (fa && M.affiliateActive()) { fa.hidden = false; fa.textContent = M.AFFILIATE_DISCLOSURE; }
+  // Buy links sit inside clickable tiles (missing binder cards go to their pack): don't trigger the tile.
+  document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".buy-links")) e.stopPropagation(); }, true);
+  document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest(".buy-links")) e.stopPropagation(); }, true);
 }
 /* Tap-to-zoom: big card with a pointer / gyro driven 3D tilt and a holo sheen. */
 function openZoom(src, name, holo) {
@@ -1783,6 +1825,7 @@ function confetti() {
   setTimeout(() => wrap.remove(), 3400);
 }
 function showSummary() {
+  document.querySelectorAll(".stage-tools .stage-buy").forEach((e) => e.remove());
   if (!packState) return;
   packState.phase = "summary";
   packState.flipped = true;
@@ -1810,6 +1853,7 @@ function showSummary() {
             <div class="pname">${esc(p.card.name)}${p.isNew ? `<span class="badge new">NEW</span>` : ""}</div>
             <div class="prarity">${set.id === "promovault" ? esc(PROMO_SET_NAMES[p.card.setId] || "Promo") + " · " : ""}#${esc(p.card.localId)} · ${esc(p.card.rarity)}${p.firstEdition ? " · 1st Ed" : FIRST_ED_SETS.has(set.id) ? " · Unlimited" : ""}${p.finish === "holo" && !MODERN_SERIES.has(set.serie) ? " · Holo" : p.finish === "reverse" ? " · Reverse" : ""}</div>
             ${p.price != null ? `<div class="pprice">${money(p.price)}</div>` : (false ? "" : `<div class="pprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}
+            ${buyLinksHTML(p.card, set, { firstEdition: p.firstEdition })}
           </div>`).join("")}
       </div>
     </div>`;
@@ -2087,6 +2131,7 @@ async function loadBestHits(set) {
         <div class="prarity">${set.id === "promovault" ? esc(PROMO_SET_NAMES[card.setId] || "Promo") + " · " : ""}#${esc(card.localId)} · ${esc(card.rarity)}</div>
         ${price != null ? `<div class="pprice">${money(price)}</div>` : ""}
         <div class="powned${owned ? " owned" : ""}">${owned ? `In your collection ×${owned.count}` : "Not pulled yet"}</div>
+        ${buyLinksHTML(card, set)}
       </div>`;
     }).join("");
   } catch (err) {
@@ -2118,6 +2163,7 @@ function renderOwnHits() {
       <div class="pname">${esc(p.name)}${p.firstEdition ? `<span class="badge first">1ST ED</span>` : ""}${p.adv ? `<span class="adv-flag" title="Adventure">ADV</span>` : ""}</div>
       <div class="prarity">${esc(set ? set.name : p.setId)} · #${esc(p.localId)}</div>
       <div class="pprice">${money(p.value)}${p.price == null ? " est." : ""}</div>
+      ${buyLinksHTML(p, set, { firstEdition: p.firstEdition })}
     </div>`;
   }).join("");
 }
@@ -2364,6 +2410,7 @@ async function renderBinder() {
         <div class="thumb">${owned ? cardFrontHTML(c, "low") : `<div class="pocket-empty"><span class="pocket-num">#${esc(c.localId)}</span><span class="pocket-go">Go pull it →</span></div>`}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}${owned && owned.adv ? `<span class="adv-flag" title="${owned.adv} in your Adventure collection">ADV</span>` : ""}${fav}</div>
         <div class="pname">${esc(c.name)}</div>
         <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned ? ` · ${money(cardValue(owned.price, c.rarity, set.serie))}${owned.price == null ? (set.serie === "tcgp" ? " digital" : " est.") : ""}` : ""}</div>
+        ${buyLinksHTML(c, set)}
       </div>`;
     });
     binderPages = [];
@@ -3178,6 +3225,7 @@ function renderShowcasePage() {
       <div class="pname">${esc(c.name || c.id)}</div>
       <div class="pmeta">${esc(set ? set.name : (c.setId || ""))}${c.localId ? " · #" + esc(c.localId) : ""}${c.source ? " · " + esc(c.source) : ""}</div>
       ${c.price != null ? `<div class="pprice">${money(c.price)}</div>` : (c.rarity ? `<div class="pprice">${money(cardValue(c.price, c.rarity))} est.</div>` : "")}
+      ${buyLinksHTML({ ...c, name: c.name || c.id }, set, { firstEdition: c.firstEdition })}
     </div>`);
   }
   pageEl.style.setProperty("--page-dir", showcasePageDir + "px");
@@ -3624,7 +3672,7 @@ async function init() {
   }
 }
 if (typeof document !== "undefined" && document.querySelector("#pack-area")) {
-  document.addEventListener("DOMContentLoaded", init);
+  document.addEventListener("DOMContentLoaded", () => { init(); try { initMonetize(); } catch (e) { console.error(e); } });
 }
 /* Exported for local logic tests under Node; unused in the browser. */
 if (typeof module !== "undefined" && module.exports) {
@@ -3905,3 +3953,4 @@ window.__ppoReloadState = function () {
   try { refreshCollectionViews(); } catch { /* view not ready */ }
   try { updateStatsChip(); } catch { /* view not ready */ }
 };
+

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<meta name='impact-site-verification' value='ce02e45c-4389-443d-b3ec-81e16577be39'>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pokémon Pack Opening — Rip Every Booster</title>
@@ -13,7 +14,7 @@
 <link rel="stylesheet" href="styles.css?v=20261219-mystic2">
 <link rel="stylesheet" href="game.css?v=20261223-realpacks">
 <link rel="stylesheet" href="cloud.css?v=20261219-mystic2">
-<link rel="stylesheet" href="mystic.css?v=20261223-menufix">
+<link rel="stylesheet" href="mystic.css?v=20261223-monetize">
 </head>
 <body>
 <header class="topbar">
@@ -362,10 +363,14 @@
 </main>
 
 <footer>
+  <div class="coffee-bubble-row footer-coffee">
+    <a class="coffee-bubble" data-coffee href="https://buymeacoffee.com/knowlogic" target="_blank" rel="noopener noreferrer"><span class="coffee-heart" aria-hidden="true">❤️</span> Buy me a coffee</a>
+  </div>
   <p>Fan-made simulator for fun. Not affiliated with Nintendo, Creatures Inc., GAME FREAK inc., or The Pokémon Company.
   Card data &amp; images from <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a>; prices are TCGplayer market via TCGdex where listed.
   Adventure dollars are in-game only — nothing here can be bought, sold, or cashed out for real money.
   Your binders live in your browser's local storage — no account, no tracking.</p>
+  <p class="footer-support"><span class="buy-disclosure" id="footer-affiliate" hidden></span></p>
 </footer>
 
 <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
@@ -384,6 +389,7 @@
     <button type="button" id="more-fast" aria-pressed="false">Fast open: Off</button>
     <button type="button" id="more-account">Account</button>
     <button type="button" id="more-sound" aria-pressed="true">Sound: On 🔊</button>
+    <a class="more-coffee" data-coffee href="https://buymeacoffee.com/knowlogic" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
   </div>
 </div>
 <div class="toast" id="toast" hidden></div>
@@ -391,10 +397,12 @@
 <script type="module" src="shared/progress.js?v=20261219-mystic2"></script>
 <script type="module" src="shared/battle.js?v=20261221-pad2"></script>
 <script type="module" src="shared/market.js?v=20261223-pricing"></script>
-<script src="app.js?v=20261223-menufix"></script>
+<script type="module" src="shared/monetize.js?v=20261223-monetize"></script>
+<script src="app.js?v=20261223-monetize"></script>
 <script src="game.js?v=20261219-mystic2"></script>
 <script src="cloud.js?v=20261223-market1"></script>
 <script src="battle.js?v=20261221-pad2"></script>
 <script src="market.js?v=20261223-market2"></script>
 </body>
 </html>
+
