@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Press+Start+2P&display=swap">
-<link rel="stylesheet" href="styles.css?v=20261219-mystic2">
+<link rel="stylesheet" href="styles.css?v=20261223-offers2">
 <link rel="stylesheet" href="game.css?v=20261223-playtest2">
 <link rel="stylesheet" href="cloud.css?v=20261223-offers1">
 <link rel="stylesheet" href="mystic.css?v=20261223-offers1">
@@ -176,7 +176,7 @@
       </div>
       <section class="panel adv-first-run" id="adv-first-run" aria-label="Start Adventure" hidden></section>
       <div class="adv-grid adv-top-grid">
-      <section class="panel wheel-panel">
+      <section class="panel wheel-panel" id="wheel-panel">
         <div class="section-head">
           <h3>Daily wheel</h3>
           <button class="link-btn" id="wheel-odds-btn" aria-haspopup="dialog">Odds</button>
@@ -187,6 +187,11 @@
           <button class="wheel-hub" id="wheel-spin" aria-label="Spin the daily wheel">SPIN</button>
         </div>
         <p class="wheel-status" id="wheel-status" aria-live="polite"></p>
+        <button type="button" class="wheel-strip" id="wheel-strip" hidden aria-expanded="false">
+          <span aria-hidden="true">🎡</span>
+          <span class="wheel-strip-text">Wheel spun — next spin in <b data-countdown></b></span>
+          <span class="wheel-strip-chev" aria-hidden="true">▾</span>
+        </button>
         <div class="wheel-odds" id="wheel-odds" hidden></div>
       </section>
 
@@ -433,15 +438,15 @@
 <script type="module" src="shared/filter.js?v=20261219-mystic2"></script>
 <script type="module" src="shared/progress.js?v=20261219-mystic2"></script>
 <script type="module" src="shared/battle.js?v=20261221-pad2"></script>
-<script type="module" src="shared/market.js?v=20261223-offers1"></script>
+<script type="module" src="shared/market.js?v=20261223-offers2"></script>
 <script type="module" src="shared/monetize.js?v=20261223-monetize"></script>
 <script type="module" src="shared/valuation.js?v=20261223-playtest2"></script>
 <script type="module" src="shared/fan.js?v=20261223-fan1"></script>
-<script src="app.js?v=20261223-wheelchat1"></script>
+<script src="app.js?v=20261223-offers2"></script>
 <script src="game.js?v=20261223-playtest2"></script>
 <script src="cloud.js?v=20261223-offers1"></script>
 <script src="battle.js?v=20261221-pad2"></script>
-<script src="market.js?v=20261223-offers1"></script>
+<script src="market.js?v=20261223-offers2"></script>
 <script type="module" src="shared/arcade.js?v=20261223-arcade2"></script>
 <script type="module" src="arcade.js?v=20261223-playtest1"></script>
 </body>

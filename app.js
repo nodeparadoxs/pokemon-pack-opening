@@ -3194,6 +3194,7 @@ function fmtCountdown(ms) {
 }
 let wheelRotation = 0;
 let wheelSpinning = false;
+let wheelExpanded = false; // tap the minimized strip to peek at the spent wheel
 function wheelSegments() {
   // segment angle proportional to weight, with a visual floor so the jackpot is visible
   const total = WHEEL_PRIZES.reduce((a, p) => a + Math.max(p.weight, 2), 0);
@@ -3219,6 +3220,19 @@ function renderWheel() {
   }).join("");
   const btn = $("#wheel-spin");
   const status = $("#wheel-status");
+  // No spins left (daily used, no bonus): collapse to a slim strip so the
+  // shop/stats get the space. A spin becoming available re-expands it.
+  const panel = $("#wheel-panel");
+  const strip = $("#wheel-strip");
+  if (canSpinWheel() || wheelSpinning) wheelExpanded = false;
+  const minimized = !wheelSpinning && !canSpinWheel() && !wheelExpanded;
+  if (panel) panel.classList.toggle("minimized", minimized);
+  if (strip) {
+    strip.hidden = !minimized;
+    strip.setAttribute("aria-expanded", String(!minimized && !canSpinWheel()));
+    const cd = strip.querySelector("[data-countdown]");
+    if (cd) cd.textContent = fmtCountdown(msUntilMidnight());
+  }
   if (wheelSpinning) { btn.disabled = true; btn.textContent = "···"; return; }
   const bonus = bonusSpins();
   const bonusTxt = bonus ? `<span class="bonus-spins">${bonus} bonus spin${bonus === 1 ? "" : "s"}</span>` : "";
@@ -3849,6 +3863,7 @@ function goToWheel() {
   requestAnimationFrame(() => {
     const panel = document.querySelector(".wheel-panel");
     if (!panel) return;
+    if (panel.classList.contains("minimized")) { wheelExpanded = true; renderWheel(); }
     panel.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "center" });
     panel.classList.remove("spotlight"); void panel.offsetWidth; panel.classList.add("spotlight");
     const spin = $("#wheel-spin"); if (spin && !spin.disabled) setTimeout(() => spin.focus({ preventScroll: true }), 400);
@@ -4005,6 +4020,8 @@ async function init() {
   }
   const wb = $("#rip-wheel-banner");
   if (wb) wb.addEventListener("click", goToWheel);
+  const wheelStrip = $("#wheel-strip");
+  if (wheelStrip) wheelStrip.addEventListener("click", () => { wheelExpanded = true; renderWheel(); });
   $("#wheel-odds-btn").addEventListener("click", () => {
     const o = $("#wheel-odds");
     o.hidden = !o.hidden;

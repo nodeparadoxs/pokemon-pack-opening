@@ -312,17 +312,28 @@ function fmMineHTML() {
       ${kind !== "bid" ? `<button type="button" class="fm-cancel" data-fm-cancel-${kind}="${r.id}" ${FM.busy ? "disabled" : ""}>CANCEL</button>` : ""}
     </div>`).join("") : `<p class="fm-empty">Nothing here yet.</p>`}
   </section>`;
+  const offerStatus = (o) => ({
+    pending: "⏳ Pending", open: "⏳ Pending", accepting: "⏳ Settling",
+    refunding: "⏳ Refunding", accepted: "✅ Accepted", declined: "🚫 Declined",
+    cancelled: "↩️ Cancelled", expired: "⌛ Expired", void: "↩️ Refunded",
+  })[o.status] || o.status;
   const offerRows = (title, rows, received) => `<section class="fm-panel"><h3>${title}</h3>
-    ${rows && rows.length ? rows.map((o) => `<div class="fm-myrow">
+    ${rows && rows.length ? rows.map((o) => {
+      const open = o.status === "open" || o.status === "pending";
+      return `<div class="fm-myrow">
       <span class="fm-thumb">${cardFrontHTML({ ...o.card }, "low")}</span>
       <span class="fm-pick-text"><b>${esc(o.card.name)}</b>
         <small>${received ? `${esc(o.buyer)}${o.buyerBot ? " 🤖" : ""} offers` : `you offer ${esc(o.seller)}${o.sellerBot ? " 🤖" : ""}`}
-          <b>${fmMoney(o.amount)}</b> · ask ${fmMoney(o.ask)} · value ${fmMoney(o.value)} · ${fmTimeLeft(o.expiresAt)} left</small></span>
-      ${received
+          <b>${fmMoney(o.amount)}</b>${o.ask != null ? ` · ask ${fmMoney(o.ask)}` : ""} · value ${fmMoney(o.value)}
+          · ${o.source === "chat" ? "💬 chat request" : "🏷️ market offer"} · <b>${offerStatus(o)}</b>
+          ${open ? `· ${fmTimeLeft(o.expiresAt)} left` : ""}</small></span>
+      ${open && received
         ? `<button type="button" class="fm-buy" data-fm-offer-accept="${o.id}" ${FM.busy ? "disabled" : ""}>ACCEPT</button>
            <button type="button" class="fm-cancel" data-fm-offer-decline="${o.id}" ${FM.busy ? "disabled" : ""}>DECLINE</button>`
-        : `<button type="button" class="fm-cancel" data-fm-offer-cancel="${o.id}" ${FM.busy ? "disabled" : ""}>CANCEL</button>`}
-    </div>`).join("") : `<p class="fm-empty">Nothing here yet.</p>`}
+        : open
+        ? `<button type="button" class="fm-cancel" data-fm-offer-cancel="${o.id}" ${FM.busy ? "disabled" : ""}>CANCEL</button>`
+        : ""}
+    </div>`; }).join("") : `<p class="fm-empty">Nothing yet — offers on listings and chat request-to-buys show here.</p>`}
   </section>`;
   return `<div class="fm-mine">${listForm}${wantForm}
     ${offerRows("Offers received", m.offersReceived, true)}
@@ -596,7 +607,7 @@ function fmRequestToBuy(m) {
         <input type="number" id="fm-chat-offer-amount" min="0" step="0.01" inputmode="decimal"
           value="${price ? price.toFixed(2) : ""}" aria-label="Your offer price"></label>
       <button type="button" class="fm-buy fm-wide" id="fm-chat-offer-go">SEND REQUEST</button>
-      <p class="fm-hint">${esc(m.user || "The owner")} gets a pop-up to accept or decline at your price. Offers run 50–250% of market value; 5% tax on a completed sale.</p>
+      <p class="fm-hint">${esc(m.user || "The owner")} gets a pop-up to accept or decline at your price. Offers run 50–250% of market value; 5% tax on a completed sale. Escrow auto-refunds in 24h if declined or expired.</p>
     </div>
   </div>`);
   wrap.querySelector("[data-fm-modal-x]").addEventListener("click", fmCloseModal);
@@ -645,7 +656,7 @@ function fmShowOfferPopup(o) {
         <div><dt>BUYER</dt><dd>${esc(o.buyer)}${o.buyerBot ? " 🤖" : ""}</dd></div>
         <div><dt>VALUE</dt><dd>${fmMoney(o.value)}</dd></div>
         ${o.ask != null ? `<div><dt>YOUR ASK</dt><dd>${fmMoney(o.ask)}</dd></div>` : ""}
-        <div><dt>EXPIRES</dt><dd>${fmTimeLeft(o.expiresAt)}</dd></div>
+        <div><dt>EXPIRES</dt><dd>${fmTimeLeft(o.expiresAt)} (24h window)</dd></div>
       </dl>
     </div>
     <p class="fm-tip-price">${esc(o.buyer)} offers ${fmMoney(o.amount)} — you receive ${fmMoney(o.amount * 0.95)} after 5% tax</p>

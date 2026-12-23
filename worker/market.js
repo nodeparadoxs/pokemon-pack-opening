@@ -481,6 +481,7 @@ function publicOffer(deps, row, user) {
     buyer: row.buyer_name, seller: row.seller_name,
     buyerBot: !!row.buyer_is_bot, sellerBot: !!row.seller_is_bot,
     status: row.status, createdAt: row.created_at, expiresAt: row.expires_at,
+    settledAt: row.settled_at || null,
     mine: !!(user && user.id === row.buyer_id),
     forMe: !!(user && user.id === row.seller_id),
   };
@@ -570,12 +571,17 @@ async function mine(request, env, deps) {
       card: JSON.parse(b.lcard), seller: b.seller_name, currentBid: b.current_bid,
       expiresAt: b.lexpires, leading: b.status === "active",
     }));
-  const offersReceived = (await env.DB.prepare(
-    OFFER_JOIN + " WHERE o.seller_id = ?1 AND o.status IN ('pending','open','accepting') ORDER BY o.created_at DESC LIMIT 60")
-    .bind(user.id).all()).results.map((r) => publicOffer(deps, r, user));
-  const offersSent = (await env.DB.prepare(
-    OFFER_JOIN + " WHERE o.buyer_id = ?1 AND o.status IN ('pending','open','accepting') ORDER BY o.created_at DESC LIMIT 60")
-    .bind(user.id).all()).results.map((r) => publicOffer(deps, r, user));
+  // MY PAGE shows the full offer history (chat request-to-buy included —
+  // listing_id is NULL there, hence the LEFT JOIN in OFFER_JOIN): open
+  // offers first, then recent accepted/declined/cancelled/expired/void.
+  const offerHistory = (col) => env.DB.prepare(
+    OFFER_JOIN + ` WHERE o.${col} = ?1
+      AND o.status IN ('pending','open','accepting','refunding','accepted','declined','cancelled','expired','void')
+      ORDER BY CASE WHEN o.status IN ('pending','open','accepting','refunding') THEN 0 ELSE 1 END,
+        COALESCE(o.settled_at, o.created_at) DESC, o.created_at DESC LIMIT 60`)
+    .bind(user.id).all().then((r) => r.results.map((x) => publicOffer(deps, x, user)));
+  const offersReceived = await offerHistory("seller_id");
+  const offersSent = await offerHistory("buyer_id");
   const adv = await readAdv(env, user.id);
   return deps.json({ ok: true, listings, wants, bids, offersReceived, offersSent,
     me: { username: user.username, balance: round2(adv.balance),

@@ -448,12 +448,34 @@ test("chat request-to-buy: escrow, owner pop-up feed, accept from binder, declin
   assert.equal(h.advOf("u1").balance, 85.5);
   assert.deepEqual(h.advOf("u2").cards.map((c) => c.uid), ["c1"]);
   assert.equal(h.advOf("u2").balance, 410);
+  // accepted chat offer stays in MY PAGE history (sent + received)
+  r = await h.call("bob", "GET", "/api/market/mine");
+  assert.equal(r.data.offersSent.length, 1);
+  assert.equal(r.data.offersSent[0].status, "accepted");
+  assert.equal(r.data.offersSent[0].source, "chat");
+  assert.equal(r.data.offersSent[0].seller, "alice");
+  assert.equal(r.data.offersSent[0].ask, null);
+  r = await h.call("alice", "GET", "/api/market/mine");
+  assert.equal(r.data.offersReceived[0].status, "accepted");
   // decline refunds
   r = await h.call("bob", "POST", "/api/market/chat-offers", { chatId: 3, amount: 80 });
   const declineId = r.data.offer.id;
   assert.equal(h.advOf("u2").balance, 330);
   assert.equal((await h.call("alice", "POST", `/api/market/offers/${declineId}/decline`, {})).status, 200);
   assert.equal(h.advOf("u2").balance, 410, "decline refunds escrow");
+  r = await h.call("bob", "GET", "/api/market/mine");
+  assert.deepEqual(r.data.offersSent.map((o) => o.status).sort(), ["accepted", "declined"],
+    "closed chat offers stay in history");
+  // expired chat offer also lands in history with escrow refunded
+  r = await h.call("bob", "POST", "/api/market/chat-offers", { chatId: 3, amount: 80 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(h.advOf("u2").balance, 330);
+  h.advance(25 * 3600000);
+  await marketSweep(h.env, h.deps);
+  assert.equal(h.advOf("u2").balance, 410, "24h expiry refunds chat escrow");
+  r = await h.call("bob", "GET", "/api/market/mine");
+  assert.equal(r.data.offersSent[0].status, "expired");
+  assert.equal(r.data.offersSent[0].source, "chat");
   // card gone before accept (owner sold it elsewhere): void + refund
   r = await h.call("bob", "POST", "/api/market/chat-offers", { chatId: 4, amount: 80 });
   const goneId = r.data.offer.id;
@@ -472,6 +494,15 @@ test("chat request-to-buy: escrow, owner pop-up feed, accept from binder, declin
   assert.match(cloud, /fmRequestToBuy/);
   const client = readFileSync(new URL("../market.js", import.meta.url), "utf8");
   assert.match(client, /fmShowOfferPopup/);
+  assert.doesNotMatch(client, /auto-refund in 7 days/);
+  assert.match(client, /auto-refunds in 24h if declined or expired/);
+  assert.match(client, /chat request/);
+  const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  assert.match(app, /wheelExpanded/);
+  assert.match(app, /classList\.toggle\("minimized", minimized\)/);
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  assert.match(html, /id="wheel-strip"/);
+  assert.match(html, /Wheel spun — next spin in/);
   assert.match(client, /\/api\/market\/offers\/pending/);
   assert.match(client, /\/api\/market\/chat-offers/);
   const idx = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");

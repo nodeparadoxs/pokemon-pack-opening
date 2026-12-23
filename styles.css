@@ -618,6 +618,15 @@ main{max-width:1080px;margin:0 auto;padding:1.25rem 1rem 3rem}
 .wheel-hub:disabled{background:var(--surface-3);color:var(--muted);cursor:default}
 .wheel-status{text-align:center;color:var(--muted);margin:.7rem 0 0;min-height:1.4em;font-variant-numeric:tabular-nums}
 .wheel-status b{color:var(--good)}
+/* spent wheel: slim strip instead of the full panel (Your run stays) */
+.wheel-panel.minimized{padding:.55rem 1rem;align-self:start}
+.wheel-panel.minimized .section-head,.wheel-panel.minimized .wheel-wrap,
+.wheel-panel.minimized .wheel-status,.wheel-panel.minimized .wheel-odds{display:none}
+.wheel-strip{width:100%;display:flex;align-items:center;gap:.6rem;background:none;border:0;
+  color:var(--muted);font:inherit;font-size:.92rem;padding:.25rem 0;cursor:pointer;text-align:left}
+.wheel-strip b{color:var(--good);font-variant-numeric:tabular-nums}
+.wheel-strip-chev{margin-left:auto}
+.wheel-strip:hover{color:var(--text)}
 .wheel-odds{
   margin-top:1rem;border-top:1px solid var(--line);padding-top:.9rem;
   display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:.5rem;
