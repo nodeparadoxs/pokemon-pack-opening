@@ -254,7 +254,7 @@ test("social meta: canonical, OG and Twitter cards with absolute image", () => {
   assert.match(html, /property="og:image" content="https:\/\/ripbooster\.com\/assets\/packs\/base1\.webp"/);
   assert.match(html, /name="twitter:card" content="summary_large_image"/);
   assert.match(html, /name="twitter:image" content="https:\/\/ripbooster\.com\/assets\/packs\/base1\.webp"/);
-  assert.match(html, /name="description" content="[^"]*Arcade[^"]*Free Market/);
+  assert.match(html, /name="description" content="Free Pokémon pack simulator: open booster packs online[^"]*\$500 signup bonus/);
 });
 
 test("rebrand: RipBooster title, header, disclaimer", () => {
@@ -424,7 +424,7 @@ test("arcade Charizard streak art is constrained in hub cards and headers", () =
   for (const f of ["game.js", "game.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-playtest2"), f);
   for (const f of ["styles.css"])
-    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-grading2"), f);
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo1"), f);
   // Top Slabs batch bumped its own files
   for (const f of ["market.js", "shared/market.js", "shared/analytics.js",
     "cloud.js", "analytics.js", "cloud.css"])
@@ -433,6 +433,9 @@ test("arcade Charizard streak art is constrained in hub cards and headers", () =
   for (const f of ["mystic.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-gradinghub1"), f);
   // 15s grading-scan batch bumped its own files
-  for (const f of ["app.js", "shared/grading.js"])
+  for (const f of ["shared/grading.js"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-gradescan15"), f);
+  // SEO batch bumped app.js (deep-link preselect)
+  for (const f of ["app.js"])
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo1"), f);
 });

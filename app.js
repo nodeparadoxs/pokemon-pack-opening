@@ -4257,7 +4257,10 @@ async function init() {
   renderAdventure(false);
   const resumed = await resumePendingPack();
   if (!resumed) {
-    const lastSet = savedUI && SETS.some((s) => s.id === savedUI.setId) ? savedUI.setId : "base1";
+    /* SEO landing pages deep-link /#set=<id> to preselect that booster. */
+    const hashSet = (location.hash.match(/[#&]set=([A-Za-z0-9._-]+)/) || [])[1];
+    const lastSet = hashSet && SETS.some((s) => s.id === hashSet) ? hashSet
+      : savedUI && SETS.some((s) => s.id === savedUI.setId) ? savedUI.setId : "base1";
     await selectSet(lastSet);
     renderSelector();
   }

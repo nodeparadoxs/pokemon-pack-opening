@@ -8,6 +8,7 @@ import { SIGNUP_BONUS, registerBonus, prepareUploadBonus, grantBonusOnLoad, mark
 import { changePassword, updateEmail, forgotPassword, validateResetToken, resetPassword,
   adminResetLink, passwordsPrune, ensurePasswordTables } from "./passwords.js";
 import { topSlabs, gradeAnnounce } from "./slabs.js";
+import { seoRoute } from "./seo.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
@@ -1231,6 +1232,8 @@ export default {
       try { return await api(request, env); }
       catch (e) { console.error("api error", e && e.stack || e); return err("Server hiccup — try again shortly.", 500); }
     }
+    const seo = seoRoute(request); // /robots.txt, /sitemap.xml, /sets, /sets/<slug>
+    if (seo) return seo;
     return env.ASSETS.fetch(request);
   },
 };
