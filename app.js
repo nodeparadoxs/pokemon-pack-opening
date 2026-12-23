@@ -385,7 +385,7 @@ function bucket(card) {
 const SPECIAL_PACKS = {
   "cel25": "celebrations", "pop1": "pop", "pop2": "pop", "pop3": "pop", "pop4": "pop", "pop5": "pop",
   "pop6": "pop", "pop7": "pop", "pop8": "pop", "pop9": "pop",
-  "det1": 4, "dv1": 5, "dc1": 7, "g1": 4, "si1": 3,
+  "det1": 4, "dv1": 5, "dc1": 7, "si1": 3,
   "promovault": "vault",
 };
 /* ---- Promo Vault ----
@@ -487,11 +487,12 @@ function capVaultPrice(price, idx, card) {
 function packSize(set) {
   if (set.id === "promovault") return 5;
   if (set.serie === "tcgp") return 5;
-  if (set.serie === "pop") return 2;
+  if (set.serie === "pop") return ["pop8", "pop9"].includes(set.id) ? 3 : 2;
   if (set.serie === "mc") return 4;
   if (SPECIAL_PACKS[set.id] === "celebrations") return 4;
   if (typeof SPECIAL_PACKS[set.id] === "number") return SPECIAL_PACKS[set.id];
   if (["base", "gym", "neo", "lc"].includes(set.serie)) return 11;
+  if (["ecard", "ex"].includes(set.serie)) return 9; // e-Card/EX packs were 9 cards
   return 10;
 }
 /* ---- Scarlet & Violet / Mega Evolution pack layout ----
@@ -508,10 +509,14 @@ const SV_ODDS = {
   sv01: { dr: 0.169, ur: 0.067, as: 0, ir: 0.09, sir: 0.031, hr: 0.0185, shiny: 0 },
   sv02: { dr: 0.169, ur: 0.067, as: 0, ir: 0.09, sir: 0.031, hr: 0.0185, shiny: 0 },
   sv03: { dr: 0.169, ur: 0.067, as: 0, ir: 0.09, sir: 0.031, hr: 0.0185, shiny: 0 },
+  "sv04.5": { dr: 0.169, ur: 0.067, as: 0, ir: 0.07, sir: 0.017, hr: 0.016, shiny: 0 }, // shiny lives in slot 1
   // Black/White Rare (Reshiram/Zekrom-style) chase cards print about 1 in 125
   "sv10.5b": { dr: 0.169, ur: 0.067, as: 0, ir: 0.0767, sir: 0.0115, hr: 0.0053, shiny: 0.008 },
   "sv10.5w": { dr: 0.169, ur: 0.067, as: 0, ir: 0.0767, sir: 0.0115, hr: 0.0053, shiny: 0.008 },
   "30th": { dr: 0.169, ur: 0.067, as: 0, ir: 0.0767, sir: 0.0115, hr: 0.0053, shiny: 0.01 },
+  // Mega Evolution era measured richer (TCGplayer 5,000+ packs): ex 1/5, UR 1/12, IR 1/9
+  me01: { dr: 0.209, ur: 0.082, as: 0, ir: 0.109, sir: 0.01, hr: 0.001, shiny: 0 },
+  me02: { dr: 0.208, ur: 0.081, as: 0, ir: 0.11, sir: 0.0125, hr: 0.001, shiny: 0 },
 };
 function svGroups(cards) {
   const g = { common: [], uncommon: [], rare: [], dr: [], ur: [], as: [], ir: [], sir: [], hr: [], shiny: [] };
@@ -543,7 +548,11 @@ function drawScarletViolet(set, cards, take, used) {
     return opts.length ? weightedPick(opts) : cards;
   };
   const out = [...take(any("common"), 4), ...take(any("uncommon", "common"), 3)];
-  out.push(...take(revPool(), 1, "reverse"));
+  /* Reverse slot 1 upgrades: ACE SPEC ~1/20 (Temporal Forces→Surging Sparks,
+     Prismatic), Paldean Fates shiny ~1/3. Otherwise a plain reverse holo. */
+  if (g.as.length && odds.as && Math.random() < odds.as) out.push(...take(g.as, 1, "holo"));
+  else if (set.id === "sv04.5" && g.shiny.length && Math.random() < 1 / 3) out.push(...take(g.shiny, 1, "holo"));
+  else out.push(...take(revPool(), 1, "reverse"));
   // reverse slot: usually another reverse holo, sometimes an upgrade
   const roll = Math.random();
   let acc = 0, slot2 = null;
@@ -557,7 +566,7 @@ function drawScarletViolet(set, cards, take, used) {
   const r2 = Math.random();
   let pool = any("rare", "uncommon", "common");
   let a2 = 0;
-  for (const [key, p] of [["as", odds.as], ["ur", odds.ur], ["dr", odds.dr]]) {
+  for (const [key, p] of [["ur", odds.ur], ["dr", odds.dr]]) {
     a2 += g[key].length ? p : 0;
     if (r2 < a2) { pool = g[key]; break; }
   }
@@ -565,9 +574,32 @@ function drawScarletViolet(set, cards, take, used) {
   return out;
 }
 const FIRST_ED_SETS = new Set(["base1", "base2", "base3", "base5", "gym1", "gym2", "neo1", "neo2", "neo3", "neo4"]);
+/* Subset cards that live in their own slot (never in the main C/U/rare pools):
+   Radiant Collection (RC*), Shiny Vault / Trainer & Galarian Gallery / Unown
+   (sub-set ids), HGSS Primes, SM Prism Stars, XY BREAKs, BW ACE SPECs,
+   Call of Legends SL shinies, DP/PL SH/Rotom/Arceus subsets, Neo Shinings. */
+const BW_ACE_SPECS = new Set(["Computer Search", "Gold Potion", "Crystal Edge", "Crystal Wall",
+  "Dowsing Machine", "Life Dew", "Rock Guard", "Scramble Switch", "Victory Piece", "G Booster",
+  "G Scope", "Master Ball", "Scoop Up Cyclone"]);
+function subsetKind(set, c) {
+  const local = String(c.localId || "");
+  if (/^RC\d/.test(local)) return "rc";
+  if (c.setId && c.setId !== set.id) return "sub";
+  if (/prime/i.test(c.rarity || "")) return "prime";
+  if ((c.name || "").includes("◇")) return "prism";
+  if (/ BREAK$/.test(c.name || "")) return "break";
+  if (set.serie === "bw" && BW_ACE_SPECS.has(c.name)) return "ace";
+  if (/^(SL|SH|AR|RT)\d/.test(local)) return "revsub";
+  if (["neo3", "neo4"].includes(set.id) && /^Shining /.test(c.name || "")) return "shining";
+  return null;
+}
 function drawPack(set, cards) {
   const pools = { common: [], uncommon: [], mid: [], rare: [], holoRare: [], hit: [], all: cards };
-  for (const c of cards) pools[bucket(c)].push(c);
+  const subsets = { rc: [], sub: [], prime: [], prism: [], break: [], ace: [], revsub: [], shining: [] };
+  for (const c of cards) {
+    const k = set.id === "promovault" || set.serie === "tcgp" ? null : subsetKind(set, c);
+    if (k) subsets[k].push(c); else pools[bucket(c)].push(c);
+  }
   const fallback = (...names) => {
     for (const n of names) if (pools[n] && pools[n].length) return pools[n];
     return cards;
@@ -588,6 +620,20 @@ function drawPack(set, cards) {
   const hitSlot = (weights) => {
     const kind = weightedPick(weights.filter(([, pool]) => pool.length).map(([w, pool]) => [w, pool]));
     return take(kind || cards, 1);
+  };
+  /* Guaranteed reverse slot, sometimes upgraded to a subset card
+     (Shiny Vault, Trainer Gallery, Prime, Prism Star, BREAK, ACE SPEC…). */
+  const reverseSlot = (upgradePool, upgradeRate) => {
+    if (upgradePool && upgradePool.length && Math.random() < upgradeRate)
+      return take(upgradePool, 1, "holo");
+    return take(reversePool(), 1, "reverse");
+  };
+  const rcSlots = () => {
+    const rcC = subsets.rc.filter((c) => bucket(c) === "common");
+    const rcU = subsets.rc.filter((c) => bucket(c) === "uncommon");
+    const rcX = subsets.rc.filter((c) => !["common", "uncommon"].includes(bucket(c)));
+    const upper = rcX.length && Math.random() < 0.3 ? rcX : (rcU.length ? rcU : rcX);
+    return [...take(rcC.length ? rcC : subsets.rc, 1, "holo"), ...take(upper.length ? upper : subsets.rc, 1, "holo")];
   };
   let pulls = [];
   const wotc = ["base", "gym", "neo", "lc"].includes(set.serie);
@@ -661,9 +707,16 @@ function drawPack(set, cards) {
       ...hitSlot([[52, pools.mid], [20, pools.rare], [14, pools.holoRare], [14, pools.hit]]),
     ];
   } else if (set.serie === "pop") {
-    pulls = [...take(fallback("common", "uncommon"), 1), ...take(fallback("rare", "holoRare", "uncommon"), 1)];
-    pulls[0].finish = "normal";
-    pulls[1].finish = Math.random() < 0.35 ? "holo" : "normal";
+    /* Real POP packs: 2 cards, no holos, nothing above common guaranteed —
+       second card is common ~57% / uncommon ~32% / rare ~11%.
+       POP 8/9 add a Basic Energy as a third card. */
+    pulls = [...take(fallback("common"), 1, "normal"),
+             ...hitSlot([[57, pools.common], [32, pools.uncommon], [11, pools.rare]])];
+    pulls.forEach((p) => { p.finish = "normal"; });
+    if (["pop8", "pop9"].includes(set.id)) {
+      const energy = cards.filter((c) => /energy/i.test(c.name || ""));
+      pulls.push(...take(energy.length ? energy : fallback("common"), 1, "normal"));
+    }
   } else if (set.serie === "mc") {
     // Real McDonald's pack: 4 cards, only the last is holo. TCGdex lists
     // only the holo variant, so finishes must be forced explicitly.
@@ -673,36 +726,125 @@ function drawPack(set, cards) {
     const main = cards.filter((c) => c.setId === "cel25");
     const classic = cards.filter((c) => c.setId !== "cel25");
     pulls = take(main.length ? main : cards, 3, "holo");
-    pulls.push(...take(classic.length && Math.random() < 0.5 ? classic : (main.length ? main : cards), 1, "holo"));
+    // Classic Collection ≈ 1 in 3 packs (community counts), not guaranteed
+    pulls.push(...take(classic.length && Math.random() < 0.35 ? classic : (main.length ? main : cards), 1, "holo"));
+  } else if (set.id === "bw11" || set.id === "g1") {
+    /* Legendary Treasures / Generations: 10 cards with TWO guaranteed
+       Radiant Collection slots (1 RC common + 1 RC uncommon/ultra). */
+    if (set.id === "bw11") {
+      // 4C 2U, reverse-or-holo slot (50/50), rare slot (EX ~1/6), 2 RC
+      pulls = [...take(fallback("common"), 4), ...take(fallback("uncommon"), 2)];
+      pulls.push(...(Math.random() < 0.5 ? take(reversePool(), 1, "reverse")
+        : take(fallback("holoRare", "rare"), 1, "holo")));
+      pulls.push(...hitSlot([[83, pools.rare], [17, fallback("hit", "holoRare")]]));
+    } else {
+      // Generations: 4C 2U, reverse, rare slot (EX ~1/5), 2 RC
+      pulls = [...take(fallback("common"), 4), ...take(fallback("uncommon"), 2),
+               ...take(reversePool(), 1, "reverse"),
+               ...hitSlot([[60, pools.rare], [15, pools.holoRare], [25, pools.hit]])];
+    }
+    pulls.push(...rcSlots());
+  } else if (set.id === "dc1") {
+    // Double Crisis: 7 cards — 3C 2U, reverse, holo rare or EX (no plain rares)
+    pulls = [...take(fallback("common"), 3), ...take(fallback("uncommon"), 2),
+             ...take(reversePool(), 1, "reverse"),
+             ...hitSlot([[88, fallback("holoRare", "rare")], [12, pools.hit]])];
+  } else if (set.id === "det1") {
+    // Detective Pikachu: 4 cards, every card holofoil
+    pulls = [...take(fallback("common"), 3, "holo"),
+             ...hitSlot([[60, pools.rare], [40, pools.hit]])];
+    pulls.forEach((p) => { p.finish = "holo"; });
+  } else if (set.id === "dv1") {
+    pulls = take(cards, 5, "holo"); // Dragon Vault: 5 cards, all holofoil, no rarity slots
+  } else if (set.id === "si1") {
+    // Southern Islands was a fixed folder; model a trio: 1 reverse foil + 2 normal
+    const foils = cards.filter((c) => c.variants && c.variants.reverse);
+    pulls = [...take(foils.length ? foils : cards, 1, "reverse"), ...take(cards, 2, "normal")];
   } else if (typeof SPECIAL_PACKS[set.id] === "number") {
     const n = SPECIAL_PACKS[set.id];
     pulls = [...take(fallback("common", "uncommon"), Math.max(1, n - 2)),
              ...take(fallback("uncommon", "common"), 1),
              ...hitSlot([[70, pools.rare], [30, fallback("holoRare", "hit", "rare")]])];
     pulls = pulls.slice(0, n);
+  } else if (set.id === "lc") {
+    /* Legendary Collection: 11 cards — 6C 3U, 1 GUARANTEED reverse holofoil
+       (any of the 110 cards), 1 rare slot (holo ~1/3). */
+    const lcRev = () => weightedPick([[40, pools.common], [30, pools.uncommon],
+      [15, pools.rare], [15, pools.holoRare]].filter(([, p]) => p.length));
+    const rares = cards.filter((c) => ["rare", "holoRare"].includes(bucket(c)));
+    const holoRares = rares.filter((c) => c.variants && c.variants.holo);
+    const plainRares = rares.filter((c) => !(c.variants && c.variants.holo) || (c.variants && c.variants.normal));
+    pulls = [...take(fallback("common"), 6), ...take(fallback("uncommon"), 3),
+             ...take(lcRev(), 1, "reverse")];
+    if (holoRares.length && Math.random() < 1 / 3) pulls.push(...take(holoRares, 1, "holo"));
+    else pulls.push(...take(plainRares.length ? plainRares : rares, 1, "normal"));
   } else if (wotc) {
     // 11 cards: 7 commons, 3 uncommons, 1 rare (holo ~1 pack in 3). Machamp was starter-deck only.
-    const rares = cards.filter((c) => ["rare", "holoRare"].includes(bucket(c)) && c.id !== "base1-8");
+    const rares = cards.filter((c) => ["rare", "holoRare"].includes(bucket(c)) && c.id !== "base1-8" && !subsets.shining.includes(c));
     const holoRares = rares.filter((c) => c.variants && c.variants.holo);
     const plainRares = rares.filter((c) => !(c.variants && c.variants.holo) || (c.variants && c.variants.normal));
     pulls = [...take(fallback("common"), 7), ...take(fallback("uncommon"), 3)];
-    if (holoRares.length && Math.random() < 1 / 3) pulls.push(...take(holoRares, 1, "holo"));
+    /* Neo Destiny Shining ≈1/12, Neo Revelation ≈1/27 — carved out of the
+       1/3 premium slot, so plain holo drops accordingly. */
+    const shiningRate = set.id === "neo4" ? 1 / 12 : set.id === "neo3" ? 1 / 27 : 0;
+    const roll = Math.random();
+    if (subsets.shining.length && roll < shiningRate) pulls.push(...take(subsets.shining, 1, "holo"));
+    else if (holoRares.length && roll < 1 / 3) pulls.push(...take(holoRares, 1, "holo"));
     else pulls.push(...take(plainRares.length ? plainRares : rares, 1, "normal"));
     // ~3% of packs are 1st Edition — but only for sets that had a 1st Edition print run
     // (Base Set 2, Legendary Collection and Southern Islands never did).
     if (FIRST_ED_SETS.has(set.id) && Math.random() < 0.03)
       pulls.forEach((p) => { if (!p.card.variants || p.card.variants.firstEdition !== false) p.firstEdition = true; });
+  } else if (["ecard", "ex"].includes(set.serie)) {
+    /* e-Card/EX: 9 cards — 5C 2U, 1 reverse, 1 rare slot.
+       Expedition→EX Dragon: rare is guaranteed and the ~1/3 holo/ex
+       replaces a COMMON (double hits were normal). EX4 onward: the
+       holo-or-better replaces the rare instead. */
+    const early = set.serie === "ecard" || ["ex1", "ex2", "ex3"].includes(set.id);
+    const premium = () => hitSlot(set.serie === "ecard"
+      ? [[85, pools.holoRare], [15, pools.hit]]
+      : [[50, pools.holoRare], [50, pools.hit]]);
+    const rev = () => reverseSlot(subsets.sub, 0.15); // Unseen Forces Unown insert
+    if (early) {
+      const hasPremium = Math.random() < 1 / 3;
+      pulls = [...take(fallback("common"), hasPremium ? 4 : 5),
+               ...take(fallback("uncommon"), 2),
+               ...(hasPremium ? premium() : []),
+               ...take(fallback("rare", "holoRare"), 1),
+               ...rev()];
+    } else {
+      pulls = [...take(fallback("common"), 5), ...take(fallback("uncommon"), 2),
+               ...rev(),
+               ...hitSlot([[67, pools.rare], [21, pools.holoRare], [12, pools.hit]])];
+    }
   } else if (["sv", "me"].includes(set.serie)) {
     pulls = drawScarletViolet(set, cards, take, used);
   } else if (["sm", "swsh"].includes(set.serie)) {
-    // 10 cards: 5 commons, 3 uncommons, 1 reverse holo, 1 rare/hit
+    /* 10 cards: 5 commons, 3 uncommons, 1 reverse slot (subset upgrades:
+       Hidden Fates/Shining Fates Shiny Vault, Trainer/Galarian Gallery,
+       Prism Star), 1 rare/hit. Shining Legends & Dragon Majesty have no
+       non-holo rares — their rare slot is always holo-or-better. */
+    const subRate = set.id === "sm115" ? 0.4 : set.id === "swsh4.5" ? 0.35
+      : set.id === "swsh12.5" ? 0.35 : subsets.sub.length ? 0.125 : 0;
+    const rev = subsets.prism.length ? reverseSlot(subsets.prism, 1 / 11)
+      : reverseSlot(subsets.sub, subRate);
+    const alwaysHolo = ["sm3.5", "sm7.5"].includes(set.id);
     pulls = [...take(fallback("common"), 5), ...take(fallback("uncommon"), 3),
-             ...take(reversePool(), 1, "reverse"),
-             ...hitSlot([[55, pools.rare], [20, pools.holoRare], [25, pools.hit]])];
+             ...rev,
+             ...(alwaysHolo
+               ? hitSlot([[45, fallback("holoRare", "rare")], [55, pools.hit]])
+               : hitSlot([[55, pools.rare], [20, pools.holoRare], [25, pools.hit]]))];
   } else {
-    // EX → XY eras: 10 cards, 5 commons, 3 uncommons, 1 reverse, 1 rare/hit
+    /* DP → XY: 10 cards, 5 commons, 3 uncommons, 1 reverse slot (upgrades:
+       HGSS Prime ~1/6, COL shiny ~1/18, DP/PL subsets, BW ACE SPEC ~1/24,
+       XY BREAK ~1/11), 1 rare/hit. */
+    const rev = subsets.prime.length ? reverseSlot(subsets.prime, 1 / 6)
+      : subsets.ace.length ? reverseSlot(subsets.ace, 1 / 24)
+      : subsets.break.length ? reverseSlot(subsets.break, 1 / 11)
+      : subsets.revsub.length ? reverseSlot(subsets.revsub, set.id === "pl4" ? 0.25 : set.id === "col1" ? 1 / 18 : 1 / 24)
+      : take(reversePool(), 1, "reverse");
     pulls = [...take(fallback("common"), 5), ...take(fallback("uncommon"), 3),
-             ...take(reversePool(), 1, "reverse"),
+             ...rev,
              ...hitSlot([[65, pools.rare], [20, pools.holoRare], [15, pools.hit]])];
   }
   // hit/rare last: sort by tier ascending, keep commons first
@@ -1197,10 +1339,18 @@ function showPack(set) {
 function packOddsText(set) {
   if (set.id === "promovault") return "5 promos: 3 regular, 1 holo, 1 chase slot (Ancient Mew ≈ 1 in 20).";
   if (set.serie === "tcgp") return "5 cards: 3 one-diamond, 1 two-diamond, 1 top slot that can hit star or crown rarity.";
-  if (set.serie === "pop") return "2 cards: 1 common/uncommon + 1 rare (holo ≈ 1 in 3).";
+  if (set.serie === "pop") return packSize(set) + " cards: commons, with an uncommon ≈ 1 in 3 and a rare ≈ 1 in 9. No holos in POP packs.";
   if (set.serie === "mc") return "4 cards: 3 regular + 1 holo.";
-  if (["base", "gym", "neo", "lc"].includes(set.serie)) return packSize(set) + " cards: 7 commons, 3 uncommons, 1 rare — holo in about 1 pack in 3, 1st Edition ≈ 3% of packs.";
-  if (["sv", "me"].includes(set.serie)) return "10 cards: 4 commons, 3 uncommons, 1 reverse holo, 1 reverse slot (≈ 1 in 11 upgrades to an Illustration Rare or better), 1 rare slot (double rare ≈ 1 in 6).";
+  if (set.id === "lc") return "11 cards: 6 commons, 3 uncommons, 1 guaranteed reverse holofoil, 1 rare — holo in about 1 pack in 3.";
+  if (set.id === "bw11" || set.id === "g1") return "10 cards: 4 commons, 2 uncommons, 1 reverse/holo slot, 1 rare slot, 2 guaranteed Radiant Collection cards.";
+  if (set.id === "dc1") return "7 cards: 3 commons, 2 uncommons, 1 reverse holo, 1 holo rare or EX.";
+  if (set.id === "det1") return "4 cards, every card holofoil.";
+  if (set.id === "dv1") return "5 cards, every card holofoil.";
+  if (set.id === "cel25") return "4 cards, every card foil — Classic Collection ≈ 1 in 3 packs.";
+  if (set.id === "si1") return "3 cards: 1 reverse foil + 2 regular (the real set was a fixed folder).";
+  if (["base", "gym", "neo"].includes(set.serie)) return packSize(set) + " cards: 7 commons, 3 uncommons, 1 rare — holo in about 1 pack in 3, 1st Edition ≈ 3% of packs.";
+  if (["ecard", "ex"].includes(set.serie)) return "9 cards: 5 commons, 2 uncommons, 1 reverse holo, 1 rare slot — holo-or-better in about 1 pack in 3.";
+  if (["sv", "me"].includes(set.serie)) return "10 cards: 4 commons, 3 uncommons, 2 reverse holo slots (one can upgrade to an Illustration Rare or better), 1 holo rare slot (double rare ≈ 1 in 6).";
   if (["sm", "swsh"].includes(set.serie)) return "10 cards: 5 commons, 3 uncommons, 1 reverse holo, 1 rare/hit slot (rare 55% · holo rare 20% · ultra/secret 25%).";
   if (typeof SPECIAL_PACKS[set.id] !== "undefined") return packSize(set) + " cards, special pack makeup.";
   return "10 cards: 5 commons, 3 uncommons, 1 reverse holo, 1 rare/hit slot (rare 65% · holo rare 20% · ex/ultra 15%).";
@@ -3410,7 +3560,7 @@ async function init() {
     const [res, fbRes, psRes] = await Promise.all([
       fetch("data/sets.json?v=20261214-fix12"),
       fetch("data/image-fallbacks.json?v=20261214-fix12").catch(() => null),
-      fetch("data/pack-stats.json?v=20261214-ev1").catch(() => null),
+      fetch("data/pack-stats.json?v=20261223-guarantees").catch(() => null),
     ]);
     if (psRes && psRes.ok) { try { PACK_STATS = await psRes.json(); } catch { PACK_STATS = {}; } }
     if (!res.ok) throw new Error("sets.json " + res.status);
