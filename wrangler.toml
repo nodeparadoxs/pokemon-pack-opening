@@ -13,6 +13,7 @@ command = "node scripts/build-cf.mjs"
 directory = "./cf-public"
 binding = "ASSETS"
 not_found_handling = "404-page"
+run_worker_first = true
 
 [[d1_databases]]
 binding = "DB"
