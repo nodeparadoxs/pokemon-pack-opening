@@ -3953,3 +3953,4 @@ window.__ppoReloadState = function () {
   try { refreshCollectionViews(); } catch { /* view not ready */ }
   try { updateStatsChip(); } catch { /* view not ready */ }
 };
+

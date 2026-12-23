@@ -65,3 +65,4 @@ export function cardEbayUrl(card, set, opts = {}, cfg = MONETIZE) {
 if (typeof window !== "undefined") {
   window.PPOMonetize = { MONETIZE, AFFILIATE_DISCLOSURE, cardSearchQuery, affiliateActive, cardTcgplayerUrl, cardEbayUrl };
 }
+

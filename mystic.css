@@ -711,3 +711,4 @@ body.sheet-open{overflow:hidden}
   body[data-view="rip"] .stage-tools .stage-buy .buy-lbl{display:none}
   body[data-view="rip"] .stage-tools .stage-buy .buy-link{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03)}
 }
+
