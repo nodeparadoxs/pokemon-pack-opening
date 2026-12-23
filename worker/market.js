@@ -600,6 +600,8 @@ export async function createListingFor(env, deps, user, body) {
   const owned = adv.cards.find((c) => c.uid === uid);
   if (!owned) return fail("That card isn't in your Adventure collection (it may need a cloud sync first).", 404);
   if (adv.favs && adv.favs[owned.id]) return fail("That card is locked ♥ — unlock it in the Binder before listing.", 409);
+  if (Array.isArray(adv.gradingQueue) && adv.gradingQueue.some((q) => q && q.uid === uid))
+    return fail("That card is at PPO Grading — reveal the grade before listing it.", 409);
   const set = setOf(deps, owned.setId);
   if (!set || set.serie === "tcgp") return fail("That card can't be traded on the market.", 422);
   const card = cleanMarketCard(owned);
@@ -882,6 +884,8 @@ export async function acceptOfferFor(env, deps, user, id) {
     const held = findOfferCard(adv, row);
     if (held && adv.favs && adv.favs[held.id])
       return fail("That card is locked ♥ — unlock it in the Binder, then accept.", 409);
+    if (held && Array.isArray(adv.gradingQueue) && adv.gradingQueue.some((q) => q && q.uid === held.uid))
+      return fail("That card is at PPO Grading — reveal the grade, then accept.", 409);
   }
   const claim = await env.DB.prepare(
     "UPDATE market_offers SET status = 'accepting' WHERE id = ?1 AND status = 'open' AND expires_at > ?2")

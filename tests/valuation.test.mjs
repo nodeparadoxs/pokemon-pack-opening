@@ -71,8 +71,8 @@ test("worker and client both run the shared market-basis code", () => {
   assert.match(app, /function lbEarningsLocal\(\) \{[^}]*adventureNetWorth\(\)/);
   assert.doesNotMatch(app, /lbEarningsLocal[\s\S]{0,200}payoutOf/);
   // market + sell-all shown as separate labelled numbers
-  assert.match(app, /cards \$\{money\(adventureCollectionValue\(\)\)\} market · sell-all \$\{money\(adventureSellAllValue\(\)\)\} \(88%\)/);
-  assert.match(app, /COLLECTION MARKET VALUE/);
+  assert.match(app, /cards \$\{money\(adventureCollectionValue\(\)\)\} raw market · sell-all \$\{money\(adventureSellAllValue\(\)\)\} \(88% of raw\)/);
+  assert.match(app, /COLLECTION VALUE \(SLABS INCL\.\)/);
   assert.match(app, /ADVENTURE SELL-ALL \(88%\)/);
   assert.match(app, /Pack market value/);
   assert.match(app, /sell-all proceeds \$\{money\(sellTotal\)\} \(88%\)/);

@@ -10,6 +10,7 @@
      - 5% tax is burned on every completed trade;
      - escrow everywhere: listed cards and wanted/bid money leave the
        owner's save until the trade settles or is cancelled/expired. */
+import { cleanGrade } from "./grading.js";
 export const MARKET_TAX_RATE = 0.05;
 export const MARKET_MIN_RATIO = 0.5;
 export const MARKET_MAX_RATIO = 2.5;
@@ -146,6 +147,7 @@ export function cleanMarketCard(c) {
     price: c.price == null ? null : (Number.isFinite(Number(c.price)) ? round2(c.price) : null),
     finish: ["normal", "holo", "reverse"].includes(c.finish) ? c.finish : "normal",
     firstEdition: !!c.firstEdition,
+    grade: cleanGrade(c.grade), // PPO slab travels with the card (null = raw)
     ts: Number(c.ts) || null,
   };
 }

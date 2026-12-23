@@ -1,5 +1,6 @@
 /* Adventure valuation — ONE basis everywhere (2026-12-23 decision):
-   score / net worth = balance + held cards at full MARKET value.
+   score / net worth = balance + held cards at full RAW market value
+   (slab/grade premium excluded — collector value, Free Market only).
    The shop still pays 88% of market when you sell, so selling a card
    swaps market value for 88% cash and the score dips by that 12% house
    cut. Sell-all proceeds are a separate, clearly-labelled number.

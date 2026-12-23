@@ -22,6 +22,7 @@ import SETS_DATA from "../data/sets.json";
 import { maskProfanity, usernameIsClean, containsLink, LINK_MESSAGE } from "../shared/filter.js";
 import { capLowRarity, unpricedFloor, pocketValue, isDigitalSetId } from "../shared/pricing.js";
 import { leaderboardEarnings, LB_CAPS } from "../shared/valuation.js";
+import { verifiedGrade, gradeMultiplier, isVintageSerie } from "../shared/grading.js";
 import { isTestUnlimited, saveDecision } from "../shared/progress.js";
 import { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, BATTLE_HIT_MIN, validBattleName, cleanBattleName,
   validateBattleResult, battleWinner, battleHitAnnouncements } from "../shared/battle.js";
@@ -313,13 +314,26 @@ function lbTier(rarity) {
    really are $695, so no rarity ceiling re-crushes them here; LB_CAPS.maxCard
    and the plausibility caps below bound hand-edited saves), and the
    rarity-tier floor when the card has no market price. Digital Pocket cards get a small value. */
+const SET_SERIE = new Map(SETS_DATA.map((s) => [s.id, s.serie]));
 function lbCardValue(c) {
   if (!c) return 0;
   const t = lbTier(c.rarity);
   if (isDigitalSetId(c.setId)) return pocketValue(t);
   const p = Number(c.price);
-  if (Number.isFinite(p) && p > 0) return Math.min(capLowRarity(p, c.rarity, c.setId, !!c.firstEdition, c.finish || "normal", true), LB_CAPS.maxCard);
-  return unpricedFloor(t);
+  let raw;
+  if (Number.isFinite(p) && p > 0) raw = Math.min(capLowRarity(p, c.rarity, c.setId, !!c.firstEdition, c.finish || "normal", true), LB_CAPS.maxCard);
+  else raw = unpricedFloor(t);
+  /* Leaderboard basis is RAW value, slabbed or not: the grade premium
+     is collector value and never counts toward the board (the $50 fee
+     still counts in totalSpent, so grading slightly lowers a score). */
+  return raw;
+}
+/* Free Market basis: graded premium IS real player-to-player. Grade is
+   RECOMPUTED from uid+cardId, never trusted from the save. */
+function marketCardValue(c) {
+  const raw = lbCardValue(c);
+  const g = c ? verifiedGrade(c, isVintageSerie(SET_SERIE.get(c.setId))) : null;
+  return g ? Math.round(raw * gradeMultiplier(g.overall) * 100) / 100 : raw;
 }
 /* Earnings math lives in shared/valuation.js (same code the client uses
    for net worth): balance + held cards at MARKET value, via the capped
@@ -344,7 +358,7 @@ function lbEarnings(saveData, createdAt, nowMs) {
     packsOpened: adv.packsOpened,
     spins: adv.spins,
     heldCount: cards.length,
-    heldMarket: cards.reduce((a, c) => a + lbCardValue(c), 0), // market, not 88%
+    heldMarket: cards.reduce((a, c) => a + lbCardValue(c), 0), // RAW market, not 88%, slab premium excluded
     accountAgeDays: Math.max(1, Math.ceil((nowMs - (Number(createdAt) || nowMs)) / 86400000) + 1),
   });
 }
@@ -361,7 +375,7 @@ async function fetchSetCards(setId) {
   return data.cards || [];
 }
 const marketDeps = { json, err, now, limited, randomToken, cleanText, readJSON,
-  currentUser, isTestUnlimited, cardValue: lbCardValue, sets: SETS_DATA, fetchCardDetail,
+  currentUser, isTestUnlimited, cardValue: marketCardValue, sets: SETS_DATA, fetchCardDetail,
   fetchSetCards, botTick: (env, deps) => runMarketBots(env, deps, { budget: 18 }) }; // browse ticks fetch less than cron
 async function botsOnLeaderboard(env) {
   try {
@@ -516,7 +530,7 @@ async function clampBonusSpins(env, userId, data) {
    Rewards are applied to the account's cloud save here, so the client can't pick them. */
 const LOGIN_REWARDS = [
   { day: 1, label: "Free wheel spin", spins: 1 },
-  { day: 2, label: "$100", cash: 100 },
+  { day: 2, label: "$100 + free grading", cash: 100, voucher: 1 },
   { day: 3, label: "Free wheel spin", spins: 1 },
   { day: 4, label: "$200", cash: 200 },
   { day: 5, label: "Lucky Charm", charm: 1 },
@@ -588,6 +602,7 @@ async function calendarClaim(request, env, user) {
     if (reward.spins) adv.bonusSpins = Math.max(0, Math.floor(Number(adv.bonusSpins) || 0)) + reward.spins;
     if (reward.charm) { adv.game = adv.game && typeof adv.game === "object" ? adv.game : {}; adv.game.charms = Math.min(5, Math.max(0, Math.floor(Number(adv.game.charms) || 0)) + reward.charm); }
     if (reward.pack) adv.freeBasePacks = Math.max(0, Math.floor(Number(adv.freeBasePacks) || 0)) + reward.pack;
+    if (reward.voucher) adv.gradeVouchers = Math.max(0, Math.floor(Number(adv.gradeVouchers) || 0)) + reward.voucher;
     snap.keys["ppo-adventure-v1"] = JSON.stringify(adv);
     version = (s ? s.version : 0) + 1;
     if (s) {

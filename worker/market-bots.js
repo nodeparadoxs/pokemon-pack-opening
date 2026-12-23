@@ -38,6 +38,16 @@ export const BOT_GOOD_FLOOR = 15;        // "good card" tier
 export const BOT_MID_TIER_CHANCE = 0.15; // how often an $8-15 card is used
 export const botQualityOk = (value, rng = Math.random) =>
   value >= BOT_GOOD_FLOOR || (value >= BOT_CARD_FLOOR && rng() < BOT_MID_TIER_CHANCE);
+/* Slab premium: bots pay closer to (graded) value for 9.5/10 slabs —
+   value already includes the grade multiplier (deps.cardValue), this
+   just loosens their buy ratio. Caps vs humans still apply. */
+export function slabBuyRatio(def, listing) {
+  let grade = null;
+  try { grade = JSON.parse(listing.card || "{}").grade; } catch { grade = null; }
+  const g = grade ? Number(grade.overall) : 0;
+  const bonus = g >= 10 ? 0.12 : g >= 9.5 ? 0.07 : g >= 9 ? 0.03 : 0;
+  return Math.min(1.02, (def.buyRatio || 0.9) + bonus);
+}
 const BOT_TICK_GAP_MS = 4 * 60000;       // browse ticks throttled to this
 const FETCH_BUDGET = 36;                 // TCGdex detail fetches per tick
 const TOPUP_AMOUNT = 20, TOPUP_FLOOR = 60, BALANCE_CAP = 450;
@@ -353,7 +363,7 @@ export async function runMarketBots(env, deps, opts = {}) {
       let acted = false;
       for (const w of wants) {
         const wantCard = JSON.parse(w.card);
-        const owned = adv2.cards.find((c) => c.id === w.card_id &&
+        const owned = adv2.cards.find((c) => c.id === w.card_id && !c.grade &&
           (c.finish || "normal") === (wantCard.finish || "normal") &&
           !!c.firstEdition === !!wantCard.firstEdition);
         if (!owned || w.value < BOT_CARD_FLOOR || w.price < round2(w.value * 0.85)) continue;
@@ -374,7 +384,7 @@ export async function runMarketBots(env, deps, opts = {}) {
         .bind(t, bot.id).all()).results;
       const deal = sales.find((l) => l.value >= BOT_CARD_FLOOR &&
         (l.value >= BOT_GOOD_FLOOR || rng() < BOT_MID_TIER_CHANCE) &&
-        l.price <= round2(l.value * def.buyRatio) &&
+        l.price <= round2(l.value * slabBuyRatio(def, l)) &&
         payCheck(l.price, l.seller_id, l.seller_name).ok);
       if (deal && rng() < 0.8) {
         const r = await buyListingFor(env, deps, user, deal.id);
@@ -393,7 +403,7 @@ export async function runMarketBots(env, deps, opts = {}) {
         if (l.value < BOT_CARD_FLOOR) return false;
         const next = l.current_bid == null ? l.price
           : round2(l.current_bid + Math.max(0.05, Math.ceil(l.current_bid * 0.02 * 100) / 100));
-        return next <= round2(l.value * def.buyRatio) &&
+        return next <= round2(l.value * slabBuyRatio(def, l)) &&
           payCheck(next, l.seller_id, l.seller_name).ok;
       });
       if (target && rng() < 0.6) {
@@ -418,7 +428,7 @@ export async function runMarketBots(env, deps, opts = {}) {
             !botIds.has(l.seller_id));
           for (const l of offerable) {
             const amount = round2(Math.min(l.price * 0.95,
-              Math.max(l.price * 0.8, l.value * def.buyRatio)));
+              Math.max(l.price * 0.8, l.value * slabBuyRatio(def, l))));
             if (amount >= l.price || amount < round2(l.price * 0.5) ||
                 amount < round2(l.value * 0.5)) continue;
             if (!payCheck(amount, l.seller_id, l.seller_name).ok) continue;

@@ -33,8 +33,16 @@ function fmCardValue(c) {
     if (c.firstEdition) cap *= 3;
     v = Math.min(v, cap);
   }
+  /* Slabbed copies value at raw × grade multiplier (server parity:
+     worker marketCardValue recomputes the grade from uid+cardId). */
+  const g = window.PPOGrading && c.grade ? PPOGrading.cleanGrade(c.grade) : null;
+  if (g) v = PPOGrading.gradedValue(v, g.overall);
   return Math.round(v * 100) / 100;
 }
+const fmSlabBadge = (c) => {
+  const g = window.PPOGrading && c && c.grade ? PPOGrading.cleanGrade(c.grade) : null;
+  return g ? ` <span class="fm-slab" title="PPO Grading ${g.overall} ${esc(g.label)}">♛ ${g.overall}${g.pristine ? " PRISTINE" : ""}</span>` : "";
+};
 async function fmApi(path, opts = {}) {
   const res = await fetch(path, { credentials: "same-origin",
     headers: opts.body ? { "Content-Type": "application/json" } : {},
@@ -150,7 +158,7 @@ function fmRowHTML(r) {
     return `<div class="fm-row" data-fm-row="${r.id}">
       <button type="button" class="fm-item" data-fm-detail="${r.id}">
         <span class="fm-thumb">${thumb}</span>
-        <span class="fm-item-text"><b>${esc(c.name)}</b><small>${esc(r.setName)} · ${esc(c.rarity || "")}${c.firstEdition ? " · 1st Ed" : ""}</small></span>
+        <span class="fm-item-text"><b>${esc(c.name)}${fmSlabBadge(c)}</b><small>${esc(r.setName)} · ${esc(c.rarity || "")}${c.firstEdition ? " · 1st Ed" : ""}</small></span>
       </button>
       <span class="fm-seller">${esc(r.seller)}${r.sellerBot ? " 🤖" : ""}</span>
       <span class="fm-price">${fmMoney(cur)}<small>${r.currentBid != null ? "current bid" : "starting bid"} · value ${fmMoney(r.value)}</small></span>
@@ -167,7 +175,7 @@ function fmRowHTML(r) {
   return `<div class="fm-row" data-fm-row="${r.id}">
     <button type="button" class="fm-item" data-fm-detail="${r.id}">
       <span class="fm-thumb">${thumb}</span>
-      <span class="fm-item-text"><b>${esc(c.name)}</b><small>${esc(r.setName)} · ${esc(c.rarity || "")}${c.firstEdition ? " · 1st Ed" : ""}${c.finish && c.finish !== "normal" ? " · " + esc(c.finish) : ""}</small></span>
+      <span class="fm-item-text"><b>${esc(c.name)}${fmSlabBadge(c)}</b><small>${esc(r.setName)} · ${esc(c.rarity || "")}${c.firstEdition ? " · 1st Ed" : ""}${c.finish && c.finish !== "normal" ? " · " + esc(c.finish) : ""}</small></span>
     </button>
     <span class="fm-seller">${esc(r.seller)}${r.sellerBot ? " 🤖" : ""}</span>
     <span class="fm-price">${fmMoney(r.price)}<small>value ${fmMoney(r.value)}</small></span>
@@ -179,7 +187,7 @@ function fmOwnedCopies(want) {
   if (typeof adventure === "undefined" || !adventure.cards) return [];
   return adventure.cards.filter((c) => c.id === want.card.id &&
     (c.finish || "normal") === (want.card.finish || "normal") &&
-    !!c.firstEdition === !!want.card.firstEdition &&
+    !!c.firstEdition === !!want.card.firstEdition && !c.grade && // slabs are worth more than a raw want
     !(adventure.favs && adventure.favs[c.id]));
 }
 function fmBoardHTML() {
@@ -206,7 +214,7 @@ function fmDetailHTML(r) {
   return `<div class="fm-tip-backdrop" data-fm-close-detail>
     <div class="fm-tip" role="dialog" aria-label="${esc(c.name)} details">
       <button type="button" class="fm-tip-x" data-fm-close-detail aria-label="Close">×</button>
-      <h3>• ${esc(c.name)}${c.firstEdition ? " (1st Edition)" : ""}</h3>
+      <h3>• ${esc(c.name)}${c.firstEdition ? " (1st Edition)" : ""}${fmSlabBadge(c)}</h3>
       <div class="fm-tip-main">
         <div class="fm-tip-img">${img}</div>
         <dl>
@@ -214,6 +222,7 @@ function fmDetailHTML(r) {
           <div><dt>NUMBER</dt><dd>#${esc(c.localId || "?")}</dd></div>
           <div><dt>RARITY</dt><dd>${esc(c.rarity || "—")}</dd></div>
           <div><dt>FINISH</dt><dd>${esc(c.finish || "normal")}</dd></div>
+          ${c.grade ? `<div><dt>PPO GRADE</dt><dd>${c.grade.overall} ${esc(c.grade.label || "")} — slabbed value</dd></div>` : ""}
           <div><dt>MARKET VALUE</dt><dd>${fmMoney(r.value)}</dd></div>
           <div><dt>${r.kind === "want" ? "BUYER" : "SELLER"}</dt><dd>${esc(r.seller)}${r.sellerBot ? " 🤖" : ""}</dd></div>
           <div><dt>ENDS IN</dt><dd>${fmTimeLeft(r.expiresAt)}</dd></div>
@@ -240,7 +249,8 @@ function fmMyCards() {
   const q = FM.listQ.trim().toLowerCase();
   return adventure.cards
     .filter((c) => !q || c.name.toLowerCase().includes(q))
-    .map((c) => ({ c, v: fmCardValue(c), locked: !!(adventure.favs && adventure.favs[c.id]) }))
+    .map((c) => ({ c, v: fmCardValue(c), locked: !!(adventure.favs && adventure.favs[c.id]),
+      grading: Array.isArray(adventure.gradingQueue) && adventure.gradingQueue.some((q) => q && q.uid === c.uid) }))
     .sort((a, b) => b.v - a.v)
     .slice(0, 60);
 }
@@ -261,10 +271,10 @@ function fmMineHTML() {
     <h3>List a card</h3>
     <input type="search" id="fm-list-q" value="${esc(FM.listQ)}" placeholder="Search your Adventure cards…" autocomplete="off" aria-label="Search your cards">
     <div class="fm-picker">
-      ${cards.length ? cards.map(({ c, v, locked }) => `
-        <button type="button" class="fm-pick${FM.listUid === c.uid ? " selected" : ""}" data-fm-pick="${esc(c.uid)}" ${locked ? "disabled" : ""}>
+      ${cards.length ? cards.map(({ c, v, locked, grading }) => `
+        <button type="button" class="fm-pick${FM.listUid === c.uid ? " selected" : ""}" data-fm-pick="${esc(c.uid)}" ${locked || grading ? "disabled" : ""}>
           <span class="fm-thumb">${cardFrontHTML({ ...c }, "low")}</span>
-          <span class="fm-pick-text"><b>${esc(c.name)}</b><small>${esc((findSet(c.setId) || {}).name || c.setId)} · ${fmMoney(v)}${locked ? " · 🔒 locked" : ""}</small></span>
+          <span class="fm-pick-text"><b>${esc(c.name)}${fmSlabBadge(c)}</b><small>${esc((findSet(c.setId) || {}).name || c.setId)} · ${fmMoney(v)}${locked ? " · 🔒 locked" : grading ? " · 🔍 at grading" : ""}</small></span>
         </button>`).join("")
       : `<p class="fm-empty">No Adventure cards match. Rip some packs first!</p>`}
     </div>
@@ -354,6 +364,7 @@ function fmGuideHTML() {
       <li><b>AUCTION</b> — 24-hour auctions. Bids are escrowed; outbid cash is refunded automatically. Highest bid at the end wins the card.</li>
       <li><b>MY PAGE</b> — list cards, post wants, cancel open listings/wants (auctions with bids must run out).</li>
       <li><b>Price band:</b> every price, bid and offer must be 50–250% of the card's market value. No gifting value either way.</li>
+      <li><b>♛ Graded slabs:</b> PPO-graded cards trade at slabbed value (a 10 is 2.5× raw, 9.5 is 1.8× — premium is real here, player-to-player). The ♛ badge shows the grade; bots pay a premium for 9.5/10 slabs.</li>
       <li><b>Tax:</b> 5% of every completed sale is burned. Sellers receive 95%.</li>
       <li><b>Escrow:</b> listed cards and offered/bid cash leave your Adventure save until the trade settles, expires or is cancelled — so they don't count toward net worth while escrowed.</li>
       <li><b>Expiry:</b> unsold cards and unfilled offers come home automatically.</li>

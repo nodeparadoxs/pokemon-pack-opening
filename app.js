@@ -27,7 +27,7 @@ const LEADERBOARD_CONFIG = {
   // Dec 25, 11:59pm Eastern (EST = UTC-5). Year is filled in at runtime.
   deadlineMonth: 11, deadlineDay: 25, deadlineHourUTC: 4, deadlineMinuteUTC: 59,
   rules: [
-    "Rankings are by Adventure net worth: your balance + the cards you still hold at full market value. Selling to the shop pays 88% of market, so selling slightly lowers your score by the shop's 12% cut — hold big hits if you're chasing the board. Best single pull is shown as a second board.",
+    "Rankings are by Adventure net worth: your balance + the cards you still hold at full market value. Selling to the shop pays 88% of market, so selling slightly lowers your score by the shop's 12% cut — hold big hits if you're chasing the board. Best single pull is shown as a second board. Slabs count at raw value on the leaderboard — grade premium is for collectors/market.",
     "To be prize-eligible, your entry must include your Showcase Binder link — that's how the top run gets verified — and a contact we can actually reach.",
     "The winner is the top <b>verified</b> player when standings lock. Scores that can't be verified, or that look tampered with, can be removed.",
     "US winners get the prize cards shipped to them. Winners outside the US get the equivalent value via Cash App instead.",
@@ -252,7 +252,9 @@ let balanceAnimating = false; // animateBalance owns #adv-balance while counting
 function advNetworthText() {
   return kingTest()
     ? "Host test account — free packs until Dec 26, excluded from the leaderboard"
-    : `Net worth ${money(adventureNetWorth())} · cards ${money(adventureCollectionValue())} market · sell-all ${money(adventureSellAllValue())} (88%)`;
+    : `Net worth ${money(adventureNetWorth())} · cards ${money(adventureCollectionValue())} raw market · sell-all ${money(adventureSellAllValue())} (88% of raw)` +
+      (adventureGradedCollectionValue() > adventureCollectionValue()
+        ? ` · slab value ${money(adventureGradedCollectionValue())} (collector/market)` : "");
 }
 function renderBalance() {
   if (typeof document === "undefined") return;
@@ -1462,7 +1464,7 @@ function pulledInSet(setId) {
 }
 /* Re-draw everything that reflects what you own (stats, best pulls, set progress, Best Hits labels). */
 function refreshCollectionViews() {
-  try { renderBinderStats(); renderOwnHits(); updateBinderProgress(); renderWishlist(); } catch (e) { console.error(e); }
+  try { renderBinderStats(); renderOwnHits(); updateBinderProgress(); renderWishlist(); renderGlassCase(); } catch (e) { console.error(e); }
   document.querySelectorAll("#hits-rail .hit-tile[data-cid]").forEach((t) => {
     const id = t.dataset.cid;
     const n = (collection.owned[id] ? collection.owned[id].count : 0) + adventure.cards.filter((c) => c.id === id).length;
@@ -2190,6 +2192,10 @@ function showSummary() {
             <div class="prarity">${set.id === "promovault" ? esc(PROMO_SET_NAMES[p.card.setId] || "Promo") + " · " : ""}#${esc(p.card.localId)} · ${esc(p.card.rarity)}${p.firstEdition ? " · 1st Ed" : FIRST_ED_SETS.has(set.id) ? " · Unlimited" : ""}${p.finish === "holo" && !MODERN_SERIES.has(set.serie) ? " · Holo" : p.finish === "reverse" ? " · Reverse" : ""}</div>
             ${p.price != null ? `<div class="pprice">${money(p.price)}</div>` : (false ? "" : `<div class="pprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}
             ${buyLinksHTML(p.card, set, { firstEdition: p.firstEdition })}
+            ${adv && p.uid && cardValue(p.price, p.card.rarity, set.serie) >= 50
+              ? (() => { const held = adventure.cards.find((x) => x.uid === p.uid);
+                  return held ? `<div class="summary-grade">${gradeBtnHTML(held).replace("Grade ·", "♛ Grade it? ·")}</div>` : ""; })()
+              : ""}
           </div>`; }).join("")}
       </div>
     </div>`;
@@ -2210,6 +2216,7 @@ function showSummary() {
       <button class="btn secondary" id="summary-done">Done</button>
     </div>`;
   bindFanButtons(area);
+  bindGradeButtons(area);
   if (!resumedSummary && best) {
     const bt = fan() ? fan().celebrationTier(cardValue(best.price, best.card.rarity, set.serie)) : 0;
     if (bt >= 2) celebratePull(cardValue(best.price, best.card.rarity, set.serie), null);
@@ -2722,6 +2729,7 @@ async function renderBinder() {
   renderOwnHits();
   renderBadgeShelf();
   renderWishlist();
+  renderGlassCase();
   if (!set) return;
   renderBinderSetProgress(set);
   const token = ++binderToken;
@@ -2737,14 +2745,15 @@ async function renderBinder() {
     const advOwned = {};
     for (const c of adventure.cards) {
       if (c.setId !== set.id && !(set.id === "promovault" && cards.some((x) => x.id === c.id))) continue;
-      const o = advOwned[c.id] || (advOwned[c.id] = { count: 0, price: null, adv: 0 });
+      const o = advOwned[c.id] || (advOwned[c.id] = { count: 0, price: null, adv: 0, bestGraded: null });
       o.count++; o.adv++; if (c.price != null && (o.price == null || c.price > o.price)) o.price = c.price;
+      if (cardGrade(c) && (!o.bestGraded || cardGrade(c).overall > cardGrade(o.bestGraded).overall)) o.bestGraded = c;
     }
     const ownedOf = (id) => {
       const f = source !== "adventure" ? collection.owned[id] : null;
       const a = source !== "free" ? advOwned[id] : null;
       if (!f && !a) return null;
-      return { count: (f ? f.count : 0) + (a ? a.count : 0), price: (a && a.price != null) ? a.price : f ? f.price : null, adv: a ? a.adv : 0 };
+      return { count: (f ? f.count : 0) + (a ? a.count : 0), price: (a && a.price != null) ? a.price : f ? f.price : null, adv: a ? a.adv : 0, bestGraded: a ? a.bestGraded : null };
     };
     const valOf = (c) => { const o = ownedOf(c.id); return o ? cardValue(o.price, c.rarity, set.serie) : -1; };
     const byNumber = (a, b) => {
@@ -2768,9 +2777,9 @@ async function renderBinder() {
       const fav = owned && owned.adv ? `<button class="fav-btn binder-fav${isLocked(c) ? " on" : ""}" data-bfav="${esc(c.id)}" aria-pressed="${isLocked(c)}" title="${isLocked(c) ? "Locked — never bulk-sold. Tap to unlock" : "Lock your Adventure copies (never bulk-sold)"}">${isLocked(c) ? "♥" : "♡"}</button>` : "";
       const entry = wishEntryOf(c, set, owned ? owned.price : null);
       return `<div class="binder-tile${owned ? "" : " missing"}" data-card-id="${esc(c.id)}"${owned ? "" : ` data-missing="${esc(c.id)}" role="button" tabindex="0" title="Not pulled yet — go rip ${esc(set.name)}" aria-label="${esc(c.name)} — not pulled yet. Go to the ${esc(set.name)} pack."`}>
-        <div class="thumb">${owned ? cardFrontHTML(c, "low") : `<div class="pocket-empty"><span class="pocket-num">#${esc(c.localId)}</span><span class="pocket-go">Go pull it →</span></div>`}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}${owned && owned.adv ? `<span class="adv-flag" title="${owned.adv} in your Adventure collection">ADV</span>` : ""}${wishStarHTML(entry)}${owned ? pinBtnHTML(c.id, c.name) : ""}${fav}</div>
+        <div class="thumb">${owned ? cardFrontHTML(c, "low") : `<div class="pocket-empty"><span class="pocket-num">#${esc(c.localId)}</span><span class="pocket-go">Go pull it →</span></div>`}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}${owned && owned.adv ? `<span class="adv-flag" title="${owned.adv} in your Adventure collection">ADV</span>` : ""}${owned && owned.bestGraded ? gradeBadgeHTML(owned.bestGraded) : ""}${wishStarHTML(entry)}${owned ? pinBtnHTML(c.id, c.name) : ""}${fav}</div>
         <div class="pname">${esc(c.name)}</div>
-        <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned ? ` · ${money(cardValue(owned.price, c.rarity, set.serie))}${owned.price == null ? (set.serie === "tcgp" ? " digital" : " est.") : ""}` : ""}</div>
+        <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned ? ` · ${money(owned.bestGraded ? cardSell(owned.bestGraded) : cardValue(owned.price, c.rarity, set.serie))}${owned.bestGraded ? " slabbed" : owned.price == null ? (set.serie === "tcgp" ? " digital" : " est.") : ""}` : ""}</div>
         ${buyLinksHTML(c, set)}
       </div>`;
     });
@@ -2801,7 +2810,7 @@ function renderBinderStats() {
     <div class="stat"><b>${packs}</b><span>PACKS RIPPED</span></div>
     <div class="stat"><b>${ids.size}</b><span>UNIQUE CARDS</span></div>
     <div class="stat"><b>${totalCards}</b><span>TOTAL PULLS</span></div>
-    <div class="stat"><b>${money(collectionValue() + adventureCollectionValue())}</b><span>COLLECTION MARKET VALUE</span></div>
+    <div class="stat"><b>${money(collectionValue() + adventureGradedCollectionValue())}</b><span>COLLECTION VALUE (SLABS INCL.)</span></div>
     <div class="stat"><b>${money(adventureSellAllValue())}</b><span>ADVENTURE SELL-ALL (88%)</span></div>
     <div class="stat"><b>${best && best.value > 0 ? money(best.value) : "—"}</b><span>BEST PULL${best ? " · " + esc(best.name).toUpperCase() : ""}</span></div>`;
 }
@@ -3110,11 +3119,25 @@ function packPrice(set) {
    era): TCGplayer market, or the rarity floor when unpriced; kept TCG
    Pocket cards use their small digital value. The shop pays payoutOf()
    = 88% of this when you actually sell. */
-function cardSell(c) {
+function rawCardValue(c) { // ungraded market value
   const st = typeof findSet === "function" ? findSet(c.setId) : null;
   if ((st && st.serie === "tcgp") || /^(A\d|B\d)/.test(c.setId || "")) return pocketValue(c.rarity);
   return sellValue(c.price, c.rarity);
 }
+/* COLLECTOR/display value INCLUDING the grading multiplier for slabbed
+   copies — Binder, Glass Case, showcase, Free Market. NOT the cash
+   basis: leaderboard net worth and sell-to-system use RAW value only
+   (rawCardValue), so grading never prints system cash or board score.
+   The Worker mirrors this split (lbCardValue raw / marketCardValue
+   graded, grade recomputed from uid+cardId). */
+function cardSell(c) {
+  const raw = rawCardValue(c);
+  const g = typeof window !== "undefined" && window.PPOGrading && c && c.grade
+    ? PPOGrading.cleanGrade(c.grade) : null;
+  return g ? PPOGrading.gradedValue(raw, g.overall) : raw;
+}
+/* What the shop actually pays for this copy: 88% of RAW, slab or not. */
+function sellPayout(c) { return payoutOf(rawCardValue(c)); }
 function sellValue(price, rarity) {
   if (price != null && price > 0) return price;
   // No market listing in the data source: rarity-tier floor so a pull is never worth $0
@@ -3142,17 +3165,22 @@ function pocketValue(rarity) {
 /* One valuation basis everywhere (shared/valuation.js, same code the
    Worker leaderboard runs): held cards at MARKET value for net worth /
    score; sell-all proceeds (88%) shown separately wherever both appear. */
-function adventureCollectionValue() { // held cards at market value
+function adventureCollectionValue() { // held cards at RAW market value (leaderboard basis)
+  const values = adventure.cards.map(rawCardValue);
+  return typeof window !== "undefined" && window.PPOValuation ? PPOValuation.heldMarketValue(values)
+    : Math.round(values.reduce((a, v) => a + v, 0) * 100) / 100;
+}
+function adventureGradedCollectionValue() { // collector display value, slabs at premium
   const values = adventure.cards.map(cardSell);
   return typeof window !== "undefined" && window.PPOValuation ? PPOValuation.heldMarketValue(values)
     : Math.round(values.reduce((a, v) => a + v, 0) * 100) / 100;
 }
-function adventureSellAllValue() { // what Sell everything actually pays (88%, per-card rounding)
-  const values = adventure.cards.map(cardSell);
+function adventureSellAllValue() { // what Sell everything actually pays (88% of RAW, per-card rounding)
+  const values = adventure.cards.map(rawCardValue);
   return typeof window !== "undefined" && window.PPOValuation ? PPOValuation.sellAllProceeds(values)
     : Math.round(values.reduce((a, v) => a + payoutOf(v), 0) * 100) / 100;
 }
-function adventureNetWorth() { // balance + held at market — the leaderboard score basis
+function adventureNetWorth() { // balance + held at RAW market — the leaderboard score basis (slab premium excluded)
   return typeof window !== "undefined" && window.PPOValuation ? PPOValuation.netWorth(adventure.balance, adventureCollectionValue())
     : Math.round((adventure.balance + adventureCollectionValue()) * 100) / 100;
 }
@@ -3489,9 +3517,9 @@ function renderShop() {
 function renderAdventureCollection() {
   const wrap = $("#adv-coll");
   if (!wrap) return;
-  const cards = [...adventure.cards].sort((a, b) => (isLocked(b) - isLocked(a)) || cardSell(b) - sellValue(a.price, a.rarity));
+  const cards = [...adventure.cards].sort((a, b) => (isLocked(b) - isLocked(a)) || cardSell(b) - cardSell(a));
   $("#adv-coll-sub").textContent = cards.length
-    ? `${cards.length} cards · market value ${money(adventureCollectionValue())} · sell-all proceeds ${money(adventureSellAllValue())} (88% shop rate)`
+    ? `${cards.length} cards · raw market ${money(adventureCollectionValue())}${adventureGradedCollectionValue() > adventureCollectionValue() ? ` · slab value ${money(adventureGradedCollectionValue())}` : ""} · sell-all proceeds ${money(adventureSellAllValue())} (88% of raw)`
     : "Sell at 88% of TCGplayer market. Unpriced cards get a rarity-based floor ($0.10–$15).";
   if (!cards.length) {
     wrap.innerHTML = `<div class="empty-state">No Adventure cards yet.<br>Spin the wheel, buy a pack, and your pulls land here — ready to sell.</div>`;
@@ -3500,13 +3528,14 @@ function renderAdventureCollection() {
   wrap.innerHTML = cards.map((c, i) => {
     const set = findSet(c.setId);
     return `<div class="adv-tile" style="animation-delay:${Math.min(i, 20) * 30}ms">
-      <div class="thumb">${cardFrontHTML(c, "low")}</div>
+      <div class="thumb">${cardGrade(c) ? slabHTML(c, { mini: true }) : cardFrontHTML(c, "low")}${gradeBadgeHTML(c)}</div>
       <div class="pname">${esc(c.name)}${c.firstEdition ? `<span class="badge first">1ST ED</span>` : ""}</div>
       <div class="pmeta">${esc(set ? set.name : c.setId)} · #${esc(c.localId)}${c.finish === "holo" ? " · Holo" : c.finish === "reverse" ? " · Reverse" : ""}${!c.firstEdition && FIRST_ED_SETS.has(c.setId) ? " · Unlimited" : ""}</div>
-      <div class="pprice">${money(cardSell(c))}${c.price == null ? (cardSell(c) === pocketValue(c.rarity) && /^(A\d|B\d)/.test(c.setId || "") ? " (digital)" : " (est. floor)") : ""}</div>
+      <div class="pprice">${money(cardSell(c))}${cardGrade(c) ? ` <span class="est">slabbed · raw ${money(rawCardValue(c))} · shop pays raw</span>` : c.price == null ? (cardSell(c) === pocketValue(c.rarity) && /^(A\d|B\d)/.test(c.setId || "") ? " (digital)" : " (est. floor)") : ""}</div>
+      ${gradeBtnHTML(c)}
       <div class="adv-tile-actions">
         <button class="fav-btn${isLocked(c) ? " on" : ""}" data-fav="${esc(c.id)}" aria-pressed="${isLocked(c)}" aria-label="${isLocked(c) ? "Unlock" : "Lock"} ${esc(c.name)}" title="${isLocked(c) ? "Locked — tap to unlock" : "Lock as a favorite (never bulk-sold)"}">${isLocked(c) ? "♥" : "♡"}</button>
-        ${isLocked(c) ? `<button class="sell-btn" disabled aria-label="${esc(c.name)} is locked">🔒 Locked</button>` : `<button class="sell-btn" data-sell="${esc(c.uid)}" aria-label="Sell ${esc(c.name)} for ${money(payoutOf(cardSell(c)))}">Sell · ${money(payoutOf(cardSell(c)))}</button>`}
+        ${isLocked(c) ? `<button class="sell-btn" disabled aria-label="${esc(c.name)} is locked">🔒 Locked</button>` : `<button class="sell-btn" data-sell="${esc(c.uid)}" aria-label="Sell ${esc(c.name)} to shop for ${money(sellPayout(c))} (88% of raw)">Sell · ${money(sellPayout(c))}</button>`}
       </div>
     </div>`;
   }).join("");
@@ -3515,6 +3544,7 @@ function renderAdventureCollection() {
       const card = adventure.cards.find((c) => c.uid === el.dataset.sell);
       if (card && !isLocked(card)) sellAdventureCards([card], true);
     }));
+  bindGradeButtons(wrap);
   wrap.querySelectorAll("[data-fav]").forEach((el) =>
     el.addEventListener("click", () => {
       const on = toggleFav(el.dataset.fav);
@@ -3553,7 +3583,7 @@ async function repriceStoredCards() {
 }
 /* Favorites are locked: a ♥ card (by card id) never goes in a bulk sale. */
 function isLocked(c) { return !!(adventure.favs && c && adventure.favs[c.id]); }
-function unlocked(list) { return list.filter((c) => !isLocked(c)); }
+function unlocked(list) { return list.filter((c) => !isLocked(c) && !isGrading(c)); }
 function toggleFav(cardId) {
   adventure.favs = adventure.favs || {};
   if (adventure.favs[cardId]) delete adventure.favs[cardId]; else adventure.favs[cardId] = true;
@@ -3561,6 +3591,8 @@ function toggleFav(cardId) {
   return !!adventure.favs[cardId];
 }
 function sellAdventureCards(cards, single = false) {
+  const scanning = cards.filter(isGrading).length;
+  if (scanning) { cards = cards.filter((c) => !isGrading(c)); toast(`${scanning} card${scanning === 1 ? " is" : "s are"} at PPO Grading — reveal the grade before selling.`); }
   if (!single) {
     const keep = cards.filter(isLocked).length;
     cards = unlocked(cards);
@@ -3568,7 +3600,7 @@ function sellAdventureCards(cards, single = false) {
   }
   if (!cards.length) { if (!single) return 0; toast("Nothing to sell there."); return 0; }
   const uids = new Set(cards.map((c) => c.uid));
-  const total = Math.round(cards.reduce((a, c) => a + payoutOf(cardSell(c)), 0) * 100) / 100;
+  const total = Math.round(cards.reduce((a, c) => a + sellPayout(c), 0) * 100) / 100; // 88% of raw, slabs included
   const before = adventure.balance;
   adventure.cards = adventure.cards.filter((c) => !uids.has(c.uid));
   adventure.balance += total;
@@ -3597,13 +3629,16 @@ function top32Cards() {
   }
   for (const c of adventure.cards) {
     const existing = byId.get(c.id);
-    if (!existing || cardSell(c) > sellValue(existing.price, existing.rarity)) {
+    if (!existing || cardSell(c) > (existing.gradedValue != null ? existing.gradedValue : sellValue(existing.price, existing.rarity))) {
       byId.set(c.id, { id: c.id, name: c.name, image: c.image, localId: c.localId,
-                       rarity: c.rarity, setId: c.setId, price: c.price, source: "Adventure" });
+                       rarity: c.rarity, setId: c.setId, price: c.price, source: "Adventure",
+                       grade: cardGrade(c) ? c.grade : null, uid: c.uid,
+                       gradedValue: cardGrade(c) ? cardSell(c) : null });
     }
   }
   const ranked = [...byId.values()]
-    .sort((a, b) => cardSell(b) - sellValue(a.price, a.rarity));
+    .sort((a, b) => (b.gradedValue != null ? b.gradedValue : cardSell(b)) -
+                    (a.gradedValue != null ? a.gradedValue : sellValue(a.price, a.rarity)));
   const f = fan();
   return f ? f.orderShowcase(ranked, cleanFavorites(), 32) : ranked.slice(0, 32);
 }
@@ -3612,7 +3647,8 @@ function top32Cards() {
    link ignore the flag and show the same favorites-first order. */
 function encodeShowcase(cards) {
   const f = fan();
-  if (f) return f.encodeShowcase(cards);
+  if (f) return f.encodeShowcase(cards.map((c) =>
+    c.gradedValue != null ? { ...c, price: c.gradedValue } : c));
   const payload = JSON.stringify(cards.map((c) => [c.id, c.price == null ? null : Math.round(c.price * 100) / 100]));
   return btoa(unescape(encodeURIComponent(payload)))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -3660,10 +3696,10 @@ function renderShowcasePage() {
     const set = findSet(c.setId);
     wishEntryOf(c, set, c.price);
     slots.push(`<div class="showcase-slot${c.favorite ? " pinned" : ""}" data-card-id="${esc(c.id)}">
-      <div class="thumb"><span class="rank">#${rank}</span>${cardFrontHTML(c, "low")}${showcaseShared ? "" : pinBtnHTML(c.id, c.name || c.id)}</div>
+      <div class="thumb"><span class="rank">#${rank}</span>${c.grade ? slabHTML(c, { mini: true }) : cardFrontHTML(c, "low")}${c.grade ? gradeBadgeHTML(c) : ""}${showcaseShared ? "" : pinBtnHTML(c.id, c.name || c.id)}</div>
       <div class="pname">${esc(c.name || c.id)}${c.favorite ? `<span class="badge pin-tag">📌 Favorite</span>` : ""}</div>
       <div class="pmeta">${esc(set ? set.name : (c.setId || ""))}${c.localId ? " · #" + esc(c.localId) : ""}${c.source ? " · " + esc(c.source) : ""}</div>
-      ${c.price != null ? `<div class="pprice">${money(c.price)}</div>` : (c.rarity ? `<div class="pprice">${money(cardValue(c.price, c.rarity))} est.</div>` : "")}
+      ${c.gradedValue != null ? `<div class="pprice">${money(c.gradedValue)} <span class="est">slabbed · raw ${money(c.price)}</span></div>` : c.price != null ? `<div class="pprice">${money(c.price)}</div>` : (c.rarity ? `<div class="pprice">${money(cardValue(c.price, c.rarity))} est.</div>` : "")}
       ${buyLinksHTML({ ...c, name: c.name || c.id }, set, { firstEdition: c.firstEdition })}
     </div>`);
   }
@@ -3693,7 +3729,7 @@ function renderShowcase() {
     ? `📌 ${pinnedCount} pinned favorite${pinnedCount === 1 ? "" : "s"} up front, then your best cards by value. Pin more from the Binder or pack results.`
     : "Your 32 best cards across free play and Adventure. 📌 Pin favorites from the Binder to put them up front.";
   $("#showcase-banner").hidden = true;
-  const total = showcaseCards.reduce((a, c) => a + cardValue(c.price, c.rarity), 0);
+  const total = showcaseCards.reduce((a, c) => a + (c.gradedValue != null ? c.gradedValue : cardValue(c.price, c.rarity)), 0);
   $("#showcase-total").innerHTML = showcaseCards.length
     ? `Top ${showcaseCards.length} · ${money(total)} <span>combined market value</span>`
     : `No cards yet`;
@@ -3996,6 +4032,7 @@ async function init() {
   $("#binder-filter").addEventListener("change", renderBinder);
   initBinderPager();
   seedPulled(); renderBadgeShelf();
+  gradingTick(); setInterval(gradingTick, 5000);
   setTimeout(() => syncLoginCalendar().catch(() => {}), 1200);
   setInterval(() => { updateLoginDot(); }, 60000);
   for (const id of ["#binder-source", "#binder-sort"]) { const el = $(id); if (el) el.addEventListener("change", renderBinder); }
@@ -4033,18 +4070,18 @@ async function init() {
   $("#shop-sort").addEventListener("change", renderShop);
   $("#sell-dupes").addEventListener("click", async () => {
     const seen = new Set(); const dupes = [];
-    for (const c of [...adventure.cards].sort((a, b) => cardSell(b) - sellValue(a.price, a.rarity))) {
+    for (const c of [...adventure.cards].sort((a, b) => cardSell(b) - cardSell(a))) { // keep the best copy (slab wins)
       if (seen.has(c.id) && !isLocked(c)) dupes.push(c); else seen.add(c.id);
     }
     if (!dupes.length) { toast("No duplicates to sell."); return; }
-    const dv = dupes.reduce((a, c) => a + payoutOf(cardSell(c)), 0);
+    const dv = dupes.reduce((a, c) => a + sellPayout(c), 0);
     if (!(await appConfirm(`Sell ${dupes.length} duplicate card${dupes.length === 1 ? "" : "s"} for ${money(dv)}? You keep one copy of each.`))) return;
     sellAdventureCards(dupes);
   });
   $("#sell-bulk").addEventListener("click", async () => {
-    const bulk = unlocked(adventure.cards).filter((c) => cardSell(c) < 5);
+    const bulk = unlocked(adventure.cards).filter((c) => rawCardValue(c) < 5);
     if (!bulk.length) { toast("No bulk under $5 right now."); return; }
-    const bv = bulk.reduce((a, c) => a + payoutOf(cardSell(c)), 0);
+    const bv = bulk.reduce((a, c) => a + sellPayout(c), 0);
     if (!(await appConfirm(`Sell ${bulk.length} bulk card${bulk.length === 1 ? "" : "s"} (under $5 each) for ${money(bv)}?`))) return;
     sellAdventureCards(bulk);
   });
@@ -4052,7 +4089,7 @@ async function init() {
     const all = unlocked(adventure.cards);
     if (!all.length) { toast(adventure.cards.length ? "Everything left is locked ♥." : "Nothing to sell."); return; }
     const locked = adventure.cards.length - all.length;
-    if (!(await appConfirm(`Sell ${all.length} Adventure card${all.length === 1 ? "" : "s"} for ${money(all.reduce((a, c) => a + payoutOf(cardSell(c)), 0))}?${locked ? ` Your ${locked} locked ♥ card${locked === 1 ? " stays" : "s stay"}.` : ""}`))) return;
+    if (!(await appConfirm(`Sell ${all.length} Adventure card${all.length === 1 ? "" : "s"} for ${money(all.reduce((a, c) => a + sellPayout(c), 0))}?${locked ? ` Your ${locked} locked ♥ card${locked === 1 ? " stays" : "s stay"}.` : ""}`))) return;
     sellAdventureCards(all);
   });
   $("#showcase-share").addEventListener("click", shareShowcase);
@@ -4164,6 +4201,267 @@ if (typeof module !== "undefined" && module.exports) {
     VAULT_VALUES, VAULT_ANCIENT_MEW_ODDS };
 }
 
+/* ---------------- in-game grading: PPO Grading black/gold slabs ----------------
+   $50 fee (or a free voucher from login-calendar Day 2), 90-second scan
+   with magnifier + laser, TAG-style subgrade report, glass case in the
+   Binder. Hidden condition is deterministic per copy (shared/grading.js
+   seeded by uid+cardId) — same copy always grades the same, slabbed
+   copies can't regrade, and the Worker recomputes the grade for
+   leaderboard/market valuation. Queue + vouchers live in the Adventure
+   save, so they cloud-sync and survive reload. */
+const grading = () => (typeof window !== "undefined" ? window.PPOGrading : null);
+const gradeVouchers = () => Math.max(0, Math.floor(Number(adventure.gradeVouchers) || 0));
+const gradingQueue = () => (Array.isArray(adventure.gradingQueue) ? adventure.gradingQueue : []);
+const isGrading = (c) => !!c && gradingQueue().some((q) => q.uid === c.uid);
+const cardGrade = (c) => (grading() && c && c.grade ? grading().cleanGrade(c.grade) : null);
+function isVintageCard(c) {
+  const st = typeof findSet === "function" ? findSet(c.setId) : null;
+  return !!(grading() && grading().isVintageSerie(st && st.serie));
+}
+const fmtGrade = (g) => (Number.isInteger(g) ? String(g) : Number(g).toFixed(1));
+
+/* Black/gold slab label (our own brand — crown-ball mark). */
+function slabLabelHTML(c, g) {
+  const set = findSet(c.setId);
+  const year = set && set.release ? String(set.release).slice(0, 4) + " " : "";
+  return `<div class="slab-label${g.pristine ? " pristine" : ""}">
+    <div class="slab-brand"><span class="slab-mark" aria-hidden="true">♛</span><span>PPO<br>GRADING</span></div>
+    <div class="slab-meta">
+      <b>${esc((year + (set ? set.name : c.setId)).toUpperCase())}</b>
+      <span>#${esc(c.localId || "?")} ${esc(c.name.toUpperCase())}${c.firstEdition ? " · 1ST ED" : ""}</span>
+      <span class="slab-subs">CENTERING ${fmtGrade(g.sub.centering)} · CORNERS ${fmtGrade(g.sub.corners)}<br>EDGES ${fmtGrade(g.sub.edges)} · SURFACE ${fmtGrade(g.sub.surface)}</span>
+    </div>
+    <div class="slab-grade"><b>${fmtGrade(g.overall)}</b><span>${esc(g.label)}</span><small>${esc(g.cert || "")}</small></div>
+  </div>`;
+}
+function slabHTML(c, opts = {}) {
+  const g = cardGrade(c);
+  if (!g) return `<div class="slab">${cardFrontHTML(c, "low")}</div>`;
+  return `<div class="slab${g.pristine ? " pristine" : ""}${opts.mini ? " mini" : ""}" title="PPO ${fmtGrade(g.overall)} ${esc(g.label)}">
+    ${slabLabelHTML(c, g)}<div class="slab-card">${cardFrontHTML(c, "low")}</div></div>`;
+}
+const gradeBadgeHTML = (c) => {
+  const g = cardGrade(c);
+  return g ? `<span class="grade-badge${g.pristine ? " pristine" : ""}" title="PPO Grading ${fmtGrade(g.overall)} ${esc(g.label)}">♛ ${fmtGrade(g.overall)}</span>` : "";
+};
+/* Grade / scanning / report button for an Adventure copy. */
+function gradeBtnHTML(c) {
+  if (cardGrade(c))
+    return `<button type="button" class="grade-btn slabbed" data-grade-report="${esc(c.uid)}">♛ ${fmtGrade(cardGrade(c).overall)} · Report</button>`;
+  if (isGrading(c)) {
+    const q = gradingQueue().find((x) => x.uid === c.uid);
+    const ready = q && Date.now() >= q.readyAt;
+    return `<button type="button" class="grade-btn scanning" data-grade-open="${esc(c.uid)}">${ready ? "✨ Reveal grade" : "🔍 Scanning…"}</button>`;
+  }
+  const v = gradeVouchers();
+  return `<button type="button" class="grade-btn" data-grade="${esc(c.uid)}">${v ? "Grade · FREE voucher" : "Grade · $50"}</button>`;
+}
+function bindGradeButtons(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-grade]").forEach((el) =>
+    el.addEventListener("click", (e) => { e.stopPropagation(); submitGrading(el.dataset.grade); }));
+  root.querySelectorAll("[data-grade-open]").forEach((el) =>
+    el.addEventListener("click", (e) => { e.stopPropagation(); openGradingModal(el.dataset.gradeOpen); }));
+  root.querySelectorAll("[data-grade-report]").forEach((el) =>
+    el.addEventListener("click", (e) => { e.stopPropagation(); openGradeReport(el.dataset.gradeReport); }));
+}
+
+async function submitGrading(uid) {
+  const G = grading(); if (!G) return;
+  const c = adventure.cards.find((x) => x.uid === uid);
+  if (!c || cardGrade(c) || isGrading(c)) return;
+  const raw = rawCardValue(c);
+  const vouchers = gradeVouchers();
+  const useVoucher = vouchers > 0;
+  if (!useVoucher && adventure.balance < G.GRADE_FEE) {
+    toast(`Grading costs $50 — your balance is ${money(adventure.balance)}. Day 2 of the login calendar grants a free voucher.`);
+    return;
+  }
+  const hint = raw < 40
+    ? `\n\n⚠️ Raw value ${money(raw)}: grading usually only pays off on $100+ cards (9.5 = 1.8× raw, 10 = 2.5×). Grade it anyway?`
+    : `\n\nRaw ${money(raw)} → a 9.5 makes it ${money(G.gradedValue(raw, 9.5))}, a 10 makes it ${money(G.gradedValue(raw, 10))} collector value. Premium cashes out in the Free Market — shop + leaderboard stay raw.`;
+  const ok = await appConfirm(
+    `Submit ${c.name} to PPO Grading? ${useVoucher ? "Uses 1 free voucher (" + vouchers + " left)." : "$50 from your balance."} Scan takes ~90 seconds.${hint}`,
+    useVoucher ? "Use voucher" : "Grade it — $50");
+  if (!ok) return;
+  // Re-check after the confirm: state may have moved under us.
+  if (!adventure.cards.some((x) => x.uid === uid) || isGrading(c)) return;
+  if (useVoucher) adventure.gradeVouchers = gradeVouchers() - 1;
+  else {
+    if (adventure.balance < G.GRADE_FEE) { toast("Balance changed — not enough for the $50 fee."); return; }
+    adventure.balance = Math.round((adventure.balance - G.GRADE_FEE) * 100) / 100;
+    adventure.totalSpent = Math.round(((Number(adventure.totalSpent) || 0) + G.GRADE_FEE) * 100) / 100;
+  }
+  adventure.gradingQueue = [...gradingQueue(),
+    { uid, submittedAt: Date.now(), readyAt: Date.now() + G.GRADE_WAIT_MS, notified: false }];
+  saveAdventure();
+  if (window.Cloud && Cloud.uploadSave) Cloud.uploadSave(true).catch(() => {});
+  refreshCollectionViews();
+  openGradingModal(uid);
+}
+
+/* Attach the deterministic grade once the scan completes. Idempotent. */
+function finalizeGrading(uid) {
+  const G = grading(); if (!G) return null;
+  const c = adventure.cards.find((x) => x.uid === uid);
+  adventure.gradingQueue = gradingQueue().filter((q) => q.uid !== uid);
+  if (!c) { saveAdventure(); return null; }
+  if (!cardGrade(c)) {
+    const g = G.gradeForCopy(c.uid, c.id, isVintageCard(c));
+    c.grade = { ...g, gradedAt: Date.now() };
+  }
+  saveAdventure();
+  if (window.Cloud && Cloud.uploadSave) Cloud.uploadSave(true).catch(() => {});
+  refreshCollectionViews();
+  return c;
+}
+
+let gradingModalTimer = 0;
+function closeGradingModal() {
+  const m = document.getElementById("grading-modal");
+  if (m) m.remove();
+  if (gradingModalTimer) { clearInterval(gradingModalTimer); gradingModalTimer = 0; }
+}
+function gradeReportHTML(c) {
+  const G = grading(), g = cardGrade(c);
+  if (!G || !g) return "";
+  const notes = G.gradeNotes(c.uid, c.id, g);
+  const raw = rawCardValue(c);
+  const rows = G.SUBGRADE_KEYS.map((k) =>
+    `<div class="gr-row"><span>${k.toUpperCase()} <small>${Math.round(G.SUBGRADE_WEIGHTS[k] * 100)}%</small></span>
+     <b>${fmtGrade(g.sub[k])}</b><p>${esc(notes[k])}</p></div>`).join("");
+  return `<div class="grade-report">
+    <h4>♛ PPO Grading report — ${fmtGrade(g.overall)} ${esc(g.label)}</h4>
+    ${rows}
+    <p class="gr-value">Raw ${money(raw)} → slabbed <b>${money(cardSell(c))}</b> (${G.gradeMultiplier(g.overall)}× collector value) · sell to shop ${money(sellPayout(c))} (88% of raw) · Free Market trades at slabbed value</p>
+  </div>`;
+}
+function openGradeReport(uid) {
+  const c = adventure.cards.find((x) => x.uid === uid);
+  if (!c || !cardGrade(c)) return;
+  closeGradingModal();
+  const m = document.createElement("div");
+  m.id = "grading-modal"; m.className = "lc-modal";
+  m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="Grading report">
+    <button type="button" class="lc-close" aria-label="Close">✕</button>
+    <div class="slab-wrap">${slabHTML(c)}</div>${gradeReportHTML(c)}
+    <button type="button" class="btn" data-gr-close>Done</button></div>`;
+  document.body.appendChild(m);
+  m.addEventListener("click", (e) => {
+    if (e.target === m || e.target.classList.contains("lc-close") || e.target.hasAttribute("data-gr-close")) closeGradingModal();
+  });
+}
+/* The scan: magnifier sweep + laser line over the card, subgrade checks
+   ticking in as the 90 seconds elapse; closing keeps it scanning. */
+function openGradingModal(uid) {
+  const c = adventure.cards.find((x) => x.uid === uid);
+  if (!c) return;
+  if (cardGrade(c)) { openGradeReport(uid); return; }
+  const q = gradingQueue().find((x) => x.uid === uid);
+  if (!q) return;
+  closeGradingModal();
+  const m = document.createElement("div");
+  m.id = "grading-modal"; m.className = "lc-modal";
+  m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="Grading scan">
+    <button type="button" class="lc-close" aria-label="Close — scan keeps running">✕</button>
+    <h3 class="am-title">♛ PPO Grading</h3>
+    <p class="lc-sub" id="gr-status">Scanning ${esc(c.name)}…</p>
+    <div class="scan-stage" id="gr-stage">
+      <div class="scan-card">${cardFrontHTML(c, "low")}<div class="scan-laser"></div><div class="scan-mag" aria-hidden="true">🔍</div></div>
+    </div>
+    <div class="scan-checks" id="gr-checks">
+      ${["Centering", "Corners", "Edges", "Surface"].map((k) =>
+        `<span data-check="${k}">○ ${k}</span>`).join("")}
+    </div>
+    <div class="scan-bar"><i id="gr-bar"></i></div>
+    <p class="hint" id="gr-hint">You can close this — the scan keeps running and survives a reload.</p>
+    <div id="gr-result"></div>
+  </div>`;
+  document.body.appendChild(m);
+  m.addEventListener("click", (e) => {
+    if (e.target === m || e.target.classList.contains("lc-close") || e.target.hasAttribute("data-gr-close")) closeGradingModal();
+  });
+  const total = Math.max(1, q.readyAt - q.submittedAt);
+  const tick = () => {
+    if (!document.getElementById("grading-modal")) { closeGradingModal(); return; }
+    const left = q.readyAt - Date.now();
+    const frac = Math.max(0, Math.min(1, 1 - left / total));
+    const bar = document.getElementById("gr-bar");
+    if (bar) bar.style.width = Math.round(frac * 100) + "%";
+    document.querySelectorAll("#gr-checks [data-check]").forEach((el, i) => {
+      const done = frac >= (i + 1) / 4;
+      el.classList.toggle("done", done);
+      el.textContent = (done ? "✓ " : "○ ") + el.dataset.check;
+    });
+    const status = document.getElementById("gr-status");
+    if (left > 0) {
+      if (status) status.textContent = `Scanning ${c.name}… ${Math.ceil(left / 1000)}s`;
+      return;
+    }
+    // Ready: reveal the slab.
+    if (gradingModalTimer) { clearInterval(gradingModalTimer); gradingModalTimer = 0; }
+    const done = finalizeGrading(uid);
+    if (!done) { closeGradingModal(); return; }
+    const g = cardGrade(done);
+    const stage = document.getElementById("gr-stage");
+    if (stage) stage.innerHTML = `<div class="slab-wrap reveal">${slabHTML(done)}</div>`;
+    if (status) status.innerHTML = `♛ <b>${fmtGrade(g.overall)} ${esc(g.label)}</b> — ${esc(done.name)}`;
+    const hint = document.getElementById("gr-hint"); if (hint) hint.remove();
+    const checks = document.getElementById("gr-checks"); if (checks) checks.remove();
+    const result = document.getElementById("gr-result");
+    if (result) result.innerHTML = gradeReportHTML(done) +
+      `<button type="button" class="btn" data-gr-close>Into the glass case</button>`;
+    if (g.pristine) { confetti(160, true); setTimeout(() => confetti(120, true), 500); chime(5); buzz([40, 80, 40, 80, 120]); }
+    else if (g.overall >= 10) { confetti(110, true); chime(4); buzz([30, 60, 30, 60, 90]); }
+    else if (g.overall >= 9.5) { confetti(60); chime(3); }
+    else chime(2);
+  };
+  tick();
+  if (gradingQueue().some((x) => x.uid === uid)) gradingModalTimer = setInterval(tick, 250);
+}
+/* Ready scans announce once; queue state itself is in the save. */
+function gradingTick() {
+  let changed = false;
+  for (const q of gradingQueue()) {
+    if (!q.notified && Date.now() >= q.readyAt) {
+      q.notified = true; changed = true;
+      const c = adventure.cards.find((x) => x.uid === q.uid);
+      toast(`♛ Grading done${c ? " — " + c.name : ""}! Tap Reveal in your collection or the Glass Case.`);
+      chime(3);
+    }
+  }
+  if (changed) { saveAdventure(); refreshCollectionViews(); }
+}
+/* Binder glass case: top 10 slabs on shelves + in-flight scans. */
+function renderGlassCase() {
+  const box = document.getElementById("glass-case");
+  if (!box) return;
+  const graded = adventure.cards.filter((c) => cardGrade(c))
+    .sort((a, b) => cardGrade(b).overall - cardGrade(a).overall || cardSell(b) - cardSell(a));
+  const queue = gradingQueue()
+    .map((q) => ({ q, c: adventure.cards.find((x) => x.uid === q.uid) })).filter((x) => x.c);
+  const v = gradeVouchers();
+  if (!graded.length && !queue.length && !v) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  const top = graded.slice(0, 10);
+  box.innerHTML = `
+    <div class="gc-head"><h3>🏆 Glass Case</h3>
+      <span>${graded.length} slab${graded.length === 1 ? "" : "s"} · top ${top.length} on display${v ? ` · 🎟️ ${v} free grading voucher${v === 1 ? "" : "s"}` : ""}</span></div>
+    ${queue.length ? `<div class="gc-queue">${queue.map(({ q, c }) =>
+      `<span class="gc-scan">🔍 ${esc(c.name)} — ${Date.now() >= q.readyAt
+        ? `<button type="button" class="link-btn" data-grade-open="${esc(c.uid)}">✨ Reveal grade</button>`
+        : `scanning, ${Math.max(1, Math.ceil((q.readyAt - Date.now()) / 1000))}s`}</span>`).join("")}</div>` : ""}
+    ${top.length ? `<div class="gc-shelves">${top.map((c) => `
+      <button type="button" class="gc-slab" data-grade-report="${esc(c.uid)}" aria-label="${esc(c.name)} PPO ${fmtGrade(cardGrade(c).overall)} — view report">
+        ${slabHTML(c, { mini: true })}
+        <span class="gc-val">${money(cardSell(c))}</span>
+      </button>`).join("")}</div>
+    <p class="hint">Grade Adventure cards from the Adventure tab ($50, or a free voucher from login Day 2). A 10 is worth 2.5× raw to collectors; grading under ~$100 raw is usually -EV. Slabs count at raw on the leaderboard.</p>`
+    : `<p class="hint">No slabs yet — grade a card from the Adventure tab ($50${v ? ", or use your free voucher" : ""}) and it lands here.</p>`}`;
+  bindGradeButtons(box);
+}
+
+
 /* ---------------- 7-day daily login calendar ----------------
    Cycles every 7 days; missing a day resets to Day 1. Days are US Eastern.
    Claimed spins become bonus spins. Guests track locally; registered players
@@ -4171,7 +4469,7 @@ if (typeof module !== "undefined" && module.exports) {
 const LS_LOGIN = "ppo-login-cal-v1";
 const LOGIN_REWARDS = [
   { day: 1, label: "Free wheel spin", icon: "🎡", spins: 1 },
-  { day: 2, label: "$100", icon: "💵", cash: 100 },
+  { day: 2, label: "$100 + free grading", icon: "♛", cash: 100, voucher: 1 },
   { day: 3, label: "Free wheel spin", icon: "🎡", spins: 1 },
   { day: 4, label: "$200", icon: "💵", cash: 200 },
   { day: 5, label: "Lucky Charm", icon: "🍀", charm: 1 },
@@ -4202,6 +4500,7 @@ function applyLoginReward(r) {
   if (r.charm && typeof Game !== "undefined" && Game.addCharm) Game.addCharm(r.charm);
   else if (r.charm) { adventure.game = adventure.game || {}; adventure.game.charms = (adventure.game.charms || 0) + r.charm; }
   if (r.pack) adventure.freeBasePacks = (adventure.freeBasePacks || 0) + r.pack;
+  if (r.voucher) adventure.gradeVouchers = gradeVouchers() + r.voucher;
   saveAdventure();
   if (typeof renderAdventure === "function") renderAdventure(false);
   if (typeof renderWheel === "function") renderWheel();
