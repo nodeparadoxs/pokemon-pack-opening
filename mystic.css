@@ -869,9 +869,9 @@ body.sheet-open{overflow:hidden}
   body[data-view="rip"] .stage-tools .stage-buy .buy-link{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03)}
 }
 
-/* ---------- Standout "Buy me a coffee" bubble in the footer, above the disclaimer ---------- */
+/* ---------- Standout "Buy me a coffee" bubble above the SEO/FAQ block ---------- */
 .coffee-bubble-row{display:flex;justify-content:center;margin:0 0 12px;position:relative;z-index:3}
-.footer-coffee{margin:18px 0 14px}
+.top-coffee{margin:30px 0 0}
 .coffee-bubble{display:inline-flex;align-items:center;gap:7px;padding:8px 18px;border-radius:999px;
   font-family:inherit;font-size:.86rem;font-weight:800;letter-spacing:.01em;line-height:1.2;white-space:nowrap;
   color:#3a1206;text-decoration:none;

@@ -272,5 +272,5 @@ test("grading discoverability: Adventure entry, hub modal, More + binder doors; 
   assert.match(app, /~15-second scan/);
   assert.doesNotMatch(index, /90-second scan/);
   assert.doesNotMatch(app, /90-second scan|90 seconds/);
-  assert.match(index, /mystic\.css\?v=20261223-seo2/);
+  assert.match(index, /mystic\.css\?v=20261223-coffee1/);
 });

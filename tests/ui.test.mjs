@@ -429,13 +429,24 @@ test("arcade Charizard streak art is constrained in hub cards and headers", () =
   for (const f of ["market.js", "shared/market.js", "shared/analytics.js",
     "cloud.js", "analytics.js", "cloud.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-topslabs1"), f);
-  // Grading-hub batch bumped its own files
+  // Coffee-move batch bumped mystic.css
   for (const f of ["mystic.css"])
-    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo2"), f);
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-coffee1"), f);
   // 15s grading-scan batch bumped its own files
   for (const f of ["shared/grading.js"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-gradescan15"), f);
   // SEO batch bumped app.js (deep-link preselect)
   for (const f of ["app.js"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo2"), f);
+});
+
+test("coffee bubble sits above the SEO/FAQ block, exactly once", () => {
+  const bubbles = html.match(/class="coffee-bubble"/g) || [];
+  assert.equal(bubbles.length, 1);
+  const coffeeAt = html.indexOf("coffee-bubble-row");
+  const seoAt = html.indexOf('class="seo-faq"');
+  const mainEnd = html.indexOf("</main>");
+  assert.ok(mainEnd > -1 && coffeeAt > mainEnd, "below the app");
+  assert.ok(coffeeAt < seoAt, "above the SEO text");
+  assert.match(html, /data-coffee href="https:\/\/buymeacoffee\.com\/knowlogic"/);
 });
