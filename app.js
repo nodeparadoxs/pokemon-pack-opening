@@ -1468,7 +1468,7 @@ function pulledInSet(setId) {
 }
 /* Re-draw everything that reflects what you own (stats, best pulls, set progress, Best Hits labels). */
 function refreshCollectionViews() {
-  try { renderBinderStats(); renderOwnHits(); updateBinderProgress(); renderWishlist(); renderGlassCase(); } catch (e) { console.error(e); }
+  try { renderBinderStats(); renderOwnHits(); updateBinderProgress(); renderWishlist(); renderGlassCase(); renderGradingEntry(); } catch (e) { console.error(e); }
   document.querySelectorAll("#hits-rail .hit-tile[data-cid]").forEach((t) => {
     const id = t.dataset.cid;
     const n = (collection.owned[id] ? collection.owned[id].count : 0) + adventure.cards.filter((c) => c.id === id).length;
@@ -2202,6 +2202,7 @@ function showSummary() {
               : ""}
           </div>`; }).join("")}
       </div>
+      ${adv ? `<p class="summary-grading-link">♛ Slab a hit? <button type="button" class="link-btn" id="summary-grading">Open Grading</button> — $50, or a free voucher from login Day 2.</p>` : ""}
     </div>`;
   $("#stage-actions").classList.add("sticky-actions");
   $("#stage-hint").textContent = adv
@@ -2221,6 +2222,8 @@ function showSummary() {
     </div>`;
   bindFanButtons(area);
   bindGradeButtons(area);
+  const sg = $("#summary-grading");
+  if (sg) sg.addEventListener("click", () => openGradingHub());
   if (!resumedSummary && best) {
     const bt = fan() ? fan().celebrationTier(cardValue(best.price, best.card.rarity, set.serie)) : 0;
     if (bt >= 2) celebratePull(cardValue(best.price, best.card.rarity, set.serie), null);
@@ -3472,6 +3475,7 @@ function renderAdventure(scrollWheel) {
   renderWheel();
   if (typeof Game !== "undefined") { Game.render(); if (Game.renderAchievementsTop) Game.renderAchievementsTop(); }
   renderShop();
+  renderGradingEntry();
   renderAdventureCollection();
   updateStatsChip();
   void scrollWheel;
@@ -4295,7 +4299,7 @@ if (typeof module !== "undefined" && module.exports) {
 }
 
 /* ---------------- in-game grading: RipBooster Grading black/gold slabs ----------------
-   $50 fee (or a free voucher from login-calendar Day 2), 90-second scan
+   $50 fee (or a free voucher from login-calendar Day 2), 15-second scan
    with magnifier + laser, TAG-style subgrade report, glass case in the
    Binder. Hidden condition is deterministic per copy (shared/grading.js
    seeded by uid+cardId) — same copy always grades the same, slabbed
@@ -4374,7 +4378,7 @@ async function submitGrading(uid) {
     ? `\n\n⚠️ Raw value ${money(raw)}: grading usually only pays off on $100+ cards (9.5 = 1.8× raw, 10 = 2.5×). Grade it anyway?`
     : `\n\nRaw ${money(raw)} → a 9.5 makes it ${money(G.gradedValue(raw, 9.5))}, a 10 makes it ${money(G.gradedValue(raw, 10))} collector value. Premium cashes out in the Free Market — shop + leaderboard stay raw.`;
   const ok = await appConfirm(
-    `Submit ${c.name} to RipBooster Grading? ${useVoucher ? "Uses 1 free voucher (" + vouchers + " left)." : "$50 from your balance."} Scan takes ~90 seconds.${hint}`,
+    `Submit ${c.name} to RipBooster Grading? ${useVoucher ? "Uses 1 free voucher (" + vouchers + " left)." : "$50 from your balance."} Scan takes ~15 seconds.${hint}`,
     useVoucher ? "Use voucher" : "Grade it — $50");
   if (!ok) return;
   // Re-check after the confirm: state may have moved under us.
@@ -4460,7 +4464,7 @@ function openGradeReport(uid) {
   });
 }
 /* The scan: magnifier sweep + laser line over the card, subgrade checks
-   ticking in as the 90 seconds elapse; closing keeps it scanning. */
+   ticking in as the 15 seconds elapse; closing keeps it scanning. */
 function openGradingModal(uid) {
   const c = adventure.cards.find((x) => x.uid === uid);
   if (!c) return;
@@ -4569,6 +4573,106 @@ function renderGlassCase() {
   bindGradeButtons(box);
 }
 
+
+
+/* ---------------- Grading hub: one obvious door to grading ----------------
+   The Adventure entry card + More menu + binder note + pack summary all
+   land here: fee/voucher rules, in-flight scans, and your best ungraded
+   Adventure cards with Grade buttons (same submitGrading flow). */
+function gradingCandidates(limit = 12) {
+  return adventure.cards
+    .filter((c) => !cardGrade(c) && !isGrading(c))
+    .sort((x, y) => rawCardValue(y) - rawCardValue(x))
+    .slice(0, limit);
+}
+function renderGradingEntry() {
+  const sub = document.getElementById("grading-entry-sub");
+  if (!sub) return;
+  const v = gradeVouchers(), q = gradingQueue().length;
+  const graded = adventure.cards.filter((c) => cardGrade(c)).length;
+  const best = gradingCandidates(1)[0];
+  const bits = [];
+  if (v) bits.push(`🎟️ ${v} free voucher${v === 1 ? "" : "s"} ready`);
+  if (q) bits.push(`🔍 ${q} scan${q === 1 ? "" : "s"} in flight`);
+  if (graded) bits.push(`♛ ${graded} slab${graded === 1 ? "" : "s"} in your Glass Case`);
+  if (best) bits.push(`Best candidate: ${best.name} · ${money(rawCardValue(best))} raw`);
+  sub.textContent = bits.length ? bits.join(" · ")
+    : "Rip Adventure packs, then slab your best pull here.";
+}
+let gradingHubTimer = 0;
+function closeGradingHub() {
+  const m = document.getElementById("grading-hub-modal");
+  if (m) m.remove();
+  if (gradingHubTimer) { clearInterval(gradingHubTimer); gradingHubTimer = 0; }
+}
+function gradingHubBodyHTML() {
+  const G = grading();
+  const v = gradeVouchers();
+  const queue = gradingQueue()
+    .map((q) => ({ q, c: adventure.cards.find((x) => x.uid === q.uid) })).filter((x) => x.c);
+  const graded = adventure.cards.filter((c) => cardGrade(c));
+  const cands = gradingCandidates(12);
+  const rows = cands.map((c) => {
+    const raw = rawCardValue(c), set = findSet(c.setId);
+    return `<div class="gh-row">
+      <div class="gh-thumb">${cardFrontHTML(c, "low")}</div>
+      <div class="gh-meta"><b>${esc(c.name)}${c.firstEdition ? " · 1st Ed" : ""}</b>
+        <span>${esc(set ? set.name : c.setId)} · #${esc(c.localId)}${c.finish === "reverse" ? " · Reverse" : c.finish === "holo" ? " · Holo" : ""}</span>
+        <span>Raw <b>${money(raw)}</b>${G ? ` → 9.5 ${money(G.gradedValue(raw, 9.5))} · 10 ${money(G.gradedValue(raw, 10))}` : ""}</span></div>
+      ${gradeBtnHTML(c)}
+    </div>`;
+  }).join("");
+  return `
+    <p class="lc-sub"><b>$50 a card</b>${v ? ` — or use a free voucher (🎟️ ${v} ready)` : " — free voucher on login-calendar Day 2"} · ~15-second scan · balance <b>${balanceLabel()}</b></p>
+    <p class="hint">A 9.5 slab is worth 1.8× raw, a 10 is 2.5× — collector value that cashes out in the Free Market (shop + leaderboard stay raw). Grading under ~$100 raw is usually -EV.</p>
+    ${queue.length ? `<h4 class="gh-head">🔍 Scanning</h4><div class="gh-list">${queue.map(({ q, c }) =>
+      `<div class="gh-row"><div class="gh-thumb">${cardFrontHTML(c, "low")}</div>
+        <div class="gh-meta"><b>${esc(c.name)}</b><span>${Date.now() >= q.readyAt ? "Scan done!" : `Scanning… ${Math.max(1, Math.ceil((q.readyAt - Date.now()) / 1000))}s`}</span></div>
+        ${gradeBtnHTML(c)}</div>`).join("")}</div>` : ""}
+    <h4 class="gh-head">Your best ungraded Adventure cards</h4>
+    ${rows ? `<div class="gh-list">${rows}</div>`
+      : `<p class="hint">${adventure.cards.length
+          ? "Everything you hold is already slabbed or scanning. Nice."
+          : "No Adventure cards yet — spin the wheel, buy a pack in the Adventure shop, and your pulls will show up here ready to grade."}</p>`}
+    <div class="gh-foot">
+      <span>${graded.length ? `♛ ${graded.length} slab${graded.length === 1 ? "" : "s"} graded` : "No slabs yet"}</span>
+      <button type="button" class="btn secondary small" id="gh-glass-case">🏆 Glass Case</button>
+    </div>`;
+}
+function openGradingHub() {
+  closeGradingHub();
+  const m = document.createElement("div");
+  m.id = "grading-hub-modal"; m.className = "lc-modal";
+  m.innerHTML = `<div class="lc-card grading-card grading-hub" role="dialog" aria-modal="true" aria-label="RipBooster Grading">
+    <button type="button" class="lc-close" aria-label="Close">✕</button>
+    <h3 class="am-title">♛ RipBooster Grading</h3>
+    <div id="grading-hub-body">${gradingHubBodyHTML()}</div>
+  </div>`;
+  document.body.appendChild(m);
+  const wire = () => {
+    m.querySelectorAll("[data-grade]").forEach((el) =>
+      el.addEventListener("click", (e) => { e.stopPropagation(); closeGradingHub(); submitGrading(el.dataset.grade); }));
+    m.querySelectorAll("[data-grade-open]").forEach((el) =>
+      el.addEventListener("click", (e) => { e.stopPropagation(); closeGradingHub(); openGradingModal(el.dataset.gradeOpen); }));
+    const gc = m.querySelector("#gh-glass-case");
+    if (gc) gc.addEventListener("click", () => {
+      closeGradingHub(); switchView("binder");
+      const box = document.getElementById("glass-case");
+      if (box && !box.hidden) setTimeout(() => box.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" }), 60);
+      else toast("Your Glass Case fills up once you grade a card ♛");
+    });
+  };
+  wire();
+  m.addEventListener("click", (e) => {
+    if (e.target === m || e.target.classList.contains("lc-close")) closeGradingHub();
+  });
+  // Keep scan countdowns honest while the hub is open.
+  gradingHubTimer = setInterval(() => {
+    const body = document.getElementById("grading-hub-body");
+    if (!body) { closeGradingHub(); return; }
+    if (gradingQueue().length) { body.innerHTML = gradingHubBodyHTML(); wire(); }
+  }, 1000);
+}
 
 /* ---------------- 7-day daily login calendar ----------------
    Cycles every 7 days; missing a day resets to Day 1. Days are US Eastern.
@@ -4835,6 +4939,12 @@ function initMysticChrome() {
   if (mstats) mstats.addEventListener("click", () => { closeSheets(); switchView("stats"); });
   const ma = $("#more-account");
   if (ma) ma.addEventListener("click", () => { closeSheets(); const ab = $("#account-btn"); if (ab && !ab.hidden) ab.click(); });
+  const mg = $("#more-grading");
+  if (mg) mg.addEventListener("click", () => { closeSheets(); openGradingHub(); });
+  const ge = $("#grading-entry-btn");
+  if (ge) ge.addEventListener("click", () => openGradingHub());
+  const bg = $("#binder-grading-btn");
+  if (bg) bg.addEventListener("click", () => openGradingHub());
   const ms = $("#more-sound");
   if (ms) ms.addEventListener("click", () => { setSound(!soundOn); if (soundOn) crinkle(0.5, 0.1); toast(soundOn ? "Sound on 🔊" : "Sound off 🔇"); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });

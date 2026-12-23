@@ -1217,3 +1217,30 @@ body[data-view="market"] .pixel-market{background:#37d67a;color:#06130b;border-c
 .stats-snap-row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
 .stats-snap-row input{flex:1 1 180px;padding:9px 12px;border-radius:10px;border:1px solid var(--line,#1c2129);background:var(--surface,#121519);color:inherit}
 .stats-snap-item{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line,#1c2129);font-size:13px}
+
+/* ♛ Grading discoverability: Adventure entry card + hub modal */
+.grading-entry{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;
+  background:linear-gradient(120deg,rgba(36,28,6,.85),rgba(8,10,14,.95));
+  border:1px solid rgba(212,175,55,.55)}
+.grading-entry h3{margin:0 0 4px;color:#f5d76e}
+.grading-entry p{margin:0;max-width:62ch}
+.grading-entry .ge-sub{margin-top:6px;color:#ffe9a8;font-size:13px;font-weight:600}
+.grading-entry .ge-btn{flex:0 0 auto;background:linear-gradient(120deg,#d4af37,#a8894a);color:#141005;
+  border:1px solid #f5d76e;font-weight:800}
+.summary-grading-link{margin:10px 0 0;text-align:center;font-size:13px;color:var(--muted,#8a97a8)}
+.binder-grade-note{text-align:center;margin:8px 0}
+.grading-hub{max-width:560px;text-align:left}
+.grading-hub .am-title{text-align:center}
+.grading-hub .lc-sub{text-align:center}
+.gh-head{margin:16px 0 8px;color:#f5d76e}
+.gh-list{display:flex;flex-direction:column;gap:8px}
+.gh-row{display:grid;grid-template-columns:48px 1fr auto;gap:12px;align-items:center;
+  padding:8px;border:1px solid rgba(212,175,55,.3);border-radius:12px;background:rgba(0,0,0,.35)}
+.gh-thumb img{width:48px;display:block;border-radius:5px}
+.gh-meta{display:flex;flex-direction:column;gap:1px;min-width:0;font-size:13px}
+.gh-meta span{color:var(--muted,#8a97a8)}
+.gh-meta span b{color:#ffe9a8}
+.gh-row .grade-btn{width:auto;margin:0;padding:9px 14px;white-space:nowrap}
+.gh-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+@media (max-width:480px){.gh-row{grid-template-columns:40px 1fr}.gh-thumb img{width:40px}
+  .gh-row .grade-btn{grid-column:1/-1;width:100%}.grading-entry .ge-btn{width:100%}}

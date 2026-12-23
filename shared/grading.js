@@ -25,7 +25,7 @@
    only player-to-player in the Free Market (listings/offers/wants/bots)
    and as display value in Binder/Glass Case/showcase. */
 export const GRADE_FEE = 50;
-export const GRADE_WAIT_MS = 90000; // 90s scan, survives reload via readyAt
+export const GRADE_WAIT_MS = 15000; // 15s scan, survives reload via readyAt
 export const GRADE_ANNOUNCE_MIN = 9.5; // 9.5+ reveals announce in global chat
 export const shouldAnnounceGrade = (g) => !!g && Number(g.overall) >= GRADE_ANNOUNCE_MIN;
 export const SUBGRADE_WEIGHTS = { centering: 0.35, corners: 0.25, edges: 0.20, surface: 0.20 };

@@ -71,7 +71,7 @@ test("multipliers + graded value", () => {
   assert.equal(gradeMultiplier(6.5), 0.9);
   assert.equal(gradedValue(71.73, 9.5), 129.11);
   assert.equal(GRADE_FEE, 50);
-  assert.equal(GRADE_WAIT_MS, 90000);
+  assert.equal(GRADE_WAIT_MS, 15000);
 });
 
 test("notes: TAG-style, deterministic, 10s clean", () => {
@@ -197,7 +197,7 @@ test("calendar Day 2 voucher + queue/slab UI wiring", () => {
   assert.match(app, /scan-laser/); assert.match(app, /scan-mag/);
   assert.match(app, /RB<br>GRADING/); assert.doesNotMatch(app, /Beckett/i);
   assert.match(app, /renderGlassCase/); assert.match(index, /id="glass-case"/);
-  assert.match(index, /shared\/grading\.js\?v=20261223-topslabs1/);
+  assert.match(index, /shared\/grading\.js\?v=20261223-gradescan15/);
   assert.match(app, /Grade it\?/);
   assert.match(market, /fmSlabBadge/);
   // king pays the fee like everyone: no kingTest bypass in submitGrading
@@ -224,4 +224,53 @@ test("economy split: leaderboard + shop raw, market graded", () => {
   assert.doesNotMatch(app, /payoutOf\(cardSell/);
   // rules copy states the split
   assert.match(app, /Slabs count at raw value on the leaderboard — grade premium is for collectors\/market\./);
+});
+
+test("grading discoverability: Adventure entry, hub modal, More + binder doors; summary stays $50+", () => {
+  const app = read("app.js"), index = read("index.html"), css = read("mystic.css");
+  // Adventure entry card near the collection, explaining fee/voucher/scan
+  assert.match(index, /id="grading-entry"/);
+  assert.match(index, /♛ RipBooster Grading/);
+  assert.match(index, /\$50 a card/);
+  assert.match(index, /free voucher from login-calendar Day 2/);
+  assert.match(index, /id="grading-entry-btn"/);
+  assert.match(index, /id="grading-entry-sub"/);
+  // entry sits before the Adventure collection panel
+  assert.ok(index.indexOf('id="grading-entry"') < index.indexOf("Adventure collection"));
+  // other doors: More menu, binder note, pack-summary link
+  assert.match(index, /id="more-grading">♛ Grading/);
+  assert.match(index, /id="binder-grading-btn"/);
+  assert.match(app, /id="summary-grading"/);
+  for (const id of ["more-grading", "grading-entry-btn", "binder-grading-btn"])
+    assert.match(app, new RegExp(`\\$\\("#${id}"\\)[\\s\\S]{0,120}openGradingHub\\(\\)`), id);
+  // summary grade buttons stay $50+ pulls only (Michael: "I like the $50")
+  assert.match(app, /cardValue\(p\.price, p\.card\.rarity, set\.serie\) >= 50/);
+  assert.doesNotMatch(app, /cardValue\(p\.price, p\.card\.rarity, set\.serie\) >= 10/);
+  // hub: candidates are ungraded + not scanning, best raw value first
+  assert.match(app, /function gradingCandidates\(limit = 12\)/);
+  assert.match(app, /filter\(\(c\) => !cardGrade\(c\) && !isGrading\(c\)\)/);
+  assert.match(app, /sort\(\(x, y\) => rawCardValue\(y\) - rawCardValue\(x\)\)/);
+  assert.match(app, /function openGradingHub\(\)/);
+  assert.match(app, /Your best ungraded Adventure cards/);
+  assert.match(app, /id="gh-glass-case"/);
+  assert.match(app, /switchView\("binder"\)/);
+  // hub grade buttons reuse the one submit flow; queue + voucher status shown
+  assert.match(app, /closeGradingHub\(\); submitGrading\(el\.dataset\.grade\)/);
+  assert.match(app, /free voucher/);
+  assert.match(app, /Scanning…/);
+  // entry status refreshes with Adventure + collection changes
+  assert.match(app, /renderGradingEntry\(\);\s*\n\s*renderAdventureCollection\(\)/);
+  assert.match(app, /renderGlassCase\(\); renderGradingEntry\(\)/);
+  // styles + cache-bust for the changed assets
+  assert.match(css, /\.grading-entry\{/);
+  assert.match(css, /\.gh-row\{/);
+  assert.match(index, /app\.js\?v=20261223-gradescan15/);
+  assert.match(index, /shared\/grading\.js\?v=20261223-gradescan15/);
+  // 15s scan everywhere (Michael: 90s was long enough to exit out)
+  assert.match(index, /~15-second scan/);
+  assert.match(app, /Scan takes ~15 seconds/);
+  assert.match(app, /~15-second scan/);
+  assert.doesNotMatch(index, /90-second scan/);
+  assert.doesNotMatch(app, /90-second scan|90 seconds/);
+  assert.match(index, /mystic\.css\?v=20261223-gradinghub1/);
 });

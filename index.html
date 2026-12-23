@@ -26,7 +26,7 @@
 <link rel="stylesheet" href="styles.css?v=20261223-grading2">
 <link rel="stylesheet" href="game.css?v=20261223-playtest2">
 <link rel="stylesheet" href="cloud.css?v=20261223-topslabs1">
-<link rel="stylesheet" href="mystic.css?v=20261223-topslabs1">
+<link rel="stylesheet" href="mystic.css?v=20261223-gradinghub1">
 </head>
 <body>
 <header class="topbar">
@@ -222,6 +222,15 @@
       <div class="shop-grid" id="shop-grid"></div>
     </section>
 
+    <section class="panel grading-entry" id="grading-entry" aria-label="RipBooster Grading">
+      <div class="ge-text">
+        <h3>♛ RipBooster Grading</h3>
+        <p>Slab your best Adventure pulls in black &amp; gold. <b>$50 a card</b> — or a free voucher from login-calendar Day 2. ~15-second scan; a 9.5 is worth 1.8× raw and a 10 is 2.5× to collectors in the Free Market.</p>
+        <p class="ge-sub" id="grading-entry-sub"></p>
+      </div>
+      <button type="button" class="btn ge-btn" id="grading-entry-btn">♛ Open Grading</button>
+    </section>
+
     <section class="panel">
       <div class="section-head">
         <h3>Adventure collection</h3>
@@ -324,6 +333,7 @@
     <section class="panel wishlist-panel" id="wishlist-panel" aria-label="Wishlist chase cards"></section>
 
     <section class="panel glass-case" id="glass-case" aria-label="Glass case of graded slabs" hidden></section>
+    <p class="hint binder-grade-note">♛ Want a slab? Grade Adventure cards from <button type="button" class="link-btn" id="binder-grading-btn">♛ Grading</button> — $50, or a free voucher from login Day 2.</p>
 
     <div class="selector-controls">
       <select id="binder-set" autocomplete="off" aria-label="Binder set"></select>
@@ -443,6 +453,7 @@
   <div class="sheet-body more-list">
     <button type="button" data-more-view="arcade">🕹️ Arcade</button>
     <button type="button" data-more-view="market">Free Market</button>
+    <button type="button" id="more-grading">♛ Grading</button>
     <button type="button" data-more-view="boosters">All Boosters</button>
     <button type="button" data-more-view="showcase">Showcase</button>
     <button type="button" id="more-fast" aria-pressed="false">Fast open: Off</button>
@@ -462,11 +473,11 @@
 <script type="module" src="shared/monetize.js?v=20261223-monetize"></script>
 <script type="module" src="shared/valuation.js?v=20261223-playtest2"></script>
 <script type="module" src="shared/fan.js?v=20261223-fan1"></script>
-<script type="module" src="shared/grading.js?v=20261223-topslabs1"></script>
+<script type="module" src="shared/grading.js?v=20261223-gradescan15"></script>
 <script type="module" src="shared/analytics.js?v=20261223-topslabs1"></script>
 <script type="module" src="shared/backup.js?v=20261223-analytics1"></script>
 <script src="analytics.js?v=20261223-topslabs1"></script>
-<script src="app.js?v=20261223-topslabs1"></script>
+<script src="app.js?v=20261223-gradescan15"></script>
 <script src="game.js?v=20261223-playtest2"></script>
 <script src="cloud.js?v=20261223-topslabs1"></script>
 <script src="battle.js?v=20261223-vsrandom1"></script>
