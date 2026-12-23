@@ -91,8 +91,10 @@ const Cloud = (() => {
     await uploadSave(true);
     return lastSaveOk;
   }
+  let refreshing = false; // market trade landed server-side; don't upload the pre-trade snapshot over it
   async function uploadSaveNow(force = false) {
     if (!user) { lastSaveOk = true; return true; }
+    if (refreshing) { lastSaveOk = true; return true; }
     if (reconciling || confirmPending) { lastSaveOk = false; return false; }
     const data = snapshot();
     const h = snapHash(data);
@@ -103,17 +105,23 @@ const Cloud = (() => {
     try {
       const r = await api("/api/save", { method: "PUT", body: { data, baseVersion: m.username === user.username ? (m.version ?? null) : null, force } });
       if (r.ok) { setMeta({ username: user.username, version: r.data.version, hash: h, syncedAt: Date.now() }); setStatus("Saved to cloud ✓"); lastSaveOk = true; return true; }
-      if (r.status === 409) { lastSaveOk = false; await resolveConflict(); return lastSaveOk; }
+      if (r.status === 409) { lastSaveOk = false; await resolveConflict(!!r.data.marketRollback); return lastSaveOk; }
       setStatus(r.data.error || "Cloud save failed — will retry");
       lastSaveOk = false; return false;
     } catch { setStatus("Offline — will retry"); lastSaveOk = false; return false; }
     finally { saving = false; }
   }
-  async function resolveConflict() {
+  async function resolveConflict(marketRollback = false) {
     if (confirmPending) return;
     const r = await api("/api/save");
     const s = r.data.save;
     if (!s) return uploadSaveNow(true);
+    if (marketRollback) { // settled trades live in the cloud save; never offer to overwrite them
+      applySave(s);
+      toastMsg("Market trades synced from the cloud — reloading…");
+      setTimeout(() => location.reload(), 500);
+      return;
+    }
     const when = new Date(s.updatedAt).toLocaleString();
     const useCloud = await confirmBox("Progress changed on another device",
       "Your cloud save was updated " + when + ". Load that progress here? Choosing ‘Keep this device’ overwrites the cloud with what's on this screen.",
@@ -572,6 +580,23 @@ const Cloud = (() => {
   // profile: full badge collection + main badge picker (rendered by app.js)
   function badgeProfileBox() { const d = el("div", "badge-shelf profile-badges"); d.id = "profile-badges"; return d; }
 
-  return { chatEnabled: CHAT_ENABLED, badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, flushSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
+  /* After a Free Market trade the server save is newer than this device:
+     pull it down and rehydrate app state so a later autosave can't
+     overwrite the trade with the pre-trade snapshot. */
+  async function refreshSave() {
+    if (!user) return false;
+    refreshing = true;
+    try {
+      await saveChain.catch(() => {});
+      const r = await api("/api/save");
+      if (!r.ok || !r.data.save) return false;
+      if (!applySave(r.data.save)) return false;
+      if (typeof window.__ppoReloadState === "function") window.__ppoReloadState();
+      setStatus("Saved to cloud ✓");
+      return true;
+    } catch { return false; }
+    finally { refreshing = false; }
+  }
+  return { chatEnabled: CHAT_ENABLED, badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, flushSave, refreshSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
 })();
 if (typeof window !== "undefined") window.Cloud = Cloud;

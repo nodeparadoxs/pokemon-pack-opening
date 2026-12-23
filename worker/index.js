@@ -1,4 +1,6 @@
 import { runBots, isBotName, syncBots, botEarnings } from "./bots.js";
+import { marketApi, marketSweep, marketHasObligations } from "./market.js";
+import { missingMarketTxns } from "../shared/market.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
@@ -110,7 +112,11 @@ async function saveBlob(env, userId, data, baseVersion, force) {
   data = await clampBonusSpins(env, userId, data);
   if (typeof data !== "string" || data.length > MAX_SAVE) return { error: "Save is missing or too large.", status: 413 };
   try { const o = JSON.parse(data); if (!o || typeof o !== "object" || Array.isArray(o)) throw 0; } catch { return { error: "Save must be a JSON object.", status: 400 }; }
-  const cur = await env.DB.prepare("SELECT version, updated_at FROM saves WHERE user_id = ?1").bind(userId).first();
+  const cur = await env.DB.prepare("SELECT data, version, updated_at FROM saves WHERE user_id = ?1").bind(userId).first();
+  // A snapshot missing market txn markers the cloud save has would roll
+  // back settled trades (duplicate cards/cash). Force a cloud reload.
+  if (cur && missingMarketTxns(cur.data, data).length)
+    return { conflict: true, marketRollback: true, version: cur.version, updatedAt: cur.updated_at };
   // force only ever creates the first save; it never overrides an existing
   // revision (a stale force-upload used to roll back fresh sales).
   const decision = saveDecision({ currentVersion: cur ? cur.version : null, baseVersion, force });
@@ -337,6 +343,14 @@ function lbEarnings(saveData, createdAt, nowMs) {
   earnings = cap(Math.max(0, earnings), LBP.hardMax);
   return { earnings: Math.round(earnings * 100) / 100, capped, held: Math.round(held * 100) / 100, rewards: Math.round(rewards * 100) / 100 };
 }
+/* Free Market deps (worker/market.js): auth, rate limits, card valuation. */
+async function fetchCardDetail(cardId) {
+  const r = await fetch("https://api.tcgdex.net/v2/en/cards/" + encodeURIComponent(cardId));
+  if (!r.ok) throw new Error("tcgdex " + r.status);
+  return r.json();
+}
+const marketDeps = { json, err, now, limited, randomToken, cleanText, readJSON,
+  currentUser, isTestUnlimited, cardValue: lbCardValue, sets: SETS_DATA, fetchCardDetail };
 async function botsOnLeaderboard(env) {
   try {
     const row = await env.DB.prepare("SELECT v FROM bot_state WHERE k = 'BOTS_ON_LEADERBOARD'").first();
@@ -590,6 +604,8 @@ async function deleteAccount(request, env, user) {
   if (!u) return err("Account not found.", 404);
   const hash = await pbkdf2(password, unb64(u.salt), u.iters);
   if (!timingSafeEqual(hash, u.pass_hash)) return err("Wrong password — account not deleted.", 401);
+  if (await marketHasObligations(env, user.id))
+    return err("Close your Free Market listings, wants and bids before deleting your account — escrowed cards and cash have to come home first.", 409);
   const stmts = [
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM saves WHERE user_id = ?1").bind(user.id),
@@ -920,6 +936,7 @@ async function api(request, env) {
   if (p === "/api/login" && m === "POST") return login(request, env);
   if (p === "/api/logout" && m === "POST") return logout(request, env);
   if (p === "/api/chat" && m === "GET") return chatList(request, env);
+  if (p.startsWith("/api/market")) return marketApi(request, env, marketDeps);
   if (p === "/api/battles" && m === "POST") { await ensureBattleTables(env); await ensureBattleProgress(env); return battleCreate(request, env); }
   const bm = p.match(/^\/api\/battles\/([a-f0-9]{18})(\/(join|result|cancel|messages|progress))?$/);
   if (bm) {
@@ -959,7 +976,7 @@ async function api(request, env) {
       const base = body.baseVersion == null ? null : Number(body.baseVersion);
       const r = await saveBlob(env, user.id, body.data, base, !!body.force);
       if (r.error) return err(r.error, r.status);
-      if (r.conflict) return json({ conflict: true, version: r.version, updatedAt: r.updatedAt }, 409);
+      if (r.conflict) return json({ conflict: true, marketRollback: !!r.marketRollback, version: r.version, updatedAt: r.updatedAt }, 409);
       return json({ ok: true, version: r.version, updatedAt: r.updatedAt });
     }
   }
@@ -968,6 +985,7 @@ async function api(request, env) {
 
 export default {
   async scheduled(event, env, ctx) {
+    try { await marketSweep(env, marketDeps); } catch (e) { console.error("market sweep", e && e.stack || e); }
     try { const r = await runBots(env); console.log("bots", JSON.stringify(r)); }
     catch (e) { console.error("bots error", e && e.stack || e); }
   },

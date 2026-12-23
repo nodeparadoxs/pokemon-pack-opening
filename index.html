@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="styles.css?v=20261219-mystic2">
 <link rel="stylesheet" href="game.css?v=20261219-mystic2">
 <link rel="stylesheet" href="cloud.css?v=20261219-mystic2">
-<link rel="stylesheet" href="mystic.css?v=20261221-pad1">
+<link rel="stylesheet" href="mystic.css?v=20261223-market1">
 </head>
 <body>
 <header class="topbar">
@@ -30,6 +30,7 @@
     <button class="tab" data-view="adventure" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11l4.5-2.5z"/></svg><span>Adventure</span><span class="tab-dot" id="spin-dot" hidden></span></button>
     <button class="tab" data-view="binder" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h13a1 1 0 0 1 1 1v17H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg><span>Binder</span></button>
     <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span class="tl-full">Leaderboard</span><span class="tl-short">Ranks</span></button>
+    <button class="tab" data-view="market" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1.5 12h-13L4 7z"/><path d="M8 7a4 4 0 0 1 8 0"/></svg><span>Market</span></button>
     <button class="tab" data-view="boosters" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
     <button class="tab" data-view="showcase" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
   </nav>
@@ -189,6 +190,7 @@
         </div>
         <div class="adv-hero-actions">
           <button class="btn small" id="adv-go-rip">Battle a friend</button>
+          <button class="btn secondary small" id="adv-go-market">Free Market</button>
           <button class="btn secondary small" id="adv-go-leaderboard">See the leaderboard</button>
         </div>
       </div>
@@ -240,6 +242,15 @@
       <span>1v1 · highest total value wins</span>
     </div>
     <div id="battle-root"><div class="empty-state">Loading battle…</div></div>
+  </section>
+
+  <!-- FREE MARKET VIEW (player trading: for sale / wanted / auction) -->
+  <section id="view-market" class="view">
+    <div class="section-head big">
+      <h2>Free Market</h2>
+      <span>Trade Adventure cards with other trainers.</span>
+    </div>
+    <div id="market-root"><div class="empty-state">Loading the Free Market…</div></div>
   </section>
 
   <!-- BOOSTERS VIEW -->
@@ -366,6 +377,7 @@
   <div class="sheet-handle" aria-hidden="true"></div>
   <div class="sheet-head"><h3>More</h3><button class="sheet-x" id="more-sheet-x" type="button" aria-label="Close menu">✕</button></div>
   <div class="sheet-body more-list">
+    <button type="button" data-more-view="market">Free Market</button>
     <button type="button" data-more-view="boosters">All Boosters</button>
     <button type="button" data-more-view="showcase">Showcase</button>
     <button type="button" id="more-fast">Fast open on/off</button>
@@ -377,9 +389,11 @@
 <script type="module" src="shared/filter.js?v=20261219-mystic2"></script>
 <script type="module" src="shared/progress.js?v=20261219-mystic2"></script>
 <script type="module" src="shared/battle.js?v=20261221-pad2"></script>
-<script src="app.js?v=20261219-mystic2"></script>
+<script type="module" src="shared/market.js?v=20261223-market1"></script>
+<script src="app.js?v=20261223-market1"></script>
 <script src="game.js?v=20261219-mystic2"></script>
-<script src="cloud.js?v=20261219-mystic2"></script>
+<script src="cloud.js?v=20261223-market1"></script>
 <script src="battle.js?v=20261221-pad2"></script>
+<script src="market.js?v=20261223-market1"></script>
 </body>
 </html>

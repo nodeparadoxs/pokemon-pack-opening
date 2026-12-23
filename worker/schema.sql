@@ -97,3 +97,31 @@ CREATE TABLE IF NOT EXISTS battle_messages (
   sender TEXT, text TEXT NOT NULL, meta TEXT, created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS battle_messages_battle ON battle_messages(battle_id, id);
+
+-- Free Market (also created at runtime by ensureMarketTables in
+-- worker/market.js, so deploying the Worker is enough).
+CREATE TABLE IF NOT EXISTS market_listings (
+  id TEXT PRIMARY KEY, kind TEXT NOT NULL,
+  seller_id TEXT NOT NULL, seller_name TEXT NOT NULL,
+  card TEXT NOT NULL, card_id TEXT NOT NULL, set_id TEXT NOT NULL,
+  price REAL NOT NULL, value REAL NOT NULL, status TEXT NOT NULL,
+  buyer_id TEXT, buyer_name TEXT,
+  current_bid REAL, high_bidder_id TEXT, high_bidder_name TEXT,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, settled_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS market_wants (
+  id TEXT PRIMARY KEY, wanter_id TEXT NOT NULL, wanter_name TEXT NOT NULL,
+  card TEXT NOT NULL, card_id TEXT NOT NULL, set_id TEXT NOT NULL,
+  price REAL NOT NULL, value REAL NOT NULL, status TEXT NOT NULL,
+  fulfiller_id TEXT, fulfiller_name TEXT,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, settled_at INTEGER
+);
+CREATE TABLE IF NOT EXISTS market_bids (
+  id TEXT PRIMARY KEY, listing_id TEXT NOT NULL,
+  bidder_id TEXT NOT NULL, bidder_name TEXT NOT NULL,
+  amount REAL NOT NULL, status TEXT NOT NULL,
+  created_at INTEGER NOT NULL, settled_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS market_listings_open ON market_listings(status, kind, expires_at);
+CREATE INDEX IF NOT EXISTS market_wants_open ON market_wants(status, expires_at);
+CREATE INDEX IF NOT EXISTS market_bids_listing ON market_bids(listing_id, status);

@@ -3246,6 +3246,7 @@ function switchView(name, opts = {}) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
   if (name === "boosters") renderBoosters();
   if (name === "battle" && typeof renderBattle === "function") renderBattle();
+  if (name === "market" && typeof fmEnterMarket === "function") fmEnterMarket();
   if (name === "binder") renderBinder();
   if (name === "adventure") {
     // arriving at the shop starts fresh — an old search from last time hid most packs
@@ -3342,6 +3343,7 @@ async function init() {
   spinBtn.addEventListener("pointerdown", (e) => { e.preventDefault(); spinWheel(); });
   spinBtn.addEventListener("click", spinWheel);
   $("#adv-go-rip").addEventListener("click", () => switchView("battle"));
+  const advMarket = $("#adv-go-market"); if (advMarket) advMarket.addEventListener("click", () => switchView("market"));
   $("#adv-go-leaderboard").addEventListener("click", () => switchView("leaderboard"));
   const howTo = $("#how-to");
   if (howTo) {
@@ -3747,3 +3749,13 @@ function initMysticChrome() {
   if (rail && window.MutationObserver) new MutationObserver(() => refreshChasePeek()).observe(rail, { childList: true });
   refreshChasePeek();
 }
+
+/* Rehydrate in-memory state after Cloud.refreshSave() pulls a newer save
+   (Free Market trades mutate the server save directly). */
+window.__ppoReloadState = function () {
+  adventure = loadAdventure();
+  collection = loadCollection();
+  try { renderAdventure(false); } catch { /* view not ready */ }
+  try { refreshCollectionViews(); } catch { /* view not ready */ }
+  try { updateStatsChip(); } catch { /* view not ready */ }
+};
