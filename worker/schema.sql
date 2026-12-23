@@ -169,3 +169,11 @@ CREATE TABLE IF NOT EXISTS save_snapshots (
   user_id TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL,
   created_at INTEGER NOT NULL, PRIMARY KEY (user_id, version)
 );
+
+-- $500 signup bonus one-time claim (also created at runtime by
+-- ensureBonusTables in worker/bonus.js). applied_at NULL = pending:
+-- applies to the next save that lands, never twice.
+CREATE TABLE IF NOT EXISTS signup_bonus (
+  user_id TEXT PRIMARY KEY, amount REAL NOT NULL,
+  granted_at INTEGER NOT NULL, applied_at INTEGER
+);

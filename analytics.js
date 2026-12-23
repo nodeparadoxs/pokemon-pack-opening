@@ -73,7 +73,7 @@ const PPOAnalytics = (() => {
     return `<h3 class="stats-range">${label}</h3><div class="stats-grid">
       ${card("Visitors", big(r.visitors, `${r.returning} returning · ${r.sessions} sessions`))}
       ${card("Pageviews", big(r.pageviews, "by view") + bars(r.pageviewsByView, (k) => k))}
-      ${card("Accounts", big(r.signups, `new signups · ${r.logins} logins`))}
+      ${card("Accounts", big(r.signups, `new signups · ${r.logins} logins · ${r.bonusGrants || 0} $500 bonuses`))}
       ${card("Packs opened", big(r.packs.total, `${r.packs.free} free · ${r.packs.adventure} adventure`) + bars(r.packs.topSets, setName))}
       ${card("Wheel spins", big(r.wheelSpins, "daily + bonus"))}
       ${card("Arcade plays", big(r.arcade.total, "by game") + bars(r.arcade.byGame, (k) => k))}

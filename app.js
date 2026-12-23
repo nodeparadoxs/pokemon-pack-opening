@@ -3831,7 +3831,7 @@ function renderLeaderboardMe() {
     return;
   }
   if (!Cloud.user) {
-    box.innerHTML = `<div class="lb-guest"><div><b>Register to appear on the leaderboard.</b> Only registered players are ranked. Your Adventure earnings so far: <b>${money(lbEarningsLocal())}</b> — they come with you when you sign up.</div>
+    box.innerHTML = `<div class="lb-guest"><div><b>Register to appear on the leaderboard.</b> Only registered players are ranked. Your Adventure earnings so far: <b>${money(lbEarningsLocal())}</b> — they come with you when you sign up, plus a $500 signup bonus.</div>
       <div class="lb-guest-actions"><button class="btn small" type="button" data-lb-auth="register">Create account</button><button class="btn secondary small" type="button" data-lb-auth="login">Sign in</button></div></div>`;
     box.querySelectorAll("[data-lb-auth]").forEach((btn) => btn.addEventListener("click", () => Cloud.authForm(btn.dataset.lbAuth)));
     return;

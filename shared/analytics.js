@@ -13,7 +13,7 @@
 export const ANALYTICS_TYPES = [
   "pageview", "session_start", "signup", "login", "pack_open",
   "wheel_spin", "arcade_play", "market_trade", "grading_submit",
-  "battle_create", "battle_join",
+  "battle_create", "battle_join", "bonus_grant",
 ];
 export const ANALYTICS_VIEWS = [
   "rip", "battle", "adventure", "binder", "leaderboard", "arcade",
@@ -140,6 +140,7 @@ export function summarizeRange(rows, uniques, days) {
     pageviewsByView: top((byType.pageview || {}).keys, 10),
     signups: (byType.signup || {}).total || 0,
     logins: (byType.login || {}).total || 0,
+    bonusGrants: (byType.bonus_grant || {}).total || 0,
     packs: { total: packsFree + packsAdventure, free: packsFree,
       adventure: packsAdventure, topSets: top(packsBySet, 8) },
     wheelSpins: (byType.wheel_spin || {}).total || 0,

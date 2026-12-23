@@ -73,6 +73,69 @@ const Cloud = (() => {
     setMeta({ username: user.username, version: save.version, hash: snapHash(save.data), syncedAt: Date.now() });
     return true;
   }
+  /* ---------- $500 signup bonus ----------
+     Server grants once per account (D1 claim); the save flag is only
+     a local dedupe marker. Paths: register response, /api/me grant
+     (existing accounts), or folded into a save upload. The toast
+     survives the applySave reload via sessionStorage. */
+  const BONUS_TOAST_KEY = "ppo-bonus-toast";
+  function bonusToast(amount) {
+    toastMsg("🎉 $" + (amount || 500) + " signup bonus added to your Adventure balance!");
+    if (window.trackEvent) trackEvent("bonus_grant");
+  }
+  function queueBonusToast(amount) {
+    try { sessionStorage.setItem(BONUS_TOAST_KEY, String(amount || 500)); } catch { /* ignore */ }
+  }
+  function showQueuedBonusToast() {
+    try {
+      const v = sessionStorage.getItem(BONUS_TOAST_KEY);
+      if (v) { sessionStorage.removeItem(BONUS_TOAST_KEY); bonusToast(Number(v) || 500); }
+    } catch { /* ignore */ }
+  }
+  function localAdv() {
+    try { return JSON.parse(localStorage.getItem("ppo-adventure-v1") || "null"); } catch { return null; }
+  }
+  function saveAdvHasBonus(save) {
+    try {
+      const o = JSON.parse(save.data);
+      const a = JSON.parse(o.keys["ppo-adventure-v1"] || "null");
+      return !!(a && a.signupBonus500);
+    } catch { return false; }
+  }
+  /* Bonus landed server-side during our upload: mirror it locally so
+     the balance on screen (and the next snapshot) includes it. */
+  function applyLocalBonus(amount) {
+    const a = localAdv();
+    if (!a || a.signupBonus500) return false;
+    a.balance = Math.round(((Number(a.balance) || 0) + (amount || 500)) * 100) / 100;
+    a.signupBonus500 = true;
+    try { localStorage.setItem("ppo-adventure-v1", JSON.stringify(a)); } catch { return false; }
+    if (typeof window.__ppoReloadState === "function") window.__ppoReloadState();
+    bonusToast(amount);
+    return true;
+  }
+  /* /api/me (boot + login): if the server just granted, the save it
+     returns already carries the $500 — reconcile applies it. Queue
+     the toast so it shows after any reload. Edge: a pagehide-beacon
+     upload applied the bonus and bumped the version optimistically,
+     so meta.version already equals the server's while local state
+     lacks the flag — server save wins outright there, otherwise the
+     next autosave would upload the bonus away. */
+  function handleMeBonus(meData) {
+    if (!meData || !meData.save) return false;
+    if (meData.bonusGranted) queueBonusToast(meData.bonusAmount);
+    const m = meta();
+    if (meData.bonusApplied && saveAdvHasBonus(meData.save) &&
+        !(localAdv() && localAdv().signupBonus500) &&
+        m.username === user.username && m.version === meData.save.version) {
+      applySave(meData.save);
+      if (!meData.bonusGranted) queueBonusToast(meData.bonusAmount);
+      toastMsg("🎉 $" + (meData.bonusAmount || 500) + " signup bonus added — reloading…");
+      setTimeout(() => location.reload(), 600);
+      return true;
+    }
+    return false;
+  }
   let reconciling = false;
   /* Ordered save queue: uploads run one at a time, each snapshotting the
      LATEST local state when its turn comes. The old code silently dropped
@@ -106,7 +169,13 @@ const Cloud = (() => {
     setStatus("Saving…");
     try {
       const r = await api("/api/save", { method: "PUT", body: { data, baseVersion: m.username === user.username ? (m.version ?? null) : null, force } });
-      if (r.ok) { setMeta({ username: user.username, version: r.data.version, hash: h, syncedAt: Date.now() }); setStatus("Saved to cloud ✓"); lastSaveOk = true; return true; }
+      if (r.ok) {
+        // pending signup bonus folded into that upload server-side:
+        // mirror locally, then hash the post-bonus snapshot
+        const hash = r.data.bonusGranted && applyLocalBonus(r.data.bonusAmount) ? snapHash(snapshot()) : h;
+        setMeta({ username: user.username, version: r.data.version, hash, syncedAt: Date.now() });
+        setStatus("Saved to cloud ✓"); lastSaveOk = true; return true;
+      }
       if (r.status === 409) { lastSaveOk = false; await resolveConflict(!!r.data.marketRollback); return lastSaveOk; }
       setStatus(r.data.error || "Cloud save failed — will retry");
       lastSaveOk = false; return false;
@@ -147,6 +216,15 @@ const Cloud = (() => {
   async function reconcileInner(save, freshAccount) {
     const m = meta();
     if (!save) { reconciling = false; await uploadSave(true); reconciling = true; return; }
+    if (freshAccount) {
+      // brand-new account: the server save (guest progress + $500
+      // signup bonus, or the fresh default) is authoritative — never
+      // upload local state over it
+      applySave(save);
+      toastMsg("Welcome, " + user.username + " — loading your account…");
+      setTimeout(() => location.reload(), 700);
+      return;
+    }
     if (m.username === user.username && m.version === save.version) { reconciling = false; await uploadSave(); reconciling = true; return; }
     const localDirty = m.username === user.username ? m.hash !== snapHash(snapshot()) : (!freshAccount && hasLocalProgress());
     if (localDirty && m.username !== user.username) {
@@ -182,7 +260,7 @@ const Cloud = (() => {
         b.append(t, el("p", "am-text",
           (reason === "spin" ? "Nice spin! " : "Big pull! ") +
           "You're playing as a guest, so your binder, Adventure cash and cards live only in this browser — " +
-          "if its data is cleared, everything is gone. Create a free account and this exact progress comes with you."));
+          "if its data is cleared, everything is gone. Create a free account — this exact progress comes with you, plus a $500 signup bonus."));
         const row = el("div", "am-row");
         const save = el("button", "btn", "Save my progress");
         save.onclick = () => authForm("register");
@@ -312,7 +390,7 @@ const Cloud = (() => {
       tabs.append(tReg, tIn);
       const ball = el("div", "am-ball"); ball.setAttribute("aria-hidden", "true");
       const title = el("h3", "am-title", mode === "register" ? "Save your progress" : "Welcome back, trainer"); title.id = "am-title";
-      const sub = el("p", "am-text", mode === "register" ? "Pick a username and password. Your binder, Adventure cash, cards, quests and stats sync to every device. Email is optional." : "Sign in to load your saved binder and Adventure run.");
+      const sub = el("p", "am-text", mode === "register" ? "Pick a username and password — new accounts get $500 Adventure cash free to start. Your binder, cash, cards, quests and stats sync to every device. Email is optional." : "Sign in to load your saved binder and Adventure run.");
       const form = el("form", "am-form"); form.noValidate = true;
       form.append(field("Username", "text", "username", { autocomplete: "username", maxLength: 20, minLength: 3, required: true, spellcheck: false, autocapitalize: "off" }));
       form.append(field("Password", "password", "password", { autocomplete: mode === "register" ? "new-password" : "current-password", minLength: 8, maxLength: 128, required: true }));
@@ -368,21 +446,30 @@ const Cloud = (() => {
             // browser save too so it can't resurrect into the account on
             // the next sync, and never upload it.
             resetToGuest();
-            setMeta({ username: user.username, version: null });
-            toastMsg("Account created — fresh start, guest progress left behind.");
-            setTimeout(() => location.reload(), 600);
-            return;
           }
-          if (r.data.save) setMeta({ username: user.username, version: r.data.save.version, hash: snapHash(body.save), syncedAt: Date.now() });
-          else setMeta({ username: user.username, version: null });
-          toastMsg("Account created — your progress now saves to the cloud.");
+          /* The server stored a save carrying the $500 signup bonus
+             (guest progress + $500, or a fresh default). Pull it down
+             through the normal reconcile so local state matches. */
+          if (r.data.bonus && r.data.bonus.granted) queueBonusToast(r.data.bonus.amount);
+          const me = await api("/api/me");
+          if (me.data && me.data.save) {
+            if (handleMeBonus(me.data)) return;
+            await reconcile(me.data.save, true);
+            showQueuedBonusToast();
+          } else {
+            setMeta({ username: user.username, version: r.data.save ? r.data.save.version : null });
+            toastMsg("Account created — your progress now saves to the cloud.");
+            showQueuedBonusToast();
+          }
         } else {
           const me = await api("/api/me");
           toastMsg("Signed in as " + user.username);
+          if (handleMeBonus(me.data)) return;
           await reconcile(me.data.save, false);
+          showQueuedBonusToast();
         }
       };
-      b.append(ball, tabs, title, sub, form, el("p", "hint lc-guest-note", "🎁 Registered players get a daily login calendar with free spins, cash and a Lucky Charm."));
+      b.append(ball, tabs, title, sub, form, el("p", "hint lc-guest-note", "🎁 New accounts start with $500 Adventure cash, plus a daily login calendar with free spins, cash and a Lucky Charm."));
     });
   }
   function accountPanel() {
@@ -655,7 +742,12 @@ const Cloud = (() => {
     const me = await api("/api/me");
     setUser(me.data.user || null);
     renderAccount(); renderChatForm();
-    if (user) { await reconcile(me.data.save, false); if (window.PPOBadges) window.PPOBadges.sync(); if (window.PPOLogin) window.PPOLogin.sync(); }
+    if (user) {
+      if (handleMeBonus(me.data)) return;
+      await reconcile(me.data.save, false);
+      showQueuedBonusToast();
+      if (window.PPOBadges) window.PPOBadges.sync(); if (window.PPOLogin) window.PPOLogin.sync();
+    }
     setInterval(() => { if (user && document.visibilityState === "visible") uploadSave(); }, 15000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && user) uploadSave(); });
     window.addEventListener("pagehide", () => {
@@ -715,6 +807,7 @@ const Cloud = (() => {
       const r = await api("/api/save");
       if (!r.ok || !r.data.save) return false;
       if (!applySave(r.data.save)) return false;
+      if (r.data.bonusGranted) bonusToast(r.data.bonusAmount);
       if (typeof window.__ppoReloadState === "function") window.__ppoReloadState();
       setStatus("Saved to cloud ✓");
       return true;

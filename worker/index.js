@@ -4,6 +4,7 @@ import { runMarketBots, marketBotIds, excludeMarketBots, MARKET_BOT_NAMES } from
 import { missingMarketTxns } from "../shared/market.js";
 import { analyticsEvent, analyticsSummary, analyticsPrune } from "./analytics.js";
 import { recordSnapshot, snapshotsList, snapshotRestore, ensureSnapshotTables } from "./snapshots.js";
+import { SIGNUP_BONUS, registerBonus, prepareUploadBonus, grantBonusOnLoad, markBonusApplied, ensureBonusTables } from "./bonus.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
@@ -188,9 +189,21 @@ async function register(request, env) {
       .bind(id, username, hash, b64(salt), PBKDF2_ITERS, email || null, now()).run();
   } catch { return err("That username is taken.", 409); }
   let save = null;
+  /* $500 signup bonus: claim row first, bonus folded into the save
+     being stored (guest balance + $500, or a default save carrying
+     it for fresh/opted-out accounts). Marked applied only once the
+     save lands; a failed store leaves the claim pending for the
+     first good sync. */
+  const bonusPrep = await registerBonus(env, id,
+    typeof body.save === "string" && body.save.length > 2 ? body.save : null, now());
+  {
+    const r = await saveBlob(env, id, bonusPrep.data, null, true);
+    if (!r.error) {
+      save = { version: r.version, updatedAt: r.updatedAt };
+      if (bonusPrep.granted || bonusPrep.already) await markBonusApplied(env, id, now());
+    }
+  }
   if (typeof body.save === "string" && body.save.length > 2) {
-    const r = await saveBlob(env, id, body.save, null, true);
-    if (!r.error) save = { version: r.version, updatedAt: r.updatedAt };
     // Bring-progress registrations seed the server calendar from the guest
     // calendar, so daily state moves with the save instead of resetting
     // to Day 1 (which handed out an extra spin). Only with a save: an
@@ -207,7 +220,9 @@ async function register(request, env) {
     }
   }
   const setCookie = await startSession(env, id);
-  return json({ ok: true, user: userPayload(username), save }, 200, { "Set-Cookie": setCookie });
+  return json({ ok: true, user: userPayload(username), save,
+    bonus: { amount: SIGNUP_BONUS, granted: !!(save && bonusPrep.granted) } },
+    200, { "Set-Cookie": setCookie });
 }
 async function login(request, env) {
   const body = await readJSON(request);
@@ -641,9 +656,11 @@ async function deleteAccount(request, env, user) {
   if (await marketHasObligations(env, user.id))
     return err("Close your Free Market listings, wants and bids before deleting your account — escrowed cards and cash have to come home first.", 409);
   await ensureSnapshotTables(env).catch(() => {});
+  await ensureBonusTables(env).catch(() => {});
   const stmts = [
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM saves WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM signup_bonus WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM save_snapshots WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM badges WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM profiles WHERE user_id = ?1").bind(user.id),
@@ -1002,24 +1019,35 @@ async function api(request, env) {
   if (p === "/api/account" && m === "DELETE") return deleteAccount(request, env, user);
   if (p === "/api/me" && m === "GET") {
     if (!user) return json({ user: null });
-    const s = await env.DB.prepare("SELECT data, version, updated_at FROM saves WHERE user_id = ?1").bind(user.id).first();
-    return json({ user: { ...userPayload(user.username), createdAt: user.created_at }, badges: await userBadges(env, user.id), save: s ? { data: s.data, version: s.version, updatedAt: s.updated_at } : null });
+    /* Existing accounts: one-time $500 signup bonus lands here on
+       first authenticated load after launch (idempotent D1 claim). */
+    const grant = await grantBonusOnLoad(env, user.id, { now, recordSnapshot });
+    const s = grant.save;
+    return json({ user: { ...userPayload(user.username), createdAt: user.created_at }, badges: await userBadges(env, user.id),
+      bonusGranted: grant.granted, bonusApplied: grant.applied, bonusAmount: SIGNUP_BONUS,
+      save: s ? { data: s.data, version: s.version, updatedAt: s.updated_at } : null });
   }
   if (p === "/api/save") {
     if (!user) return err("Sign in to save to the cloud.", 401);
     if (m === "GET") {
-      const s = await env.DB.prepare("SELECT data, version, updated_at FROM saves WHERE user_id = ?1").bind(user.id).first();
-      return json({ save: s ? { data: s.data, version: s.version, updatedAt: s.updated_at } : null });
+      const grant = await grantBonusOnLoad(env, user.id, { now, recordSnapshot });
+      const s = grant.save;
+      return json({ bonusGranted: grant.granted, bonusApplied: grant.applied, bonusAmount: SIGNUP_BONUS,
+        save: s ? { data: s.data, version: s.version, updatedAt: s.updated_at } : null });
     }
     if (m === "PUT" || m === "POST") {
       const body = await readJSON(request);
       if (!body) return err("Invalid or oversized save.", 413);
       if (await limited(env, "save:" + user.id, 40, 600)) return err("Saving too often.", 429);
       const base = body.baseVersion == null ? null : Number(body.baseVersion);
-      const r = await saveBlob(env, user.id, body.data, base, !!body.force);
+      /* Pending bonus claim folds into this upload; marked applied
+         only once the write lands (conflict = still pending). */
+      const prep = await prepareUploadBonus(env, user.id, body.data, now());
+      const r = await saveBlob(env, user.id, prep.data, base, !!body.force);
       if (r.error) return err(r.error, r.status);
       if (r.conflict) return json({ conflict: true, marketRollback: !!r.marketRollback, version: r.version, updatedAt: r.updatedAt }, 409);
-      return json({ ok: true, version: r.version, updatedAt: r.updatedAt });
+      if (prep.granted || prep.already) await markBonusApplied(env, user.id, now());
+      return json({ ok: true, version: r.version, updatedAt: r.updatedAt, bonusGranted: prep.granted, bonusAmount: SIGNUP_BONUS });
     }
   }
   return err("Not found.", 404);

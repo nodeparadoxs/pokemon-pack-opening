@@ -417,10 +417,12 @@ test("arcade Charizard streak art is constrained in hub cards and headers", () =
   // cache-busted changed assets (fan-suggestions batch bumped its own files)
   for (const f of ["game.js", "game.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-playtest2"), f);
-  for (const f of ["cloud.js", "mystic.css", "analytics.js"])
+  for (const f of ["mystic.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-analytics1"), f);
-  for (const f of ["app.js", "market.js", "shared/market.js"])
+  for (const f of ["market.js", "shared/market.js"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-rebrand1"), f);
+  for (const f of ["cloud.js", "analytics.js", "shared/analytics.js", "app.js"])
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-bonus1"), f);
   for (const f of ["styles.css", "shared/grading.js"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-grading2"), f);
 });
