@@ -1,4 +1,4 @@
-# Pokémon Pack Opening
+# RipBooster
 
 A fan-made booster pack opening simulator. Rip packs from **Base Set (1999) through Mega Evolution** —
 167 booster sets, ~21,800 cards, including TCG Pocket, POP, and McDonald's packs — swipe to tear the foil,

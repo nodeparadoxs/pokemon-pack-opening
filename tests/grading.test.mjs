@@ -195,7 +195,7 @@ test("calendar Day 2 voucher + queue/slab UI wiring", () => {
   assert.match(app, /adventure\.gradeVouchers = gradeVouchers\(\) \+ r\.voucher/);
   assert.match(app, /gradingQueue = \[\.\.\.gradingQueue\(\),\s*\{ uid, submittedAt: Date\.now\(\), readyAt: Date\.now\(\) \+ G\.GRADE_WAIT_MS/);
   assert.match(app, /scan-laser/); assert.match(app, /scan-mag/);
-  assert.match(app, /PPO<br>GRADING/); assert.doesNotMatch(app, /Beckett/i);
+  assert.match(app, /RB<br>GRADING/); assert.doesNotMatch(app, /Beckett/i);
   assert.match(app, /renderGlassCase/); assert.match(index, /id="glass-case"/);
   assert.match(index, /shared\/grading\.js\?v=20261223-grading2/);
   assert.match(app, /Grade it\?/);

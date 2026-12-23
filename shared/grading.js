@@ -1,4 +1,4 @@
-/* In-game grading — PPO Grading black/gold slabs (2026-12-23, Michael).
+/* In-game grading — RipBooster Grading black/gold slabs (2026-12-23, Michael).
    Pure logic shared by browser (window.PPOGrading), Worker (leaderboard /
    market valuation parity + grade-claim verification) and Node tests.
    No DOM, no storage, no fetch.

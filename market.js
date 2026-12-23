@@ -41,7 +41,7 @@ function fmCardValue(c) {
 }
 const fmSlabBadge = (c) => {
   const g = window.PPOGrading && c && c.grade ? PPOGrading.cleanGrade(c.grade) : null;
-  return g ? ` <span class="fm-slab" title="PPO Grading ${g.overall} ${esc(g.label)}">♛ ${g.overall}${g.pristine ? " PRISTINE" : ""}</span>` : "";
+  return g ? ` <span class="fm-slab" title="RipBooster Grading ${g.overall} ${esc(g.label)}">♛ ${g.overall}${g.pristine ? " PRISTINE" : ""}</span>` : "";
 };
 async function fmApi(path, opts = {}) {
   const res = await fetch(path, { credentials: "same-origin",

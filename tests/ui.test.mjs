@@ -251,6 +251,14 @@ test("social meta: canonical, OG and Twitter cards with absolute image", () => {
   assert.match(html, /name="description" content="[^"]*Arcade[^"]*Free Market/);
 });
 
+test("rebrand: RipBooster title, header, disclaimer", () => {
+  assert.match(html, /<title>RipBooster — Rip Every Pokémon Booster<\/title>/);
+  assert.match(html, /property="og:site_name" content="RipBooster"/);
+  assert.match(html, /<h1>RipBooster<\/h1>/);
+  assert.match(html, /RipBooster is a fan-made simulator, not affiliated with Nintendo, Game Freak, or The Pokémon Company\./);
+  assert.doesNotMatch(html, /Pokémon Pack Opening/);
+});
+
 test("headers: CSP without inline script, HSTS, cache tiers, worker aligned", () => {
   assert.match(build, /script-src 'self'/);
   assert.doesNotMatch(build, /script-src 'self' 'unsafe-inline'/);
@@ -409,8 +417,10 @@ test("arcade Charizard streak art is constrained in hub cards and headers", () =
   // cache-busted changed assets (fan-suggestions batch bumped its own files)
   for (const f of ["game.js", "game.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-playtest2"), f);
-  for (const f of ["app.js", "cloud.js", "market.js", "mystic.css", "analytics.js"])
+  for (const f of ["cloud.js", "mystic.css", "analytics.js"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-analytics1"), f);
-  for (const f of ["styles.css", "shared/market.js", "shared/grading.js"])
+  for (const f of ["app.js", "market.js", "shared/market.js"])
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-rebrand1"), f);
+  for (const f of ["styles.css", "shared/grading.js"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-grading2"), f);
 });

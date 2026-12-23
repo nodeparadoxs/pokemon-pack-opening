@@ -3598,7 +3598,7 @@ function toggleFav(cardId) {
 }
 function sellAdventureCards(cards, single = false) {
   const scanning = cards.filter(isGrading).length;
-  if (scanning) { cards = cards.filter((c) => !isGrading(c)); toast(`${scanning} card${scanning === 1 ? " is" : "s are"} at PPO Grading — reveal the grade before selling.`); }
+  if (scanning) { cards = cards.filter((c) => !isGrading(c)); toast(`${scanning} card${scanning === 1 ? " is" : "s are"} at RipBooster Grading — reveal the grade before selling.`); }
   if (!single) {
     const keep = cards.filter(isLocked).length;
     cards = unlocked(cards);
@@ -4210,7 +4210,7 @@ if (typeof module !== "undefined" && module.exports) {
     VAULT_VALUES, VAULT_ANCIENT_MEW_ODDS };
 }
 
-/* ---------------- in-game grading: PPO Grading black/gold slabs ----------------
+/* ---------------- in-game grading: RipBooster Grading black/gold slabs ----------------
    $50 fee (or a free voucher from login-calendar Day 2), 90-second scan
    with magnifier + laser, TAG-style subgrade report, glass case in the
    Binder. Hidden condition is deterministic per copy (shared/grading.js
@@ -4234,24 +4234,24 @@ function slabLabelHTML(c, g) {
   const set = findSet(c.setId);
   const year = set && set.release ? String(set.release).slice(0, 4) + " " : "";
   return `<div class="slab-label${g.pristine ? " pristine" : ""}">
-    <div class="slab-brand"><span class="slab-mark" aria-hidden="true">♛</span><span>PPO<br>GRADING</span></div>
+    <div class="slab-brand"><span class="slab-mark" aria-hidden="true">♛</span><span>RB<br>GRADING</span></div>
     <div class="slab-meta">
       <b>${esc((year + (set ? set.name : c.setId)).toUpperCase())}</b>
       <span>#${esc(c.localId || "?")} ${esc(c.name.toUpperCase())}${c.firstEdition ? " · 1ST ED" : ""}</span>
       <span class="slab-subs">CENTERING ${fmtGrade(g.sub.centering)} · CORNERS ${fmtGrade(g.sub.corners)}<br>EDGES ${fmtGrade(g.sub.edges)} · SURFACE ${fmtGrade(g.sub.surface)}</span>
     </div>
-    <div class="slab-grade"><b>${fmtGrade(g.overall)}</b><span>${esc(g.label)}</span><small>${esc(g.cert || "")}</small></div>
+    <div class="slab-grade"><b>${fmtGrade(g.overall)}</b><span>${esc(g.label)}</span><small>RB-${esc(g.cert || "")}</small></div>
   </div>`;
 }
 function slabHTML(c, opts = {}) {
   const g = cardGrade(c);
   if (!g) return `<div class="slab">${cardFrontHTML(c, "low")}</div>`;
-  return `<div class="slab${g.pristine ? " pristine" : ""}${opts.mini ? " mini" : ""}" title="PPO ${fmtGrade(g.overall)} ${esc(g.label)}">
+  return `<div class="slab${g.pristine ? " pristine" : ""}${opts.mini ? " mini" : ""}" title="RB ${fmtGrade(g.overall)} ${esc(g.label)}">
     ${slabLabelHTML(c, g)}<div class="slab-card">${cardFrontHTML(c, "low")}</div></div>`;
 }
 const gradeBadgeHTML = (c) => {
   const g = cardGrade(c);
-  return g ? `<span class="grade-badge${g.pristine ? " pristine" : ""}" title="PPO Grading ${fmtGrade(g.overall)} ${esc(g.label)}">♛ ${fmtGrade(g.overall)}</span>` : "";
+  return g ? `<span class="grade-badge${g.pristine ? " pristine" : ""}" title="RipBooster Grading ${fmtGrade(g.overall)} ${esc(g.label)}">♛ ${fmtGrade(g.overall)}</span>` : "";
 };
 /* Grade / scanning / report button for an Adventure copy. */
 function gradeBtnHTML(c) {
@@ -4290,7 +4290,7 @@ async function submitGrading(uid) {
     ? `\n\n⚠️ Raw value ${money(raw)}: grading usually only pays off on $100+ cards (9.5 = 1.8× raw, 10 = 2.5×). Grade it anyway?`
     : `\n\nRaw ${money(raw)} → a 9.5 makes it ${money(G.gradedValue(raw, 9.5))}, a 10 makes it ${money(G.gradedValue(raw, 10))} collector value. Premium cashes out in the Free Market — shop + leaderboard stay raw.`;
   const ok = await appConfirm(
-    `Submit ${c.name} to PPO Grading? ${useVoucher ? "Uses 1 free voucher (" + vouchers + " left)." : "$50 from your balance."} Scan takes ~90 seconds.${hint}`,
+    `Submit ${c.name} to RipBooster Grading? ${useVoucher ? "Uses 1 free voucher (" + vouchers + " left)." : "$50 from your balance."} Scan takes ~90 seconds.${hint}`,
     useVoucher ? "Use voucher" : "Grade it — $50");
   if (!ok) return;
   // Re-check after the confirm: state may have moved under us.
@@ -4340,7 +4340,7 @@ function gradeReportHTML(c) {
     `<div class="gr-row"><span>${k.toUpperCase()} <small>${Math.round(G.SUBGRADE_WEIGHTS[k] * 100)}%</small></span>
      <b>${fmtGrade(g.sub[k])}</b><p>${esc(notes[k])}</p></div>`).join("");
   return `<div class="grade-report">
-    <h4>♛ PPO Grading report — ${fmtGrade(g.overall)} ${esc(g.label)}</h4>
+    <h4>♛ RipBooster Grading report — ${fmtGrade(g.overall)} ${esc(g.label)}</h4>
     ${rows}
     <p class="gr-value">Raw ${money(raw)} → slabbed <b>${money(cardSell(c))}</b> (${G.gradeMultiplier(g.overall)}× collector value) · sell to shop ${money(sellPayout(c))} (88% of raw) · Free Market trades at slabbed value</p>
   </div>`;
@@ -4373,7 +4373,7 @@ function openGradingModal(uid) {
   m.id = "grading-modal"; m.className = "lc-modal";
   m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="Grading scan">
     <button type="button" class="lc-close" aria-label="Close — scan keeps running">✕</button>
-    <h3 class="am-title">♛ PPO Grading</h3>
+    <h3 class="am-title">♛ RipBooster Grading</h3>
     <p class="lc-sub" id="gr-status">Scanning ${esc(c.name)}…</p>
     <div class="scan-stage" id="gr-stage">
       <div class="scan-card">${cardFrontHTML(c, "low")}<div class="scan-laser"></div><div class="scan-mag" aria-hidden="true">🔍</div></div>
