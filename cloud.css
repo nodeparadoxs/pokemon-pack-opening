@@ -64,6 +64,8 @@ h2{font-weight:700}
 .chat-msg.hit .chat-text{color:#ffe58a;font-weight:600}
 .chat-hit-tag{display:inline-block;margin-right:.45rem;padding:.05rem .45rem;border-radius:6px;font-size:.62rem;font-weight:900;letter-spacing:.1em;
   background:linear-gradient(90deg,#ffd76e,#ff8ad8);color:#2a1030;vertical-align:.1em}
+.chat-msg.grade-msg{background:linear-gradient(90deg,rgba(212,175,55,.18),rgba(5,5,5,.35));border-color:rgba(212,175,55,.55)}
+.chat-slab-tag{background:#050505;color:#f5d76e;border:1px solid #d4af37}
 .chat-thumb{width:34px;height:47px;object-fit:cover;border-radius:4px;flex:none;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 .chat-form{display:flex;gap:.5rem;align-items:center;padding:.6rem .8rem;border-top:1px solid var(--line)}
 .chat-form input{flex:1;min-width:0;border-radius:999px}

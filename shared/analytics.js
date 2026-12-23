@@ -12,7 +12,7 @@
 
 export const ANALYTICS_TYPES = [
   "pageview", "session_start", "signup", "login", "pack_open",
-  "wheel_spin", "arcade_play", "market_trade", "grading_submit",
+  "wheel_spin", "arcade_play", "market_trade", "grading_submit", "grading_reveal",
   "battle_create", "battle_join", "bonus_grant",
 ];
 export const ANALYTICS_VIEWS = [
@@ -149,6 +149,7 @@ export function summarizeRange(rows, uniques, days) {
     market: { total: (byType.market_trade || {}).total || 0,
       byKind: top((byType.market_trade || {}).keys, 10) },
     gradings: (byType.grading_submit || {}).total || 0,
+    gradingReveals: (byType.grading_reveal || {}).total || 0,
     battles: { created: (byType.battle_create || {}).total || 0,
       joined: (byType.battle_join || {}).total || 0 },
     series,

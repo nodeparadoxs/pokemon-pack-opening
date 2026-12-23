@@ -705,14 +705,15 @@ const Cloud = (() => {
   const colorFor = (n) => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; };
   function timeAgo(t) { const s = Math.max(0, (Date.now() - t) / 1000); return s < 60 ? "now" : s < 3600 ? Math.floor(s / 60) + "m" : s < 86400 ? Math.floor(s / 3600) + "h" : Math.floor(s / 86400) + "d"; }
   function renderMsg(m) {
-    const li = el("li", "chat-msg " + (m.kind === "hit" ? "hit" : m.kind === "badge" ? "hit badge-msg" : "talk"));
+    const li = el("li", "chat-msg " + (m.kind === "hit" ? "hit" : m.kind === "grade" ? "hit grade-msg" : m.kind === "badge" ? "hit badge-msg" : "talk"));
     li.dataset.id = m.id;
-    if (m.kind === "hit") {
+    if (m.kind === "hit" || m.kind === "grade") {
       if (m.meta && m.meta.image && /^https:\/\/(assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com|images\.pokemontcg\.io)\//.test(m.meta.image)) {
         const img = el("img", "chat-thumb"); img.src = m.meta.image; img.alt = ""; img.loading = "lazy"; img.onerror = () => img.remove(); li.append(img);
       }
       const b = el("div", "chat-body"); if (m.badge && window.PPOBadges) { const bh = window.PPOBadges.html(m.badge, "mini"); if (bh) b.insertAdjacentHTML("beforeend", bh); }
-      b.append(el("span", "chat-hit-tag", "BIG HIT"), el("span", "chat-text", m.text));
+      b.append(el("span", "chat-hit-tag" + (m.kind === "grade" ? " chat-slab-tag" : ""),
+        m.kind === "grade" ? "♛ SLAB" : "BIG HIT"), el("span", "chat-text", m.text));
       if (m.requestable && !(user && m.user === user.username)) {
         const req = el("button", "chat-request-buy", "Request to buy");
         req.type = "button";
@@ -764,7 +765,7 @@ const Cloud = (() => {
         for (const m of r.data.messages) {
           if (m.id <= lastChatId) continue;
           lastChatId = m.id; list.append(renderMsg(m)); added++;
-          const prev = q("#chat-preview"); if (prev) prev.textContent = m.kind === "hit" ? "✨ " + m.text : (m.user || "") + ": " + m.text;
+          const prev = q("#chat-preview"); if (prev) prev.textContent = (m.kind === "hit" || m.kind === "grade") ? "✨ " + m.text : (m.user || "") + ": " + m.text;
         }
         while (list.children.length > 120) list.firstChild.remove();
         if (added) {

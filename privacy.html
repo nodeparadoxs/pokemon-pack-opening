@@ -60,12 +60,13 @@
     <li>password reset tokens, if you request one (stored as a one-way hash, expire in 1 hour, work once);</li>
     <li>the last 10 synced versions of your cloud save, kept as rollback snapshots in case a sync goes wrong (older ones are deleted automatically; only the site host can restore one, and only to fix a broken save).</li>
   </ul>
-  <p>Trainer chat (the CHAT button in the header) is public: messages you post, and automatic “big hit” announcements from Adventure pulls, are visible to everyone and stored with the username that posted them. They are deleted if that account is deleted.</p>
+  <p>Trainer chat (the CHAT button in the header) is public: messages you post, automatic “big hit” announcements from Adventure pulls, and 9.5+ grading announcements are visible to everyone and stored with the username that posted them. They are deleted if that account is deleted.</p>
   <p>To slow down abuse (spam sign-ups, password guessing, chat flooding), the server keeps short-lived rate-limit counters. For sign-up, sign-in and battle creation those counters are keyed by a one-way hash of your IP address, not the address itself, and they expire within minutes to an hour.</p>
 
   <h2>What other players can see</h2>
   <ul>
     <li><b>Leaderboard:</b> registered players who have earned anything are ranked publicly by username, avatar badge and Adventure earnings. Guests don't appear. Some leaderboard and market entries are bot trainers run by the site.</li>
+    <li><b>Top Slabs:</b> the most valuable graded Adventure cards across all registered players are shown publicly with the card, its grade, slabbed value and the owner's username.</li>
     <li><b>Free Market:</b> browsing is public. A listing, want or auction shows the card, price and the seller's, wanter's or current high bidder's username to everyone.</li>
     <li><b>Rip Battle:</b> anyone with a battle's share link can see both players' chosen display names (your account username if you're signed in, or the name you typed as a guest), the boosters picked, cards as they're revealed, battle chat messages, and the final totals once both players finish. Treat the link like an invitation — anyone holding it can watch, and the first person to open a fresh link can claim the opponent seat.</li>
     <li><b>Showcase binder:</b> sharing encodes your top cards into the link itself (in the part after the <code>#</code>). It isn't stored on our server; anyone you give the link to can see those cards.</li>

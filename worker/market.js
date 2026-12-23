@@ -830,7 +830,7 @@ export async function createChatOfferFor(env, deps, user, body) {
     msg = await env.DB.prepare(
       "SELECT id, kind, user_id, username, meta FROM chat WHERE id = ?1").bind(chatId).first();
   } catch { msg = null; }
-  if (!msg || msg.kind !== "hit") return fail("That announcement is gone.", 404);
+  if (!msg || (msg.kind !== "hit" && msg.kind !== "grade")) return fail("That announcement is gone.", 404);
   if (!msg.user_id) return fail("That pull isn't from a registered trainer — nothing to buy.", 422);
   if (msg.user_id === user.id) return fail("That's your own pull.", 409);
   let meta = {};

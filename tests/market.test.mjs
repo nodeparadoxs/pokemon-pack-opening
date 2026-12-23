@@ -506,5 +506,5 @@ test("chat request-to-buy: escrow, owner pop-up feed, accept from binder, declin
   assert.match(client, /\/api\/market\/offers\/pending/);
   assert.match(client, /\/api\/market\/chat-offers/);
   const idx = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
-  assert.match(idx, /requestable: r\.kind === "hit" && !!r\.user_id/);
+  assert.match(idx, /requestable: \(r\.kind === "hit" \|\| r\.kind === "grade"\) && !!r\.user_id/);
 });

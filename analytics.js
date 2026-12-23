@@ -78,7 +78,7 @@ const PPOAnalytics = (() => {
       ${card("Wheel spins", big(r.wheelSpins, "daily + bonus"))}
       ${card("Arcade plays", big(r.arcade.total, "by game") + bars(r.arcade.byGame, (k) => k))}
       ${card("Market trades", big(r.market.total, "by kind") + bars(r.market.byKind, (k) => k.replace(/_/g, " ")))}
-      ${card("Grading + battles", big(r.gradings, `gradings submitted · ${r.battles.created} battles created · ${r.battles.joined} joined`))}
+      ${card("Grading + battles", big(r.gradings, `gradings submitted · ${r.gradingReveals || 0} slabs revealed · ${r.battles.created} battles created · ${r.battles.joined} joined`))}
       ${card("Came from", bars(r.referrers, (k) => k))}
     </div>${seriesChart(r.series)}`;
   }

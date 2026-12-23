@@ -7,6 +7,7 @@ import { recordSnapshot, snapshotsList, snapshotRestore, ensureSnapshotTables } 
 import { SIGNUP_BONUS, registerBonus, prepareUploadBonus, grantBonusOnLoad, markBonusApplied, ensureBonusTables } from "./bonus.js";
 import { changePassword, updateEmail, forgotPassword, validateResetToken, resetPassword,
   adminResetLink, passwordsPrune, ensurePasswordTables } from "./passwords.js";
+import { topSlabs, gradeAnnounce } from "./slabs.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
@@ -27,6 +28,8 @@ import SETS_DATA from "../data/sets.json";
      GET  /api/chat?after=ID           -> { messages, now }
      POST /api/chat      {text}        (registered players only)
      POST /api/hit       {card, set, rarity, price, image}
+     POST /api/grade-announce {uid}    9.5+ slab reveal -> chat (server-derived)
+     GET  /api/top-slabs               public Top Slabs showcase (derived from saves)
      GET|POST /api/leaderboard         (port of the Vercel/Upstash function)
      POST /api/analytics/event         {type, meta?, sid?} first-party beacon
      GET  /api/analytics/summary       king-only dashboard aggregates
@@ -35,7 +38,7 @@ import { maskProfanity, usernameIsClean, containsLink, LINK_MESSAGE } from "../s
 import { capLowRarity, unpricedFloor, pocketValue, isDigitalSetId } from "../shared/pricing.js";
 import { leaderboardEarnings, LB_CAPS } from "../shared/valuation.js";
 import { verifiedGrade, gradeMultiplier, isVintageSerie } from "../shared/grading.js";
-import { isTestUnlimited, saveDecision } from "../shared/progress.js";
+import { isTestUnlimited, saveDecision, TEST_ACCOUNT } from "../shared/progress.js";
 import { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, BATTLE_HIT_MIN, validBattleName, cleanBattleName,
   validateBattleResult, battleWinner, battleHitAnnouncements,
   pickBattleBot, battleBotByKey, battleBotQuip, battleBotReveal } from "../shared/battle.js";
@@ -264,8 +267,8 @@ async function chatList(request, env) {
     : (await env.DB.prepare("SELECT id, kind, user_id, username, text, meta, created_at, (SELECT p.main_badge FROM profiles p WHERE p.user_id = chat.user_id) AS badge FROM chat ORDER BY id DESC LIMIT 40").all()).results.reverse();
   return json({ messages: rows.map((r) => ({ id: r.id, kind: r.kind, user: r.username, text: r.text,
     meta: r.meta ? JSON.parse(r.meta) : null, at: r.created_at, badge: r.badge || botBadge(r),
-    // request-to-buy only on a registered trainer's pull (chat bots have no binder)
-    requestable: r.kind === "hit" && !!r.user_id })), now: now() });
+    // request-to-buy only on a registered trainer's pull/slab (chat bots have no binder)
+    requestable: (r.kind === "hit" || r.kind === "grade") && !!r.user_id })), now: now() });
 }
 async function insertChat(env, kind, user, text, meta) {
   const row = await env.DB.prepare("INSERT INTO chat (kind, user_id, username, text, meta, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id")
@@ -405,6 +408,15 @@ async function fetchSetCards(setId) {
 const marketDeps = { json, err, now, limited, randomToken, cleanText, readJSON,
   currentUser, isTestUnlimited, cardValue: marketCardValue, sets: SETS_DATA, fetchCardDetail,
   fetchSetCards, botTick: (env, deps) => runMarketBots(env, deps, { budget: 18 }) }; // browse ticks fetch less than cron
+/* Top Slabs deps: rawValue is the leaderboard (raw market) basis; the
+   slab premium multiplies on top. Host (king) is included + marked,
+   unlike the leaderboard where the test account never ranks. */
+const SETS_BY_ID = new Map(SETS_DATA.map((s) => [s.id, s]));
+const slabsDeps = { json, err, now, limited, readJSON, insertChat,
+  rawValue: lbCardValue, setsById: SETS_BY_ID,
+  excludeIds: (env) => marketBotIds(env),
+  isHost: (username) => String(username || "").toLowerCase() === TEST_ACCOUNT.username,
+  mask: (s) => maskProfanity(s).text };
 async function botsOnLeaderboard(env) {
   try {
     const row = await env.DB.prepare("SELECT v FROM bot_state WHERE k = 'BOTS_ON_LEADERBOARD'").first();
@@ -1129,6 +1141,7 @@ async function api(request, env) {
   if (p === "/api/admin/snapshots" && m === "GET") return snapshotsList(request, env, analyticsDeps);
   if (p === "/api/admin/snapshots/restore" && m === "POST") return snapshotRestore(request, env, analyticsDeps);
   if (p === "/api/leaderboard") return leaderboard(request, env);
+  if (p === "/api/top-slabs") return topSlabs(request, env, slabsDeps);
   if (p === "/api/calendar" && m === "GET") return calendarGet(request, env, await currentUser(request, env));
   if (p === "/api/calendar/claim" && m === "POST") return calendarClaim(request, env, await currentUser(request, env));
   if (p === "/api/password/forgot" && m === "POST") return forgotPassword(request, env, passwordDeps);
@@ -1159,6 +1172,7 @@ async function api(request, env) {
   const user = await currentUser(request, env);
   if (p === "/api/chat" && m === "POST") return chatPost(request, env, user);
   if (p === "/api/hit" && m === "POST") return hitPost(request, env, user);
+  if (p === "/api/grade-announce" && m === "POST") return gradeAnnounce(request, env, slabsDeps, user);
   if (p === "/api/badges" && m === "GET") return badgesGet(env, user);
   if (p === "/api/badges" && m === "POST") return badgeClaim(request, env, user);
   if (p === "/api/badges/main" && (m === "PUT" || m === "POST")) return badgeMain(request, env, user);

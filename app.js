@@ -3873,14 +3873,98 @@ function renderLeaderboardList() {
   }
   list.innerHTML = html;
 }
+/* ---------------- ♛ Top Slabs (public graded-card showcase) ----------------
+   Derived server-side from saves (worker/slabs.js): graded Adventure
+   copies ranked by slabbed value, grades recomputed. Fetched with the
+   leaderboard — same cadence, no extra polling loop — and isolated so
+   a slabs hiccup never takes the board down with it. */
+let tsState = { entries: [], available: null, loading: false };
+function renderTopSlabs() {
+  const box = $("#top-slabs");
+  if (!box) return;
+  if (tsState.loading && !tsState.entries.length) {
+    box.innerHTML = `<div class="ts-grid">${'<div class="skeleton ts-skeleton"></div>'.repeat(4)}</div>`;
+    return;
+  }
+  if (tsState.available === false) {
+    box.innerHTML = `<div class="empty-state">Top Slabs isn't available right now — check back soon.</div>`;
+    return;
+  }
+  if (!tsState.entries.length) {
+    box.innerHTML = `<div class="empty-state">♛ No slabs yet — be the first. Grade a card from the Adventure tab ($50, or the free Day 2 voucher) and chase the top spot.</div>`;
+    return;
+  }
+  const meName = typeof Cloud !== "undefined" && Cloud.user ? Cloud.user.username.toLowerCase() : null;
+  box.innerHTML = `<div class="ts-grid">` + tsState.entries.map((e, i) => {
+    const c = { ...e.card, grade: e.grade };
+    const isYou = !!meName && e.username.toLowerCase() === meName;
+    return `<button type="button" class="ts-tile${e.grade.pristine ? " pristine" : ""}${isYou ? " you" : ""}" data-top-slab="${i}"
+      aria-label="#${e.rank} ${esc(e.card.name)} RB ${fmtGrade(e.grade.overall)}${e.grade.pristine ? " pristine" : ""}, ${money(e.slabbedValue)} slabbed, owned by ${esc(e.username)} — view report">
+      <span class="ts-rank">#${e.rank}</span>
+      ${slabHTML(c, { mini: true })}
+      <span class="ts-val">${money(e.slabbedValue)} <small>slabbed</small></span>
+      <span class="ts-owner">${e.host ? "👑 " : ""}${esc(e.username)}${e.host ? ' <em class="ts-host-tag">host</em>' : ""}${isYou ? ' <em class="lb-you-tag">you</em>' : ""}</span>
+    </button>`;
+  }).join("") + `</div>`;
+  box.querySelectorAll("[data-top-slab]").forEach((el) =>
+    el.addEventListener("click", () => openTopSlabReport(tsState.entries[Number(el.dataset.topSlab)])));
+}
+/* Tap a slab -> the same black/gold report the owner sees (subgrades +
+   TAG notes come from the server payload; no uid is exposed). */
+function openTopSlabReport(e) {
+  if (!e || !e.card || !e.grade) return;
+  const G = grading();
+  const c = { ...e.card, grade: e.grade };
+  const g = cardGrade(c);
+  if (!G || !g) return;
+  closeGradingModal();
+  const rows = G.SUBGRADE_KEYS.map((k) =>
+    `<div class="gr-row"><span>${k.toUpperCase()} <small>${Math.round(G.SUBGRADE_WEIGHTS[k] * 100)}%</small></span>
+     <b>${fmtGrade(g.sub[k])}</b><p>${esc((e.notes && e.notes[k]) || "")}</p></div>`).join("");
+  const m = document.createElement("div");
+  m.id = "grading-modal"; m.className = "lc-modal";
+  m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="Top Slabs grading report">
+    <button type="button" class="lc-close" aria-label="Close">✕</button>
+    <div class="slab-wrap">${slabHTML(c)}</div>
+    <div class="grade-report">
+      <h4>♛ #${e.rank} Top Slab — ${fmtGrade(g.overall)} ${esc(g.label)}</h4>
+      ${rows}
+      <p class="gr-value">Owned by <b>${e.host ? "👑 " : ""}${esc(e.username)}</b>${e.host ? " (host)" : ""} · raw ${money(e.rawValue)} → slabbed <b>${money(e.slabbedValue)}</b> (${G.gradeMultiplier(g.overall)}× collector value) · cert RB-${esc(g.cert || "")}</p>
+    </div>
+    <button type="button" class="btn" data-gr-close>Done</button></div>`;
+  document.body.appendChild(m);
+  m.addEventListener("click", (ev) => {
+    if (ev.target === m || ev.target.classList.contains("lc-close") || ev.target.hasAttribute("data-gr-close")) closeGradingModal();
+  });
+}
+async function fetchTopSlabs() {
+  const cloud = typeof Cloud !== "undefined" && Cloud.enabled;
+  if (!cloud) { tsState.available = false; renderTopSlabs(); return; }
+  tsState.loading = true; renderTopSlabs();
+  try {
+    const res = await fetch(`/api/top-slabs?top=24`, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error("top-slabs");
+    tsState.available = true;
+    tsState.entries = Array.isArray(data.entries) ? data.entries : [];
+  } catch {
+    tsState.available = false;
+    tsState.entries = [];
+  }
+  tsState.loading = false;
+  renderTopSlabs();
+}
 async function fetchLeaderboard() {
   const cloud = typeof Cloud !== "undefined" && Cloud.enabled;
-  if (!cloud) { lbState.available = false; renderLeaderboardMe(); renderLeaderboardList(); return; }
+  if (!cloud) { lbState.available = false; renderLeaderboardMe(); renderLeaderboardList(); fetchTopSlabs(); return; }
   lbState.loading = true;
   renderLeaderboardMe(); renderLeaderboardList();
   try {
     if (Cloud.user) { try { await Cloud.uploadSave(); } catch { /* rank from the last save */ } }
-    const res = await fetch(`/api/leaderboard?top=${LB_TOP}`, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    const [res] = await Promise.all([
+      fetch(`/api/leaderboard?top=${LB_TOP}`, { credentials: "same-origin", headers: { Accept: "application/json" } }),
+      fetchTopSlabs(), // same cadence as the board; failure stays isolated inside
+    ]);
     const data = await res.json();
     if (!res.ok || !data.ok) throw new Error("leaderboard");
     lbState.available = true;
@@ -4315,12 +4399,27 @@ function finalizeGrading(uid) {
   const c = adventure.cards.find((x) => x.uid === uid);
   adventure.gradingQueue = gradingQueue().filter((q) => q.uid !== uid);
   if (!c) { saveAdventure(); return null; }
-  if (!cardGrade(c)) {
+  const fresh = !cardGrade(c);
+  if (fresh) {
     const g = G.gradeForCopy(c.uid, c.id, isVintageCard(c));
     c.grade = { ...g, gradedAt: Date.now() };
   }
   saveAdventure();
-  if (window.Cloud && Cloud.uploadSave) Cloud.uploadSave(true).catch(() => {});
+  const upload = (window.Cloud && Cloud.uploadSave)
+    ? Cloud.uploadSave(true).catch(() => {}) : Promise.resolve();
+  if (fresh) {
+    if (window.trackEvent) trackEvent("grading_reveal");
+    /* 9.5+ reveals announce in global chat. The server re-derives the
+       grade from the synced save and dedupes per copy, so this is
+       fire-and-forget after the upload lands. */
+    if (G.shouldAnnounceGrade(cardGrade(c)) && window.Cloud && Cloud.user) {
+      upload.then(() => fetch("/api/grade-announce", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uid }),
+      })).catch(() => {});
+    }
+  }
   refreshCollectionViews();
   return c;
 }

@@ -26,6 +26,8 @@
    and as display value in Binder/Glass Case/showcase. */
 export const GRADE_FEE = 50;
 export const GRADE_WAIT_MS = 90000; // 90s scan, survives reload via readyAt
+export const GRADE_ANNOUNCE_MIN = 9.5; // 9.5+ reveals announce in global chat
+export const shouldAnnounceGrade = (g) => !!g && Number(g.overall) >= GRADE_ANNOUNCE_MIN;
 export const SUBGRADE_WEIGHTS = { centering: 0.35, corners: 0.25, edges: 0.20, surface: 0.20 };
 export const SUBGRADE_KEYS = ["centering", "corners", "edges", "surface"];
 export const GRADE_MULTIPLIERS = [
@@ -172,7 +174,8 @@ export function verifiedGrade(card, vintage = false) {
 }
 
 if (typeof globalThis !== "undefined" && typeof window !== "undefined") {
-  window.PPOGrading = { GRADE_FEE, GRADE_WAIT_MS, SUBGRADE_WEIGHTS, SUBGRADE_KEYS,
+  window.PPOGrading = { GRADE_FEE, GRADE_WAIT_MS, GRADE_ANNOUNCE_MIN, shouldAnnounceGrade,
+    SUBGRADE_WEIGHTS, SUBGRADE_KEYS,
     gradeMultiplier, gradedValue, gradeLabel, isVintageSerie, gradeSeed,
     gradeForCopy, gradeNotes, cleanGrade, verifiedGrade };
 }

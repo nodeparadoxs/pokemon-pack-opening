@@ -362,7 +362,7 @@ function fmGuideHTML() {
     <h3>Free Market guide</h3>
     <ul>
       <li><b>FOR SALE</b> — list an Adventure card at your price for 7 days. Buyers pay instantly; the card is escrowed while listed.</li>
-      <li><b>REQUEST TO BUY (chat)</b> — big-hit announcements ($50+) in trainer chat have a Request to buy button: name your price, escrow it, and the owner gets a pop-up to accept or decline within 24 hours. Same escrow/tax/refund rules as market offers.</li>
+      <li><b>REQUEST TO BUY (chat)</b> — big-hit announcements ($50+) and ♛ slab announcements (9.5+ grades) in trainer chat have a Request to buy button: name your price, escrow it, and the owner gets a pop-up to accept or decline within 24 hours. Same escrow/tax/refund rules as market offers.</li>
       <li><b>MAKE OFFER</b> — request to buy a FOR SALE card below its ask (50–100% of the ask). Your cash is escrowed for 24 hours; if the seller accepts you get the card at your offer price, and declined/expired offers refund automatically. Accept or decline offers in MY PAGE.</li>
       <li><b>WANTED</b> — post the card you want and escrow your offer for 7 days. Anyone holding that exact card (same finish/print) can sell it to you on the spot.</li>
       <li><b>AUCTION</b> — 24-hour auctions. Bids are escrowed; outbid cash is refunded automatically. Highest bid at the end wins the card.</li>
