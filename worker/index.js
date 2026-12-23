@@ -8,7 +8,7 @@ import { SIGNUP_BONUS, registerBonus, prepareUploadBonus, grantBonusOnLoad, mark
 import { changePassword, updateEmail, forgotPassword, validateResetToken, resetPassword,
   adminResetLink, passwordsPrune, ensurePasswordTables } from "./passwords.js";
 import { topSlabs, gradeAnnounce } from "./slabs.js";
-import { seoRoute } from "./seo.js";
+import { seoRoute, canonicalRedirect } from "./seo.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
@@ -1228,11 +1228,18 @@ export default {
   },
   async fetch(request, env) {
     const url = new URL(request.url);
+    const redirect = canonicalRedirect(request); // www + workers.dev -> ripbooster.com
+    if (redirect) return redirect;
     if (url.pathname.startsWith("/api/")) {
-      try { return await api(request, env); }
+      try {
+        const res = await api(request, env);
+        const headers = new Headers(res.headers);
+        headers.set("X-Robots-Tag", "noindex"); // private API, never index
+        return new Response(res.body, { status: res.status, headers });
+      }
       catch (e) { console.error("api error", e && e.stack || e); return err("Server hiccup — try again shortly.", 500); }
     }
-    const seo = seoRoute(request); // /robots.txt, /sitemap.xml, /sets, /sets/<slug>
+    const seo = seoRoute(request); // /robots.txt, /sitemap.xml, /faq, /sets, /sets/<slug>
     if (seo) return seo;
     return env.ASSETS.fetch(request);
   },

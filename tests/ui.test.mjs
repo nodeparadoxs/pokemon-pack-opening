@@ -424,18 +424,18 @@ test("arcade Charizard streak art is constrained in hub cards and headers", () =
   for (const f of ["game.js", "game.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-playtest2"), f);
   for (const f of ["styles.css"])
-    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo1"), f);
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo2"), f);
   // Top Slabs batch bumped its own files
   for (const f of ["market.js", "shared/market.js", "shared/analytics.js",
     "cloud.js", "analytics.js", "cloud.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-topslabs1"), f);
   // Grading-hub batch bumped its own files
   for (const f of ["mystic.css"])
-    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-gradinghub1"), f);
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo2"), f);
   // 15s grading-scan batch bumped its own files
   for (const f of ["shared/grading.js"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-gradescan15"), f);
   // SEO batch bumped app.js (deep-link preselect)
   for (const f of ["app.js"])
-    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo1"), f);
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo2"), f);
 });

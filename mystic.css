@@ -856,9 +856,9 @@ body.sheet-open{overflow:hidden}
 .buy-links.big .buy-link{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03)}
 .stage-tools .stage-buy{display:none}
 .buy-disclosure{margin-top:4px;font-size:.64rem;color:var(--faint);text-align:center}
-.more-list .more-coffee{display:block;text-align:left;padding:16px;border-radius:12px;background:#171a1f;
+.more-list .more-link,.more-list .more-coffee{display:block;text-align:left;padding:16px;border-radius:12px;background:#171a1f;
   border:1px solid var(--line);font-weight:600;min-height:54px;color:var(--muted);text-decoration:none}
-.more-list .more-coffee:hover{color:var(--text)}
+.more-list .more-link:hover,.more-list .more-coffee:hover{color:var(--text)}
 @media (max-width:420px){.buy-links{font-size:.62rem;gap:1px 5px}}
 /* Phone rip screen is locked to the viewport height: show the reveal's buy links next to
    PACK DETAILS rather than under the price, where the pill would cover them. */

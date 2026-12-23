@@ -264,7 +264,7 @@ test("grading discoverability: Adventure entry, hub modal, More + binder doors; 
   // styles + cache-bust for the changed assets
   assert.match(css, /\.grading-entry\{/);
   assert.match(css, /\.gh-row\{/);
-  assert.match(index, /app\.js\?v=20261223-seo1/);
+  assert.match(index, /app\.js\?v=20261223-seo2/);
   assert.match(index, /shared\/grading\.js\?v=20261223-gradescan15/);
   // 15s scan everywhere (Michael: 90s was long enough to exit out)
   assert.match(index, /~15-second scan/);
@@ -272,5 +272,5 @@ test("grading discoverability: Adventure entry, hub modal, More + binder doors; 
   assert.match(app, /~15-second scan/);
   assert.doesNotMatch(index, /90-second scan/);
   assert.doesNotMatch(app, /90-second scan|90 seconds/);
-  assert.match(index, /mystic\.css\?v=20261223-gradinghub1/);
+  assert.match(index, /mystic\.css\?v=20261223-seo2/);
 });
