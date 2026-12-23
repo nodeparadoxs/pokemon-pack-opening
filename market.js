@@ -80,6 +80,7 @@ async function fmLoad() {
   } catch { FM.error = "Couldn't reach the market — check your connection."; }
   FM.loading = false;
   renderMarket();
+  FM.focusTab = false; // keyboard tab switch: focus was restored by fmWire
 }
 function renderMarket() {
   const root = fmRoot();
@@ -92,11 +93,12 @@ function renderMarket() {
   else body = fmBoardHTML();
   root.innerHTML = `<div class="fm-wrap">
     <div class="fm-tabs" role="tablist" aria-label="Free Market sections">
-      ${tabs.map(([id, label]) => `<button type="button" role="tab" aria-selected="${FM.tab === id}"
+      ${tabs.map(([id, label]) => `<button type="button" role="tab" id="fm-tab-${id}" aria-controls="fm-panel"
+        aria-selected="${FM.tab === id}" tabindex="${FM.tab === id ? 0 : -1}"
         class="fm-tab${FM.tab === id ? " active" : ""}" data-fm-tab="${id}">${label}</button>`).join("")}
     </div>
     ${!fmSignedIn() && FM.tab !== "guide" ? `<p class="fm-note">Browsing is public — <button type="button" class="fm-link" id="fm-signin">sign in</button> to buy, sell, bid and post wants. Trades use Adventure cash and cards.</p>` : ""}
-    ${body}
+    <div role="tabpanel" id="fm-panel" aria-labelledby="fm-tab-${FM.tab}" tabindex="0">${body}</div>
     <div class="fm-statusbar">
       <span class="fm-cash">ADVENTURE CASH <b>${FM.me ? fmMoney(FM.me.balance) : fmSignedIn() ? "…" : "sign in"}</b></span>
       <span class="fm-tax-note">5% market tax · prices 50–250% of value</span>
@@ -322,6 +324,25 @@ function fmWire(root) {
   root.querySelectorAll("[data-fm-tab]").forEach((b) => b.addEventListener("click", () => {
     FM.tab = b.dataset.fmTab; FM.detail = null; fmLoad();
   }));
+  /* Tablist keyboard nav (automatic activation): arrows/Home/End switch
+     tabs; FM.focusTab makes each re-render restore focus to the new tab
+     so it isn't dropped to <body> when the board reloads. */
+  const tablist = root.querySelector(".fm-tabs");
+  if (tablist) tablist.addEventListener("keydown", (e) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    const tabs = [...tablist.querySelectorAll("[data-fm-tab]")];
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0 || !tabs.length) return;
+    e.preventDefault();
+    const next = e.key === "Home" ? tabs[0]
+      : e.key === "End" ? tabs[tabs.length - 1]
+      : tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    FM.tab = next.dataset.fmTab; FM.detail = null; FM.focusTab = true; fmLoad();
+  });
+  if (FM.focusTab) {
+    const sel = root.querySelector(`[data-fm-tab="${FM.tab}"]`);
+    if (sel) sel.focus();
+  }
   const signin = root.querySelector("#fm-signin");
   if (signin) signin.addEventListener("click", () => { if (window.Cloud) Cloud.authForm("register"); });
   const q = root.querySelector("#fm-q");
@@ -450,5 +471,30 @@ function fmWire(root) {
   }));
 }
 function initMarket() { /* view loads on switchView("market") */ }
+/* Wishlist deep-link (app.js postWant): land on MY PAGE with the Post-a-want
+   form prefilled — card picked, offer seeded at market price (the 50–250%
+   band is enforced server-side at post time). fmLoad() only refreshes rows,
+   so the prefill survives the tab load; guests see the sign-in prompt with
+   the form ready behind it. */
+function fmPostWant(entry) {
+  if (!entry || !entry.id) return;
+  FM.tab = "mine"; FM.detail = null;
+  FM.wantQ = entry.name || "";
+  FM.wantCard = { id: entry.id, name: entry.name || entry.id, rarity: entry.rarity || "",
+    localId: entry.localId || "", image: entry.image || null,
+    setId: entry.setId || "", setName: entry.setName || entry.setId || "" };
+  FM.wantResults = [FM.wantCard];
+  FM.wantPrice = entry.price != null && entry.price > 0 ? Number(entry.price).toFixed(2) : "";
+}
 function fmEnterMarket() { FM.detail = null; fmLoad(); }
-if (typeof window !== "undefined") { window.renderMarket = renderMarket; window.initMarket = initMarket; window.fmEnterMarket = fmEnterMarket; }
+/* Central balance path (app.js renderBalance): local mutations — wheel,
+   calendar, quests — repaint the market cash bar in place without a
+   full renderMarket() that would wipe search/bid inputs. fmLoad()
+   still overwrites FM.me with the server balance after trades. */
+function fmSyncBalance(balance) {
+  if (!FM.me || typeof balance !== "number" || !Number.isFinite(balance)) return;
+  FM.me.balance = balance;
+  const el = document.querySelector(".fm-cash b");
+  if (el) el.textContent = fmMoney(balance);
+}
+if (typeof window !== "undefined") { window.renderMarket = renderMarket; window.initMarket = initMarket; window.fmEnterMarket = fmEnterMarket; window.fmSyncBalance = fmSyncBalance; window.fmPostWant = fmPostWant; }

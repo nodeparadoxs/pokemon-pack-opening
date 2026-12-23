@@ -83,8 +83,8 @@ Adventure player.
   with rank, set, and price. **Share** copies (or native-shares) a link that encodes the 32 cards in
   the URL hash; anyone opening it sees that exact binder read-only, without touching their own
   collection.
-- **Leaderboard + Christmas giveaway** — Adventure players post their net worth (balance + collection
-  value) to a top-50 board, with a second board for best single pull. Entries carry a nickname,
+- **Leaderboard + Christmas giveaway** — Adventure players post their net worth (balance + held cards at market
+  value; selling pays 88%, so a sale dips the score by the shop cut) to a top-50 board, with a second board for best single pull. Entries carry a nickname,
   best pull, packs opened, and an optional Showcase link (required for prize eligibility — it's the
   verification artifact); an optional contact for prize delivery is stored server-side only and is
   never returned by the public API. Resubmitting keeps your highest net worth. The Christmas banner

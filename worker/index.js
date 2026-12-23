@@ -20,7 +20,8 @@ import SETS_DATA from "../data/sets.json";
      GET|POST /api/leaderboard         (port of the Vercel/Upstash function)
      GET  /api/health */
 import { maskProfanity, usernameIsClean, containsLink, LINK_MESSAGE } from "../shared/filter.js";
-import { capLowRarity, unpricedFloor, pocketValue, isDigitalSetId, SELL_RATE } from "../shared/pricing.js";
+import { capLowRarity, unpricedFloor, pocketValue, isDigitalSetId } from "../shared/pricing.js";
+import { leaderboardEarnings, LB_CAPS } from "../shared/valuation.js";
 import { isTestUnlimited, saveDecision } from "../shared/progress.js";
 import { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, BATTLE_HIT_MIN, validBattleName, cleanBattleName,
   validateBattleResult, battleWinner, battleHitAnnouncements } from "../shared/battle.js";
@@ -37,8 +38,20 @@ const LB = { netWorth: 50000, bestPullValue: 10000, packsOpened: 100000, perPack
 
 /* ---------- helpers ---------- */
 const enc = new TextEncoder();
+/* API responses bypass _headers (that's static-assets only), so the
+   security headers live here too, aligned with scripts/build-cf.mjs. */
 const json = (obj, status = 200, headers = {}) => new Response(JSON.stringify(obj), {
-  status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...headers },
+  status, headers: {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    ...headers,
+  },
 });
 const err = (msg, status = 400, extra = {}) => json({ error: msg, ...extra }, status);
 const now = () => Date.now();
@@ -268,20 +281,11 @@ async function hitPost(request, env, user) {
 }
 
 /* ---------- leaderboard: registered players ranked by Adventure earnings ----------
-   Earnings = balance + value of Adventure cards still held + total spent on packs
-   (= every dollar the run has taken in). Computed here from each account's cloud save;
-   clients can't post a score. Plausibility caps stop edited saves from topping the board. */
-const LBP = {
-  maxCard: 25000,          // no single card counts for more than this
-  perPackCards: 12,        // a run can't hold more cards than it opened
-  perPackCardValue: 1500,  // ...nor hold cards worth more than this per pack opened (plus the base)
-  baseCardValue: 2000,
-  baseCash: 1500,          // cash-in ceiling = base + per day + per pack
-  perDayCash: 800,
-  perDayCalendar: 300,
-  perPackCash: 40,
-  hardMax: 1000000,
-};
+   Earnings = balance + MARKET value of Adventure cards still held (the
+   one valuation basis, shared/valuation.js — the shop's 88% sell price
+   is not the score). Computed here from each account's cloud save;
+   clients can't post a score. Plausibility caps (LB_CAPS) stop edited
+   saves from topping the board. */
 function lbTier(rarity) {
   const r = String(rarity || "None").toLowerCase();
   const table = [["crown", 100], ["mega hyper rare", 99], ["hyper rare", 98], ["special illustration rare", 96], ["three star", 95],
@@ -296,10 +300,9 @@ function lbTier(rarity) {
   for (const [k, v] of table) if (r.includes(k)) return v;
   return 50;
 }
-const lbNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 /* Market value of one held card: its saved price (vetted against TCGplayer
    market/mid when pulled — foil commons like Southern Islands reverse Mew
-   really are $695, so no rarity ceiling re-crushes them here; LBP.maxCard
+   really are $695, so no rarity ceiling re-crushes them here; LB_CAPS.maxCard
    and the plausibility caps below bound hand-edited saves), and the
    rarity-tier floor when the card has no market price. Digital Pocket cards get a small value. */
 function lbCardValue(c) {
@@ -307,18 +310,15 @@ function lbCardValue(c) {
   const t = lbTier(c.rarity);
   if (isDigitalSetId(c.setId)) return pocketValue(t);
   const p = Number(c.price);
-  if (Number.isFinite(p) && p > 0) return Math.min(capLowRarity(p, c.rarity, c.setId, !!c.firstEdition, c.finish || "normal", true), LBP.maxCard);
+  if (Number.isFinite(p) && p > 0) return Math.min(capLowRarity(p, c.rarity, c.setId, !!c.firstEdition, c.finish || "normal", true), LB_CAPS.maxCard);
   return unpricedFloor(t);
 }
-/* EARNINGS = net gain = (cash on hand + market value of Adventure cards held) - (starting cash + cash that
-   didn't come from play). A new run starts at $0 and nothing is handed out except through play (daily
-   wheel, bonus spins, login calendar, quests, level-ups, selling), so earnings = balance + held card value.
-   Buying a pack moves money out of "balance" and into whatever the pack returned, so spending can never
-   raise earnings. Selling a card swaps its value for cash and changes nothing.
-   Plausibility caps (a hand-edited save can't top the board):
-     - Cash from rewards = balance + spent - sold, limited to base + days x (wheel + calendar) + packs x quests.
-     - Value pulled = held + sold, limited per pack opened.
-   earnings = cappedRewards + cappedPulledValue - spent  (== balance + held on an honest save).
+/* Earnings math lives in shared/valuation.js (same code the client uses
+   for net worth): balance + held cards at MARKET value, via the capped
+   rewards/pulled identity. Selling to the shop pays 88%, so a sale
+   lowers the score by the 12% house cut. Escrowed Free Market cards
+   are out of adv.cards and escrowed cash counts as spent, so neither
+   inflates the board while a trade is open.
    Returns { earnings, capped, held, rewards } for one account. */
 function lbEarnings(saveData, createdAt, nowMs) {
   let adv = null;
@@ -328,25 +328,17 @@ function lbEarnings(saveData, createdAt, nowMs) {
     adv = typeof raw === "string" ? JSON.parse(raw) : raw;
   } catch { adv = null; }
   if (!adv || typeof adv !== "object") return { earnings: 0, capped: false };
-  const balance = lbNum(adv.balance);
-  const spent = lbNum(adv.totalSpent);
-  const sold = lbNum(adv.totalSold);
-  const packs = Math.floor(lbNum(adv.packsOpened));
-  const spins = Math.floor(lbNum(adv.spins));
   const cards = Array.isArray(adv.cards) ? adv.cards : [];
-  let held = cards.reduce((a, c) => a + lbCardValue(c), 0) * SELL_RATE; // held cards count at what the shop pays for them
-  const days = Math.max(1, Math.ceil((nowMs - (Number(createdAt) || nowMs)) / 86400000) + 1);
-  let capped = false;
-  const cap = (v, max) => { if (v > max) { capped = true; return max; } return v; };
-  // you can't hold more cards than your packs contained
-  if (cards.length > packs * LBP.perPackCards + 5) { capped = true; held = held * ((packs * LBP.perPackCards + 5) / cards.length); }
-  const pulled = cap(held + sold, LBP.baseCardValue + packs * LBP.perPackCardValue);
-  const rewards = cap(Math.max(0, balance + spent - sold), LBP.baseCash + days * (LBP.perDayCash + LBP.perDayCalendar) + packs * LBP.perPackCash);
-  let earnings = rewards + pulled - spent;
-  // nothing earned before a first spin or pack
-  if (!spins && !packs && earnings > 0) { capped = true; earnings = 0; }
-  earnings = cap(Math.max(0, earnings), LBP.hardMax);
-  return { earnings: Math.round(earnings * 100) / 100, capped, held: Math.round(held * 100) / 100, rewards: Math.round(rewards * 100) / 100 };
+  return leaderboardEarnings({
+    balance: adv.balance,
+    totalSpent: adv.totalSpent,
+    totalSold: adv.totalSold,
+    packsOpened: adv.packsOpened,
+    spins: adv.spins,
+    heldCount: cards.length,
+    heldMarket: cards.reduce((a, c) => a + lbCardValue(c), 0), // market, not 88%
+    accountAgeDays: Math.max(1, Math.ceil((nowMs - (Number(createdAt) || nowMs)) / 86400000) + 1),
+  });
 }
 /* Free Market deps (worker/market.js): auth, rate limits, card valuation. */
 async function fetchCardDetail(cardId) {

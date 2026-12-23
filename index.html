@@ -5,16 +5,28 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Pokémon Pack Opening — Rip Every Booster</title>
-<meta name="description" content="Rip Pokémon booster packs from Base Set 1999 through Mega Evolution. Free play every set, or take on Adventure mode: spin the daily wheel, buy packs, sell your hits, and climb to vintage.">
+<meta name="description" content="Rip Pokémon booster packs from Base Set 1999 through Mega Evolution — free play every set, Adventure mode with a daily wheel and pack shop, daily Arcade mini-games, Rip Battles and the Free Market trading board.">
 <meta name="theme-color" content="#0c0e11">
+<link rel="canonical" href="https://pokemon-pack-opening.stuff4rad.workers.dev/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pokémon Pack Opening">
+<meta property="og:title" content="Pokémon Pack Opening — Rip Every Booster">
+<meta property="og:description" content="Open Pokémon booster packs from Base Set to Mega Evolution. Free play, Adventure mode, daily Arcade mini-games, Rip Battles and the Free Market.">
+<meta property="og:url" content="https://pokemon-pack-opening.stuff4rad.workers.dev/">
+<meta property="og:image" content="https://pokemon-pack-opening.stuff4rad.workers.dev/assets/packs/base1.webp">
+<meta property="og:image:alt" content="Pokémon Pack Opening — Base Set and modern booster packs">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pokémon Pack Opening — Rip Every Booster">
+<meta name="twitter:description" content="Open Pokémon booster packs from Base Set to Mega Evolution. Free play, Adventure mode, daily Arcade mini-games, Rip Battles and the Free Market.">
+<meta name="twitter:image" content="https://pokemon-pack-opening.stuff4rad.workers.dev/assets/packs/base1.webp">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&display=swap">
 <link rel="stylesheet" href="styles.css?v=20261219-mystic2">
-<link rel="stylesheet" href="game.css?v=20261223-realpacks">
+<link rel="stylesheet" href="game.css?v=20261223-playtest2">
 <link rel="stylesheet" href="cloud.css?v=20261219-mystic2">
-<link rel="stylesheet" href="mystic.css?v=20261223-arcade2">
+<link rel="stylesheet" href="mystic.css?v=20261223-fan1">
 </head>
 <body>
 <header class="topbar">
@@ -26,15 +38,15 @@
     </div>
   </div>
   <nav class="tabs" role="tablist" aria-label="Views">
-    <button class="tab active" data-view="rip" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg><span>Rip</span></button>
-    <button class="tab" data-view="battle" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 11M20 4L9 15M4 4h4M4 4v4M20 4h-4M20 4v4M14.5 14.5 20 20M9.5 14.5 4 20"/></svg><span>Battle</span></button>
-    <button class="tab" data-view="adventure" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11l4.5-2.5z"/></svg><span>Adventure</span><span class="tab-dot" id="spin-dot" hidden></span></button>
-    <button class="tab" data-view="binder" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h13a1 1 0 0 1 1 1v17H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg><span>Binder</span></button>
-    <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span class="tl-full">Leaderboard</span><span class="tl-short">Ranks</span></button>
-    <button class="tab" data-view="arcade" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h4M8 10v4M15 13h.01M18 11h.01M17.3 5H6.7a4.7 4.7 0 0 0-4.6 5.6l1.2 6A2.5 2.5 0 0 0 5.8 18.6c.7 0 1.3-.3 1.8-.8L9 16h6l1.4 1.8c.5.5 1.1.8 1.8.8a2.5 2.5 0 0 0 2.5-2l1.2-6A4.7 4.7 0 0 0 17.3 5z"/></svg><span>Arcade</span></button>
-    <button class="tab" data-view="market" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1.5 12h-13L4 7z"/><path d="M8 7a4 4 0 0 1 8 0"/></svg><span>Market</span></button>
-    <button class="tab" data-view="boosters" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
-    <button class="tab" data-view="showcase" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
+    <button class="tab active" data-view="rip" role="tab" id="tab-rip" aria-controls="view-rip" aria-selected="true" aria-label="Rip" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 4.5 13.5H11L9.5 22 19 10h-6.5L13 2z"/></svg><span>Rip</span></button>
+    <button class="tab" data-view="battle" role="tab" id="tab-battle" aria-controls="view-battle" aria-selected="false" aria-label="Battle" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l11 11M20 4L9 15M4 4h4M4 4v4M20 4h-4M20 4v4M14.5 14.5 20 20M9.5 14.5 4 20"/></svg><span>Battle</span></button>
+    <button class="tab" data-view="adventure" role="tab" id="tab-adventure" aria-controls="view-adventure" aria-selected="false" aria-label="Adventure" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11l4.5-2.5z"/></svg><span>Adventure</span><span class="tab-dot" id="spin-dot" hidden></span></button>
+    <button class="tab" data-view="binder" role="tab" id="tab-binder" aria-controls="view-binder" aria-selected="false" aria-label="Binder" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h13a1 1 0 0 1 1 1v17H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg><span>Binder</span></button>
+    <button class="tab" data-view="leaderboard" role="tab" id="tab-leaderboard" aria-controls="view-leaderboard" aria-selected="false" aria-label="Leaderboard" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span class="tl-full">Leaderboard</span><span class="tl-short">Ranks</span></button>
+    <button class="tab" data-view="arcade" role="tab" id="tab-arcade" aria-controls="view-arcade" aria-selected="false" aria-label="Arcade" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h4M8 10v4M15 13h.01M18 11h.01M17.3 5H6.7a4.7 4.7 0 0 0-4.6 5.6l1.2 6A2.5 2.5 0 0 0 5.8 18.6c.7 0 1.3-.3 1.8-.8L9 16h6l1.4 1.8c.5.5 1.1.8 1.8.8a2.5 2.5 0 0 0 2.5-2l1.2-6A4.7 4.7 0 0 0 17.3 5z"/></svg><span>Arcade</span></button>
+    <button class="tab" data-view="market" role="tab" id="tab-market" aria-controls="view-market" aria-selected="false" aria-label="Market" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1.5 12h-13L4 7z"/><path d="M8 7a4 4 0 0 1 8 0"/></svg><span>Market</span></button>
+    <button class="tab" data-view="boosters" role="tab" id="tab-boosters" aria-controls="view-boosters" aria-selected="false" aria-label="Boosters" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
+    <button class="tab" data-view="showcase" role="tab" id="tab-showcase" aria-controls="view-showcase" aria-selected="false" aria-label="Showcase" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
   </nav>
   <div class="header-right">
   <button class="header-icon-btn" id="header-arcade" type="button" aria-label="Arcade — daily mini-games" title="Arcade">🕹️</button>
@@ -70,7 +82,7 @@
 
 <main>
   <!-- RIP VIEW -->
-  <section id="view-rip" class="view active">
+  <section id="view-rip" class="view active" role="tabpanel" aria-labelledby="tab-rip" tabindex="0">
     <div class="stage-toprow">
       <button class="stage-icon-btn" id="stage-back" type="button" aria-label="Back to all packs">←</button>
       <button class="stage-icon-btn" id="stage-more" type="button" aria-haspopup="dialog" aria-label="More options">···</button>
@@ -152,7 +164,7 @@
   </section>
 
   <!-- ADVENTURE VIEW -->
-  <section id="view-adventure" class="view">
+  <section id="view-adventure" class="view" role="tabpanel" aria-labelledby="tab-adventure" tabindex="0">
     <div class="adv-top-head">
         <h2>Adventure</h2>
         <div class="wallet" aria-live="polite">
@@ -161,6 +173,7 @@
           <span class="wallet-net" id="adv-networth"></span>
         </div>
       </div>
+      <section class="panel adv-first-run" id="adv-first-run" aria-label="Start Adventure" hidden></section>
       <section class="panel ach-top" id="ach-top" aria-label="Achievements progress"></section>
       <div class="adv-grid adv-top-grid">
       <section class="panel wheel-panel">
@@ -210,7 +223,7 @@
 
     <section class="panel game-panel" id="adv-game" aria-label="Trainer progress, daily quests and achievements"></section>
 
-    <section class="panel">
+    <section class="panel" id="adv-shop-panel">
       <div class="section-head">
         <h3>Pack shop</h3>
         <span id="shop-note">On average a pack returns about 85% of its price, but the typical pack returns less. The daily wheel and quests are your income.</span>
@@ -243,7 +256,7 @@
   </section>
 
     <!-- BATTLE VIEW (Rip Battle: 1v1 free-pack battles over a share link) -->
-  <section id="view-battle" class="view">
+  <section id="view-battle" class="view" role="tabpanel" aria-labelledby="tab-battle" tabindex="0">
     <div class="section-head big">
       <h2>Rip Battle <span class="mode-pill free">FREE PACKS</span></h2>
       <span>1v1 · highest total value wins</span>
@@ -252,7 +265,7 @@
   </section>
 
   <!-- ARCADE VIEW (daily mini-games, reset midnight ET) -->
-  <section id="view-arcade" class="view">
+  <section id="view-arcade" class="view" role="tabpanel" aria-labelledby="tab-arcade" tabindex="0">
     <div class="section-head big">
       <h2>🕹️ Arcade</h2>
       <span>Daily Pokémon mini-games — fresh puzzles every midnight ET.</span>
@@ -261,7 +274,7 @@
   </section>
 
   <!-- FREE MARKET VIEW (player trading: for sale / wanted / auction) -->
-  <section id="view-market" class="view">
+  <section id="view-market" class="view" role="tabpanel" aria-labelledby="tab-market" tabindex="0">
     <div class="section-head big">
       <h2>Free Market</h2>
       <span>Trade Adventure cards with other trainers.</span>
@@ -270,7 +283,7 @@
   </section>
 
   <!-- BOOSTERS VIEW -->
-  <section id="view-boosters" class="view">
+  <section id="view-boosters" class="view" role="tabpanel" aria-labelledby="tab-boosters" tabindex="0">
     <div class="section-head big">
       <h2>All Boosters</h2>
       <span id="boosters-count"></span>
@@ -283,7 +296,7 @@
   </section>
 
   <!-- BINDER VIEW -->
-  <section id="view-binder" class="view">
+  <section id="view-binder" class="view" role="tabpanel" aria-labelledby="tab-binder" tabindex="0">
     <div class="section-head big">
       <h2>Your Binder</h2>
       <span>Free-play and Adventure pulls. Lock a card with ♥ to protect it from bulk selling.</span>
@@ -296,6 +309,8 @@
       <div class="section-head"><h3>Your Best Pulls</h3><span>Top 5 by market price</span></div>
       <div class="hits-rail" id="own-hits"></div>
     </section>
+
+    <section class="panel wishlist-panel" id="wishlist-panel" aria-label="Wishlist chase cards"></section>
 
     <div class="selector-controls">
       <select id="binder-set" autocomplete="off" aria-label="Binder set"></select>
@@ -318,6 +333,7 @@
         <option value="name">Name</option>
       </select>
     </div>
+    <div class="binder-set-progress" id="binder-set-progress" aria-live="polite"></div>
     <div class="binder-book" id="binder-book">
       <button class="btn secondary binder-arrow" id="binder-prev" type="button" aria-label="Previous binder page">‹</button>
       <div class="binder-grid binder-page" id="binder-grid"></div>
@@ -332,7 +348,7 @@
   </section>
 
   <!-- SHOWCASE VIEW -->
-  <section id="view-showcase" class="view">
+  <section id="view-showcase" class="view" role="tabpanel" aria-labelledby="tab-showcase" tabindex="0">
     <div class="section-head big">
       <h2 id="showcase-title">Showcase Binder</h2>
       <span id="showcase-sub">Your 32 best cards, one shareable page.</span>
@@ -361,14 +377,14 @@
   </section>
 
   <!-- LEADERBOARD VIEW -->
-  <section id="view-leaderboard" class="view">
+  <section id="view-leaderboard" class="view" role="tabpanel" aria-labelledby="tab-leaderboard" tabindex="0">
     <div class="section-head big">
       <h2>Leaderboard</h2>
       <span>Registered players ranked by Adventure earnings.</span>
     </div>
     <section class="panel lb-simple">
       <div class="lb-def">
-        <b>Earnings</b> = your net gain: your balance + the market value of the cards you still hold. Runs start at $0, so everything counts that you earned by playing (daily wheel, bonus spins, login calendar, quests, level-ups, sold and held pulls). Buying a pack spends cash, so a pack that loses money lowers your earnings.
+        <b>Earnings</b> = your net gain: your balance + the market value of the cards you still hold. Runs start at $0, so everything counts that you earned by playing (daily wheel, bonus spins, login calendar, quests, level-ups, sold and held pulls). Buying a pack spends cash, so a pack that loses money lowers your earnings. Selling to the shop pays 88% of market, so selling slightly lowers your score by the shop's 12% cut — hold big hits if you're chasing the board. Cards and cash escrowed in the Free Market don't count until they come back or the trade settles.
       </div>
       <div id="lb-me" class="lb-me" aria-live="polite"></div>
       <div id="lb-list" aria-live="polite"></div>
@@ -383,7 +399,7 @@
   <p>Fan-made simulator for fun. Not affiliated with Nintendo, Creatures Inc., GAME FREAK inc., or The Pokémon Company.
   Card data &amp; images from <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a>; prices are TCGplayer market via TCGdex where listed.
   Adventure dollars are in-game only — nothing here can be bought, sold, or cashed out for real money.
-  Your binders live in your browser's local storage — no account, no tracking.</p>
+  Playing as a guest, your progress stays in this browser's local storage. With an account, your save syncs to our server so it follows you across devices, and your username, badge and Adventure earnings appear on the public leaderboard; Free Market listings, wants and bids and Rip Battle names are visible to other players. We don't sell your data and the site runs no analytics or ad trackers. <a href="privacy.html">Privacy</a></p>
   <p class="footer-support"><span class="buy-disclosure" id="footer-affiliate" hidden></span></p>
 </footer>
 
@@ -413,13 +429,15 @@
 <script type="module" src="shared/battle.js?v=20261221-pad2"></script>
 <script type="module" src="shared/market.js?v=20261223-pricing"></script>
 <script type="module" src="shared/monetize.js?v=20261223-monetize"></script>
-<script src="app.js?v=20261223-arcade-monetize"></script>
-<script src="game.js?v=20261219-mystic2"></script>
-<script src="cloud.js?v=20261223-market1"></script>
+<script type="module" src="shared/valuation.js?v=20261223-playtest2"></script>
+<script type="module" src="shared/fan.js?v=20261223-fan1"></script>
+<script src="app.js?v=20261223-fan1"></script>
+<script src="game.js?v=20261223-playtest2"></script>
+<script src="cloud.js?v=20261223-fan1"></script>
 <script src="battle.js?v=20261221-pad2"></script>
-<script src="market.js?v=20261223-market2"></script>
+<script src="market.js?v=20261223-fan1"></script>
 <script type="module" src="shared/arcade.js?v=20261223-arcade2"></script>
-<script type="module" src="arcade.js?v=20261223-arcade2"></script>
+<script type="module" src="arcade.js?v=20261223-playtest1"></script>
 </body>
 </html>
 

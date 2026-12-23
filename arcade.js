@@ -259,7 +259,7 @@ const Arcade = (() => {
     ? `<ul class="arc-guesses">${guesses.map((g) => `<li class="${g.ok ? "ok" : ""}">${g.ok ? "✅" : "❌"} ${esc(g.name)}</li>`).join("")}</ul>` : "";
   const revealHTML = (card, st) => `
     <div class="arc-reveal">
-      <img src="${esc(cardImg(card))}" alt="${esc(card[1])}" onerror="window.__imgFallback && window.__imgFallback(this)">
+      <img src="${esc(cardImg(card))}" alt="${esc(card[1])}" data-img-fallback>
       <p><b>${st.won ? "🎉 It's " + esc(card[2]) + "!" : "It was " + esc(card[2])}</b><br>
       <span>${esc(card[1])} · ${esc(card[4])}${card[5] ? " · " + money(card[5]) : ""}${st.xp ? ` · +${st.xp} XP` : ""}</span></p>
     </div>`;

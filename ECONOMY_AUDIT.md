@@ -276,3 +276,15 @@ of promising "70–90% back".
 - **Bots** earn pack by pack (5-minute slots, real pack prices with cents, usually a small loss per pack, occasional hits)
   plus a daily wheel/quest payout; no bot label.
 
+## 2026-12-23 — leaderboard valuation basis aligned to market
+
+- **Decision (Michael): score = balance + held cards at full MARKET value, everywhere.**
+  The board previously counted held cards at the 88% sell price while the copy (and the
+  client's net worth) said market. Selling still pays 88%, so a sale now dips the score
+  by the 12% house cut; binder/summary/collection show market value and sell-all
+  proceeds (88%) as separate labelled numbers.
+- **One shared implementation:** `shared/valuation.js` (browser + Worker + tests).
+  The pulled-value plausibility cap is scaled by 1/0.88 so a legit held collection
+  keeps exactly its previous headroom on the new basis. Free Market escrow is
+  unchanged: listed cards leave the save and escrowed cash counts as spent, so
+  neither counts toward earnings until refund/settlement.

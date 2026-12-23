@@ -704,11 +704,12 @@ body.sheet-open{overflow:hidden}
 .arc-total{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;font-weight:700}
 .arc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
 .arc-card{display:flex;flex-direction:column;gap:6px;text-align:left;padding:14px;border-radius:16px;
-  background:#121519;border:1px solid var(--line);color:var(--text);cursor:pointer;min-height:132px}
+  background:#121519;border:1px solid var(--line);color:var(--text);cursor:pointer;min-height:132px;
+  overflow:hidden;min-width:0}
 .arc-card:hover{border-color:#2c3542;background:#14181f}
 .arc-card b{font-size:16px}
 .arc-card small{color:var(--muted);line-height:1.35;flex:1}
-.arc-card-top{display:flex;justify-content:space-between;align-items:flex-start}
+.arc-card-top{display:flex;justify-content:space-between;align-items:flex-start;min-width:0}
 .arc-card-icon{font-size:26px}
 .arc-status{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
 .arc-status.won{color:#37d67a}.arc-status.prog{color:#f5c518}.arc-status.lost{color:#8a93a3}
@@ -721,12 +722,16 @@ body.sheet-open{overflow:hidden}
 .arc-guesses{list-style:none;padding:0;margin:12px 0;display:flex;flex-direction:column;gap:6px}
 .arc-guesses li{background:#121519;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-weight:600}
 .arc-guesses li.ok{border-color:#1f5c3a;color:#7ee2a8}
-/* Charizard streak: art crop toward tail flame, number in the flame */
-.arc-streak{position:relative;width:46px;height:46px;flex:none;display:inline-block}
-.arc-streak.big{width:58px;height:58px}
-.arc-zard{position:absolute;inset:0;border-radius:50%;
-  background-image:url("https://assets.tcgdex.net/en/base/base1/4/high.webp");
-  background-size:340% auto;background-position:72% 26%;
+/* Charizard streak: official artwork in a small circle, number in the
+   flame badge. .arc-zard is an <img>: absolute inset:0 alone does NOT
+   size a replaced element (it kept its intrinsic ~475px and covered
+   the hub cards), so width/height/max are explicit everywhere. */
+.arc-streak{position:relative;width:46px;height:46px;max-width:46px;max-height:46px;flex:none;display:inline-block}
+.arc-streak.big{width:56px;height:56px;max-width:56px;max-height:56px}
+.arc-card .arc-streak{width:46px;height:46px;max-width:46px;max-height:46px}
+.arc-game-head .arc-streak,.arc-total .arc-streak{width:56px;height:56px;max-width:56px;max-height:56px}
+.arc-zard{position:absolute;inset:0;width:100%;height:100%;max-width:100%;max-height:100%;
+  display:block;object-fit:contain;border-radius:50%;overflow:hidden;
   border:2px solid rgba(255,140,40,.55);
   box-shadow:0 0 calc(4px + var(--flame,0)*16px) rgba(255,120,20,calc(.25 + var(--flame,0)*.65))}
 .arc-streak.cold .arc-zard{filter:grayscale(.9) brightness(.65);border-color:var(--line);box-shadow:none}
@@ -887,7 +892,8 @@ body.sheet-open{overflow:hidden}
 }
 @media (min-width:821px){.header-right{gap:8px}}
 /* Charizard streak: official artwork, flame badge at tail */
-.arc-zard{object-fit:contain;background:radial-gradient(circle at 50% 65%,#2a1a0d,#121519 75%);
+.arc-zard{width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;
+  background:radial-gradient(circle at 50% 65%,#2a1a0d,#121519 75%);
   padding:2px;box-sizing:border-box}
 .arc-streak.cold .arc-zard{filter:grayscale(.9) brightness(.7)}
 /* generation selector */
@@ -928,8 +934,115 @@ body.sheet-open{overflow:hidden}
 .arc-done-nav{display:flex;flex-direction:column;gap:8px;align-items:center;margin:18px 0 6px}
 .arc-done-nav .btn{min-width:min(320px,86vw)}
 .arc-next-game{font-size:16px}
-@media (min-width:821px) and (max-width:1180px){
+/* ---------- desktop header: never overlap, never clip ----------
+   Brand + 9 labelled tabs + right cluster need ~1510px at full size, so
+   below that the header sheds width in tiers instead of overflowing:
+   stats chip first, then tab padding/labels, then icon-only tabs.
+   The right cluster ([arcade][$][avatar][account][sound][...]) is
+   flex:none and always fully visible; tabs shrink, it doesn't.
+   Scoped to >820px so the phone header/bottom bar are untouched. */
+.topbar{flex-wrap:nowrap}
+.tabs{min-width:0}
+.tab{white-space:nowrap}
+.view[role="tabpanel"]:focus,#fm-panel:focus{outline:none}
+.view[role="tabpanel"]:focus-visible,#fm-panel:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+@media (min-width:821px) and (max-width:1560px){
+  .topbar{gap:10px;padding:0 14px}
   .stats-chip{display:none}
-  .tab{padding:0 .45rem;font-size:12px}
-  .brand h1{font-size:14px;white-space:nowrap}
+  .brand h1{font-size:15px;white-space:nowrap}
+  .tab{padding:0 .55rem;font-size:12.5px}
 }
+@media (min-width:821px) and (max-width:1280px){
+  .topbar{gap:8px;padding:0 12px}
+  .brand h1{font-size:14px}
+  .tab{padding:0 .35rem;font-size:12px;letter-spacing:.02em}
+  .tl-full{display:none}
+  .tl-short{display:inline}
+  .header-right{gap:6px}
+  .account-btn .acct-avatar{display:none}
+  .account-btn{padding:0 .8rem}
+}
+@media (min-width:821px) and (max-width:1100px){
+  /* icon tabs (labels stay as aria-labels; active tab keeps its label) */
+  .tab{padding:0 .55rem}
+  .tab svg{display:block;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+  .tab span{display:none}
+  .tab .tab-dot{display:block}
+  .tab.active span{display:inline}
+  .tab.active .tl-full{display:none}
+  .account-btn .acct-name{display:none}
+  .account-btn .acct-avatar{display:grid}
+  .account-btn{padding:0 .35rem}
+}
+
+/* ---------- Adventure first-run hero (spin -> first pack) ---------- */
+.adv-first-run{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  margin-bottom:1rem;padding:16px;border-radius:16px;overflow:hidden;
+  background:linear-gradient(135deg,rgba(245,197,24,.16),rgba(80,140,255,.14));
+  border:1px solid rgba(245,197,24,.5)}
+.adv-first-run[hidden]{display:none}
+.adv-first-run-text{flex:1;min-width:min(260px,100%)}
+.adv-first-run-eyebrow{margin:0 0 2px;font-size:12px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+.adv-first-run h3{margin:0 0 6px;font-size:20px;line-height:1.2}
+.adv-first-run p{margin:0;color:var(--muted);line-height:1.45}
+.adv-first-run-balance{margin-top:8px!important;color:var(--text)!important;font-weight:700}
+.adv-first-run-balance b{color:var(--gold);font-variant-numeric:tabular-nums}
+.adv-first-run-cta{flex:none;min-height:52px;padding:0 22px;font-size:16px}
+@media (max-width:640px){.adv-first-run-cta{width:100%}}
+#adv-shop-panel.spotlight{animation:wheel-spot 1.6s ease-out}
+
+/* ---------- fan suggestions: wishlist, pins, NEW/dupe, big pulls ---------- */
+.wish-btn,.pin-btn{position:absolute;z-index:3;width:34px;height:34px;display:grid;place-items:center;
+  border-radius:50%;border:1px solid var(--line-strong);background:rgba(10,12,20,.78);
+  color:var(--muted);font-size:1rem;line-height:1;cursor:pointer;padding:0;
+  transition:transform .15s var(--ease),color .2s,border-color .2s,background .2s}
+.wish-btn{top:4px;right:4px}
+.pin-btn{bottom:4px;left:4px;font-size:.85rem;opacity:.55;filter:grayscale(1)}
+.wish-btn:hover,.pin-btn:hover{transform:scale(1.1);color:var(--gold)}
+.wish-btn.on{color:var(--gold);border-color:rgba(245,179,1,.65);background:rgba(245,179,1,.16)}
+.pin-btn.on{opacity:1;filter:none;border-color:rgba(245,179,1,.65);background:rgba(245,179,1,.16)}
+.binder-tile .count{right:42px}
+.badge.dupe{background:#232a35;color:var(--muted)}
+.badge.wish-hit{background:linear-gradient(90deg,#f5b301,#ff8ad8);color:#241a00}
+.badge.big-badge{background:var(--gold);color:#241a00}
+.badge.pin-tag{background:rgba(245,179,1,.18);color:var(--gold);border:1px solid rgba(245,179,1,.5)}
+.showcase-slot.pinned{border-color:rgba(245,179,1,.55)}
+/* big-pull glow tiers ($50+ / $200+ / $1,000+); static, so reduced-motion
+   users still get the highlight without particles */
+.pull-tile.big-pull-1,.flip-card.big-pull-1{box-shadow:0 0 0 1px rgba(245,179,1,.55),0 0 18px rgba(245,179,1,.28)}
+.pull-tile.big-pull-2,.flip-card.big-pull-2{box-shadow:0 0 0 1px rgba(245,179,1,.8),0 0 30px rgba(245,179,1,.45)}
+.pull-tile.big-pull-3,.flip-card.big-pull-3{box-shadow:0 0 0 2px var(--gold),0 0 44px rgba(245,179,1,.65)}
+.confetti-big i{width:11px;height:17px}
+@media (prefers-reduced-motion:reduce){.confetti{display:none}}
+/* wishlist panel */
+.wishlist-panel{margin-top:2rem}
+.wish-list{display:flex;flex-direction:column;gap:.5rem}
+.wish-row{display:flex;align-items:center;gap:.7rem;padding:.5rem .6rem;background:#171a1f;
+  border:1px solid var(--line);border-radius:12px}
+.wish-thumb{flex:none;width:38px;aspect-ratio:.716;border-radius:5px;overflow:hidden}
+.wish-thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.wish-text{flex:1;min-width:0;display:flex;flex-direction:column}
+.wish-text b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wish-text small{color:var(--muted)}
+.wish-held{color:var(--good);font-weight:700}
+.wish-price{color:var(--gold);font-weight:800;font-variant-numeric:tabular-nums}
+.wish-post{flex:none;min-height:40px}
+.wish-remove{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid var(--line);
+  background:transparent;color:var(--muted);font-size:1.1rem;cursor:pointer}
+.wish-remove:hover{color:var(--danger);border-color:var(--danger)}
+@media (max-width:520px){.wish-price{display:none}.wish-post{padding-inline:.6rem}}
+/* binder set-completion header */
+.binder-set-progress{margin:.9rem 0 .6rem}
+.bsp-head{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;flex-wrap:wrap}
+.bsp-head b{font-size:1rem}
+.bsp-head span{color:var(--muted);font-size:.85rem;font-variant-numeric:tabular-nums}
+.bsp-bar{display:block;height:6px;margin-top:.4rem;background:#232a35;border-radius:99px;overflow:hidden}
+.bsp-bar i{display:block;height:100%;background:var(--blue-grad);border-radius:99px;transition:width .4s var(--ease)}
+@media (prefers-reduced-motion:reduce){.bsp-bar i{transition:none}}
+/* zoom popup wishlist star */
+.cz-wish{position:absolute;left:50%;transform:translateX(-50%);
+  bottom:max(52px,calc(env(safe-area-inset-bottom) + 52px));min-height:44px;padding:0 20px;
+  border-radius:999px;border:1px solid var(--line-strong);background:rgba(20,24,40,.88);
+  color:#fff;font-weight:700;font-size:.95rem;cursor:pointer;z-index:2}
+.cz-wish.on{color:var(--gold);border-color:rgba(245,179,1,.65)}
+.cz-wish[hidden]{display:none}

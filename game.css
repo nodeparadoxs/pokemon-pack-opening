@@ -477,6 +477,9 @@ body.modal-open{overflow:hidden}
 
 /* ---------- achievements at top (progress bar for every one) ---------- */
 .ach-top{margin-bottom:1rem}
+.ach-top .section-head{gap:.6rem}
+.ach-toggle{margin-left:auto;min-height:36px;padding:.3rem .6rem;font-weight:800}
+.ach-top.collapsed .ach-overall{margin-bottom:0}
 .ach-overall{display:block;margin:.2rem 0 .7rem}
 .ach-scroll{max-height:480px;overflow-y:auto;padding-right:.25rem;scrollbar-width:thin}
 .ach-rows{display:grid;grid-template-columns:1fr 1fr;gap:.45rem .9rem}

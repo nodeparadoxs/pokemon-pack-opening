@@ -537,6 +537,19 @@ const Game = (() => {
   }
   /* Achievements at the top of Adventure: a progress bar for every one,
      plus a bar per started set (ever-pulled, selling never erases it). */
+  /* Collapsed by default until the first Adventure pack is opened, so a
+     new player's first screen is the hero + wheel, not this wall. The
+     toggle is explicit and persisted: once a player chooses, their
+     choice sticks (expanded before the first pack, or collapsed after). */
+  const ACH_COLLAPSED_KEY = "ppo-ach-collapsed-v1";
+  function achCollapsed() {
+    try {
+      const v = localStorage.getItem(ACH_COLLAPSED_KEY);
+      if (v === "1") return true;
+      if (v === "0") return false;
+    } catch { /* storage blocked: fall through to the default */ }
+    return !adventure.packsOpened;
+  }
   function renderAchievementsTop() {
     const box = document.getElementById("ach-top");
     if (!box) return;
@@ -555,14 +568,25 @@ const Game = (() => {
       setRows = PPOProgress.setCompletionRows(typeof SETS !== "undefined" ? SETS : [], bySet);
     } catch { setRows = []; }
     const overall = rows.length ? Math.round((done / rows.length) * 100) : 0;
+    const collapsed = achCollapsed();
+    box.classList.toggle("collapsed", collapsed);
     box.innerHTML =
-      '<div class="section-head"><h3>Achievements</h3><span>' + done + ' / ' + rows.length + ' complete</span></div>' +
+      '<div class="section-head"><h3>Achievements</h3><span>' + done + ' / ' + rows.length + ' complete</span>' +
+      '<button type="button" class="link-btn ach-toggle" id="ach-toggle" aria-expanded="' + !collapsed + '" aria-controls="ach-body">' +
+      (collapsed ? "Show ▾" : "Hide ▴") + '</button></div>' +
       '<span class="ach-bar ach-overall"><i style="width:' + overall + '%"></i></span>' +
-      '<div class="ach-scroll"><div class="ach-rows">' + rows.map(achRowHTML).join("") + '</div>' +
+      '<div class="ach-scroll" id="ach-body"' + (collapsed ? " hidden" : "") + '><div class="ach-rows">' + rows.map(achRowHTML).join("") + '</div>' +
       (setRows.length
         ? '<h4 class="ach-sets-head">Set completion — ever pulled, sold cards still count</h4><div class="ach-rows">' + setRows.map(achRowHTML).join("") + '</div>'
         : '<p class="muted">Rip a pack and your set-completion bars will show up here.</p>') +
       '</div>';
+    const toggle = box.querySelector("#ach-toggle");
+    if (toggle) toggle.addEventListener("click", () => {
+      try { localStorage.setItem(ACH_COLLAPSED_KEY, achCollapsed() ? "0" : "1"); } catch { /* ignore */ }
+      renderAchievementsTop();
+      const t2 = box.querySelector("#ach-toggle");
+      if (t2) t2.focus(); // innerHTML rebuild drops focus; put it back on the toggle
+    });
   }
 
   function render() {
@@ -596,7 +620,7 @@ const Game = (() => {
       (s.hist.length ? '<ul class="hist">' + s.hist.slice(0, 12).map((h) => { const d = h.value - h.paid; return '<li><b>' + esc(h.set) + '</b><span>paid ' + money(h.paid) + ' · worth ' + money(h.value) + '</span><em class="' + (d >= 0 ? "gain" : "loss") + '">' + (d >= 0 ? "+" : "−") + money(Math.abs(d)) + '</em></li>'; }).join("") + '</ul>' : '<p class="muted">Open an Adventure pack to start your log.</p>') + '</details>';
   }
 
-  return { render, renderAchievementsTop, achSnapshot, onPack, onSell, onSpin, renderSummary, afterShowPack, charmArmed, betterPack, titleLine, levelInfo,
+  return { render, renderAchievementsTop, achCollapsed, achSnapshot, onPack, onSell, onSpin, renderSummary, afterShowPack, charmArmed, betterPack, titleLine, levelInfo,
            addXP: (n, why) => { gainXP(n, null, why); if (typeof saveAdventure === "function") saveAdventure(); render(); },
            addCharm: (n = 1) => { const s = S(); s.charms = Math.min(CHARM_CAP, (s.charms || 0) + n); render(); }, state: S, ensureQuests, evaluate, achievements: A, encounters: ENCOUNTERS, showEncounter, QUEST_TYPES };
 })();

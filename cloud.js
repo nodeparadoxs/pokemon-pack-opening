@@ -6,7 +6,7 @@
    input can't inject markup. */
 "use strict";
 const Cloud = (() => {
-  const SAVE_KEYS = ["ppo-collection-v1", "ppo-adventure-v1", "ppo-player-v1", "ppo-ui-v1", "ppo-base-variant", "ppo-sound-v1", "ppo-badges-v1", "ppo-arcade-v1"];
+  const SAVE_KEYS = ["ppo-collection-v1", "ppo-adventure-v1", "ppo-player-v1", "ppo-ui-v1", "ppo-base-variant", "ppo-sound-v1", "ppo-badges-v1", "ppo-arcade-v1", "ppo-wishlist-v1", "ppo-favorites-v1"];
   const META_KEY = "ppo-cloud-v1";
   const CHAT_UI_KEY = "ppo-chat-ui-v1";
   /* Chat disabled Dec 19 (Michael: declutter, match Mystic). Backend
@@ -201,9 +201,12 @@ const Cloud = (() => {
   }
   function authForm(mode = "register") {
     openModal((b) => {
-      const tabs = el("div", "am-tabs"); tabs.setAttribute("role", "tablist");
+      // Form switcher, not a tablist (no tabpanels): group + aria-pressed.
+      const tabs = el("div", "am-tabs"); tabs.setAttribute("role", "group"); tabs.setAttribute("aria-label", "Account");
       const tReg = el("button", "am-tab" + (mode === "register" ? " active" : ""), "Create account");
       const tIn = el("button", "am-tab" + (mode === "login" ? " active" : ""), "Sign in");
+      tReg.setAttribute("aria-pressed", mode === "register" ? "true" : "false");
+      tIn.setAttribute("aria-pressed", mode === "login" ? "true" : "false");
       tReg.onclick = () => authForm("register"); tIn.onclick = () => authForm("login");
       tabs.append(tReg, tIn);
       const ball = el("div", "am-ball"); ball.setAttribute("aria-hidden", "true");

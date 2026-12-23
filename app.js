@@ -12,6 +12,8 @@ const LS_ADV = "ppo-adventure-v1";
 const LS_PLAYER = "ppo-player-v1";
 const LS_PENDING = "ppo-pending-pack-v1";
 const LS_UI = "ppo-ui-v1";
+const LS_WISHLIST = "ppo-wishlist-v1";
+const LS_FAVORITES = "ppo-favorites-v1";
 
 /* ---- Christmas giveaway / leaderboard config ----
    EDIT HERE: prize cards and the final deadline wording live in this one spot.
@@ -25,7 +27,7 @@ const LEADERBOARD_CONFIG = {
   // Dec 25, 11:59pm Eastern (EST = UTC-5). Year is filled in at runtime.
   deadlineMonth: 11, deadlineDay: 25, deadlineHourUTC: 4, deadlineMinuteUTC: 59,
   rules: [
-    "Rankings are by Adventure net worth (balance + collection value). Best single pull is shown as a second board.",
+    "Rankings are by Adventure net worth: your balance + the cards you still hold at full market value. Selling to the shop pays 88% of market, so selling slightly lowers your score by the shop's 12% cut — hold big hits if you're chasing the board. Best single pull is shown as a second board.",
     "To be prize-eligible, your entry must include your Showcase Binder link — that's how the top run gets verified — and a contact we can actually reach.",
     "The winner is the top <b>verified</b> player when standings lock. Scores that can't be verified, or that look tampered with, can be removed.",
     "US winners get the prize cards shipped to them. Winners outside the US get the equivalent value via Cash App instead.",
@@ -126,16 +128,14 @@ function appConfirm(text, yes = "Yes, do it", no = "Cancel") {
     m.querySelector("[data-y]").focus();
   });
 }
-let advViewTimer = 0;
 function saveAdventure() {
   try { localStorage.setItem(LS_ADV, JSON.stringify(adventure)); } catch { /* keep playing in-memory */ }
-  // every balance change goes through here: keep the Rip-tab note + header chip live
-  try { if (document.getElementById("stats-chip")) updateStatsChip(); } catch { /* early boot */ }
-  // ...and the Adventure hub / shop: balance, "need $X more" tags and affordability follow every change
-  if (!advViewTimer) advViewTimer = setTimeout(() => {
-    advViewTimer = 0;
-    try { if (typeof renderAdventure === "function" && !wheelSpinning && document.getElementById("adv-balance")) renderAdventure(false); } catch { /* ignore */ }
-  }, 30);
+  // EVERY balance/card mutation funnels through here (wheel, pack buys,
+  // sells, quests/level-ups/achievements via game.js gainCash, login
+  // calendar, encounters): one reactive path repaints every balance
+  // display + chooser affordability. Market trades mutate the server
+  // save instead and re-enter via __ppoReloadState -> renderBalance().
+  try { scheduleBalanceRender(); } catch { /* early boot */ }
 }
 /* Promo Vault is deliberately generous value, so Adventure allows one
    purchase per local calendar day (same date logic as the daily wheel).
@@ -180,6 +180,7 @@ function serializePulls(pulls) {
             localId: p.card.localId, rarity: p.card.rarity, setId: p.card.setId },
     finish: p.finish, firstEdition: !!p.firstEdition,
     price: p.price ?? null, isNew: !!p.isNew,
+    ownedCount: p.ownedCount ?? null, wishlistHit: !!p.wishlistHit,
   }));
 }
 function syncPendingProgress() {
@@ -234,6 +235,94 @@ function kingTest() {
 }
 const canAfford = (price) => kingTest() || adventure.balance >= price;
 const balanceLabel = () => (kingTest() ? "∞ TEST" : money(adventure.balance));
+
+/* ---- central balance rendering (playtest finding 3) ----
+   One reactive path for every balance display. Root cause of the stale
+   chooser: saveAdventure() only re-rendered the Adventure hub, so the
+   Rip-tab booster chooser (selector-note balance + tile locked/"need
+   $X more" aria), the Free Market cash bar, and any summary balance
+   kept their render-time values while the header chip updated.
+   Now saveAdventure() -> scheduleBalanceRender() (coalesced) ->
+   renderBalance() (all text displays) + updateAffordability() (chooser
+   + shop tiles in place, preserving scroll/focus/search) + a full
+   renderAdventure() for hub stats/collection/quests. A save landing
+   mid-wheel-spin reschedules instead of being dropped. */
+let balanceRenderTimer = 0;
+let balanceAnimating = false; // animateBalance owns #adv-balance while counting
+function advNetworthText() {
+  return kingTest()
+    ? "Host test account — free packs until Dec 26, excluded from the leaderboard"
+    : `Net worth ${money(adventureNetWorth())} · cards ${money(adventureCollectionValue())} market · sell-all ${money(adventureSellAllValue())} (88%)`;
+}
+function renderBalance() {
+  if (typeof document === "undefined") return;
+  try { if (document.getElementById("stats-chip")) updateStatsChip(); } catch { /* early boot */ }
+  const bal = document.getElementById("adv-balance");
+  if (bal && !balanceAnimating && !(typeof wheelSpinning !== "undefined" && wheelSpinning))
+    bal.textContent = balanceLabel();
+  const nw = document.getElementById("adv-networth");
+  if (nw) { try { nw.textContent = advNetworthText(); } catch { /* sets not loaded yet */ } }
+  const selBal = document.getElementById("selector-balance");
+  if (selBal) selBal.textContent = playMode === "adventure" ? ` · Adventure prices · balance ${balanceLabel()}` : "";
+  document.querySelectorAll("[data-balance-live]").forEach((el) => { el.textContent = balanceLabel(); });
+  // Free Market cash bar follows local mutations (e.g. calendar claim
+  // while the market is open); fmLoad() still overwrites with the
+  // server balance after trades.
+  try { if (typeof window !== "undefined" && window.fmSyncBalance) window.fmSyncBalance(adventure.balance); } catch { /* ignore */ }
+  try { if (typeof renderFirstRun === "function") renderFirstRun(); } catch { /* ignore */ }
+  try { // guest/local earnings line on the leaderboard follows too
+    const lbMe = document.getElementById("lb-me");
+    if (lbMe && lbMe.innerHTML && typeof renderLeaderboardMe === "function") renderLeaderboardMe();
+  } catch { /* ignore */ }
+}
+/* Repaint locked / daily-locked / "need $X more" on every chooser tile
+   (Rip selector + Adventure shop) in place from the live balance. */
+function updateAffordability() {
+  if (typeof document === "undefined") return;
+  document.querySelectorAll(".booster-chip[data-set], .shop-card[data-shop-set]").forEach((el) => {
+    const isShop = el.classList.contains("shop-card");
+    const id = isShop ? el.dataset.shopSet : el.dataset.set;
+    const price = Number(el.dataset.price) || 0;
+    const name = el.dataset.name || id;
+    const daily = id === "promovault" && (isShop || playMode === "adventure");
+    const bought = daily && promoVaultBoughtToday();
+    const locked = (isShop || playMode === "adventure") && !canAfford(price);
+    el.classList.toggle("locked", locked || bought);
+    el.classList.toggle("daily-locked", bought);
+    el.setAttribute("aria-label", isShop
+      ? `${name} pack, ${money0(price)}${daily ? ", limit 1 per day in Adventure" : ""}${locked ? `, need ${money(price - adventure.balance)} more` : bought ? ", bought today, back tomorrow" : ""}`
+      : `${name}${daily ? ", limit 1 per day in Adventure" : ""}${bought ? ", bought today, back tomorrow" : locked ? `, need ${money(price - adventure.balance)} more` : ""}`);
+  });
+  // Sealed Adventure pack on the stage: if affordability (or the free
+  // login-reward pack) flipped, repaint it so its locked state, hint
+  // and Daily-wheel button match the new balance. Sealed only — a paid
+  // pack in reveal/summary is never reset by a balance change.
+  try {
+    if (typeof packState !== "undefined" && packState && packState.phase === "sealed" &&
+        typeof currentSet !== "undefined" && currentSet && playMode === "adventure" &&
+        typeof showPack === "function" && document.getElementById("pack")) {
+      const key = [canAfford(packPrice(currentSet)), promoVaultBoughtToday(),
+        currentSet.id === "base1" && (adventure.freeBasePacks || 0) > 0].join(":");
+      const packEl = document.getElementById("pack");
+      if (packEl.dataset.affordKey && packEl.dataset.affordKey !== key) showPack(currentSet);
+      else packEl.dataset.affordKey = key;
+    }
+  } catch { /* stage not ready */ }
+}
+function scheduleBalanceRender(delay = 30) {
+  if (balanceRenderTimer) return; // coalesce bursts (quest + level + achievement in one save chain)
+  balanceRenderTimer = setTimeout(() => {
+    balanceRenderTimer = 0;
+    if (typeof wheelSpinning !== "undefined" && wheelSpinning) { scheduleBalanceRender(250); return; } // retry, never drop
+    try { renderBalance(); } catch { /* ignore */ }
+    try { updateAffordability(); } catch { /* ignore */ }
+    try {
+      if (typeof renderAdventure === "function" && document.getElementById("adv-balance")) renderAdventure(false);
+    } catch { /* ignore */ }
+    try { updateAffordability(); } catch { /* shop tiles were just rebuilt; selector tiles persist */ }
+  }, delay);
+}
+/* ---- end central balance rendering ---- */
 const REDUCED_MOTION = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 function sample(arr, n, exclude = new Set()) {
   const pool = arr.filter((c) => !exclude.has(c.id));
@@ -310,7 +399,7 @@ function cardFrontHTML(card, size = "high", eager = false) {
     (fb ? ` data-fb="${esc(fb)}"` : "") +
     ` data-name="${esc(card.name)}" data-local="${esc(card.localId || "")}"` +
     ` data-rarity="${esc(card.rarity || "")}" data-set="${esc(card.setId || "")}"` +
-    ` onerror="window.__imgFallback(this)">`;
+    ` data-img-fallback>`;
 }
 /* Primary 404s (rare, e.g. dc1-1) -> baked fallback scan -> styled
    placeholder. data-fb is cleared before retrying so it can't loop. */
@@ -333,6 +422,18 @@ function placeholderHTML(name, localId, rarity, setId) {
   </div>`;
 }
 if (typeof window !== "undefined") { window.__placeholder = placeholderHTML; window.__imgFallback = imgFallback; }
+/* Image error handling without inline onerror= attributes (CSP script-src
+   'self' blocks those). Error events don't bubble, so listen in capture
+   phase; data attributes say which fallback each image wants. */
+if (typeof document !== "undefined") {
+  document.addEventListener("error", (e) => {
+    const el = e.target;
+    if (!el || el.tagName !== "IMG") return;
+    if (el.hasAttribute("data-img-fallback")) imgFallback(el);
+    else if (el.hasAttribute("data-cardback-fallback") && el.parentElement) el.parentElement.outerHTML = cardBackRender(false);
+    else if (el.hasAttribute("data-remove-on-error")) el.remove();
+  }, true);
+}
 const CARD_BACK_URL = "https://tcg.pokemon.com/assets/img/global/tcg-card-back-2x.jpg";
 function cardBackRender(pocket) {
   return `<div class="cardback${pocket ? " pocket" : ""}" aria-label="Card back">
@@ -346,7 +447,7 @@ function cardBackHTML(set) {
   if (pocket) return cardBackRender(true);
   // Real English card back, hotlinked from the official TCG site; faithful render as fallback.
   return `<div class="cardback-imgwrap"><img class="cardback-img" src="${CARD_BACK_URL}" alt="Pokémon card back" loading="lazy"
-    onerror="this.parentElement.outerHTML=window.__cardBackRender(false)"></div>`;
+    data-cardback-fallback></div>`;
 }
 
 /* ---------------- rarity ---------------- */
@@ -1060,6 +1161,185 @@ function crinkle(intensity = 0.5, dur = 0.09) {
 }
 const buzz = (pattern) => { if (!soundOn) return; try { navigator.vibrate && navigator.vibrate(pattern); } catch { /* ignore */ } };
 
+
+/* ---------------- fan suggestions: wishlist + showcase favorites ----------------
+   Pure logic lives in shared/fan.js (window.PPOFan, a deferred module, so it
+   is ready by DOMContentLoaded; every use here is at runtime, never at parse
+   time). Wishlist = chase cards you want (★). Favorites = pulls pinned to the
+   front of your Showcase (📌) — distinct from the Adventure ♥ lock, which
+   protects copies from bulk selling. Both persist locally and ride the
+   cloud save (cloud.js SAVE_KEYS). */
+const fan = () => (typeof window !== "undefined" && window.PPOFan) || null;
+let wishlist = loadJSON(LS_WISHLIST, []);
+let showcaseFavorites = loadJSON(LS_FAVORITES, []);
+const cleanWishlist = () => { const f = fan(); wishlist = f ? f.sanitizeWishlist(wishlist) : (Array.isArray(wishlist) ? wishlist : []); return wishlist; };
+const cleanFavorites = () => { const f = fan(); showcaseFavorites = f ? f.sanitizeFavorites(showcaseFavorites) : (Array.isArray(showcaseFavorites) ? showcaseFavorites : []); return showcaseFavorites; };
+function saveFanState() {
+  try { localStorage.setItem(LS_WISHLIST, JSON.stringify(cleanWishlist())); } catch { /* in-memory */ }
+  try { localStorage.setItem(LS_FAVORITES, JSON.stringify(cleanFavorites())); } catch { /* in-memory */ }
+  if (typeof Cloud !== "undefined" && Cloud.uploadSave) Cloud.uploadSave().catch(() => {});
+}
+/* Card facts by id, remembered as tiles render, so the zoom popup and star
+   buttons can act on a card without refetching the catalog. */
+const cardMetaRegistry = new Map();
+function wishEntryOf(card, set, price) {
+  if (!card || !card.id) return null;
+  const st = set || (card.setId ? findSet(card.setId) : null);
+  const entry = {
+    id: card.id, name: card.name || card.id,
+    setId: card.setId || (st && st.id) || "",
+    setName: card.setName || (st ? st.name : (card.setId ? (PROMO_SET_NAMES[card.setId] || card.setId) : "")),
+    localId: card.localId || "", rarity: card.rarity || "",
+    image: card.image || null,
+    price: price != null ? price : (card.price != null ? card.price : null),
+  };
+  cardMetaRegistry.set(entry.id, entry);
+  return entry;
+}
+const isWishlisted = (id) => cleanWishlist().some((e) => e.id === id);
+const isPinned = (id) => cleanFavorites().includes(id);
+function wishStarHTML(entry) {
+  if (!entry) return "";
+  const on = isWishlisted(entry.id);
+  return `<button type="button" class="wish-btn${on ? " on" : ""}" data-wish="${esc(entry.id)}" aria-pressed="${on}" aria-label="${on ? "Remove" : "Add"} ${esc(entry.name)} ${on ? "from" : "to"} wishlist" title="${on ? "★ On your wishlist — tap to remove" : "☆ Add to wishlist (chase list)"}">${on ? "★" : "☆"}</button>`;
+}
+function pinBtnHTML(id, name) {
+  const on = isPinned(id);
+  return `<button type="button" class="pin-btn${on ? " on" : ""}" data-pin="${esc(id)}" aria-pressed="${on}" aria-label="${on ? "Unpin" : "Pin"} ${esc(name || id)} ${on ? "from" : "to"} Showcase front" title="${on ? "📌 Pinned to Showcase front — tap to unpin" : "Pin to Showcase front"}">📌</button>`;
+}
+function refreshWishStars() {
+  document.querySelectorAll("[data-wish]").forEach((b) => {
+    const on = isWishlisted(b.dataset.wish);
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+    b.textContent = on ? "★" : "☆";
+  });
+  document.querySelectorAll("[data-pin]").forEach((b) => {
+    const on = isPinned(b.dataset.pin);
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
+  });
+}
+function toggleWishlistCard(entry) {
+  const f = fan();
+  if (!entry || !f) return;
+  const r = f.toggleWishlist(wishlist, entry);
+  wishlist = r.list;
+  if (r.full) { toast(`Wishlist is full (${f.WISHLIST_CAP}) — remove a chase card first.`); return; }
+  saveFanState(); refreshWishStars(); renderWishlist();
+  toast(r.added ? `★ ${entry.name} added to your wishlist.` : `Removed ${entry.name} from your wishlist.`);
+}
+function togglePinnedCard(id, name) {
+  const f = fan();
+  if (!id || !f) return false;
+  const r = f.toggleFavorite(showcaseFavorites, id);
+  showcaseFavorites = r.list;
+  if (r.full) { toast(`Showcase pins are full (${f.FAVORITES_CAP}) — unpin a card first.`); return false; }
+  saveFanState(); refreshWishStars();
+  toast(r.added ? `📌 ${name || "Card"} pinned to your Showcase front.` : `Unpinned ${name || "card"} from Showcase.`);
+  return true;
+}
+function bindFanButtons(root, onPin) {
+  if (!root) return;
+  root.querySelectorAll("[data-wish]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const entry = cardMetaRegistry.get(b.dataset.wish) ||
+      cleanWishlist().find((x) => x.id === b.dataset.wish);
+    if (entry) toggleWishlistCard(entry);
+  }));
+  root.querySelectorAll("[data-pin]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const entry = cardMetaRegistry.get(b.dataset.pin);
+    if (togglePinnedCard(b.dataset.pin, entry && entry.name) && onPin) onPin();
+  }));
+}
+/* Ever-pulled ids across both modes, sold copies included (badges.pulled is
+   the durable record; owned/held cover saves from before it existed). */
+function everPulledIds() {
+  const ids = new Set(Object.keys(collection.owned));
+  for (const c of adventure.cards) ids.add(c.id);
+  if (typeof badges !== "undefined" && badges.pulled)
+    for (const list of Object.values(badges.pulled)) (list || []).forEach((id) => ids.add(id));
+  return ids;
+}
+function ownedCountsMap() {
+  const counts = {};
+  for (const [id, o] of Object.entries(collection.owned)) counts[id] = (counts[id] || 0) + (o.count || 0);
+  for (const c of adventure.cards) counts[c.id] = (counts[c.id] || 0) + 1;
+  return counts;
+}
+/* Stamp NEW!/dupe/wishlist flags on a drawn pack. MUST run before the pack
+   is credited (recordPulls/notePulled), or every card would look held. */
+function annotatePackPulls(pulls) {
+  const f = fan();
+  if (!f) return;
+  const flags = f.annotatePulls(pulls.map((p) => p.card.id), {
+    everPulled: everPulledIds(), ownedCounts: ownedCountsMap(),
+    wishlistIds: cleanWishlist().map((e) => e.id),
+  });
+  pulls.forEach((p, i) => {
+    p.isNew = flags[i].isNew; p.ownedCount = flags[i].ownedCount;
+    p.wishlistHit = flags[i].wishlistHit;
+  });
+}
+function postWant(entry) {
+  if (typeof window !== "undefined" && typeof window.fmPostWant === "function") {
+    window.fmPostWant(entry);
+    switchView("market");
+    if (typeof Cloud === "undefined" || !Cloud.user)
+      toast("Sign in to post your want — the form is prefilled for you.");
+    else toast(`Want form prefilled for ${entry.name} — set your offer and post.`);
+  } else {
+    switchView("market");
+    toast(`Post a want for ${entry.name} from MY PAGE.`);
+  }
+}
+function renderWishlist() {
+  const panel = document.getElementById("wishlist-panel");
+  if (!panel) return;
+  const list = cleanWishlist();
+  const counts = ownedCountsMap();
+  panel.innerHTML = `<div class="section-head"><h3>★ Wishlist</h3><span>${list.length ? `${list.length} chase card${list.length === 1 ? "" : "s"} · Post Want escrows your offer in the Free Market` : "Star a chase card in Best Hits or the Binder to track it here"}</span></div>` +
+    (list.length ? `<div class="wish-list">${list.map((e) => {
+      cardMetaRegistry.set(e.id, e);
+      const held = counts[e.id] || 0;
+      return `<div class="wish-row">
+        <span class="wish-thumb">${cardFrontHTML(e, "low")}</span>
+        <span class="wish-text"><b>${esc(e.name)}</b>
+          <small>${esc(e.setName || e.setId)}${e.localId ? " · #" + esc(e.localId) : ""}${e.rarity ? " · " + esc(e.rarity) : ""}${held ? ` · <span class="wish-held">Pulled ✓ ×${held} held</span>` : ""}</small></span>
+        <span class="wish-price">${e.price != null ? money(e.price) : ""}</span>
+        <button type="button" class="btn secondary small wish-post" data-wish-post="${esc(e.id)}">Post Want</button>
+        <button type="button" class="wish-remove" data-wish-remove="${esc(e.id)}" aria-label="Remove ${esc(e.name)} from wishlist" title="Remove from wishlist">×</button>
+      </div>`;
+    }).join("")}</div>`
+    : `<p class="muted">No chase cards yet — tap ☆ on a Best Hits card and it lands here, ready to Post Want in the Free Market.</p>`);
+  panel.querySelectorAll("[data-wish-post]").forEach((b) => b.addEventListener("click", () => {
+    const entry = list.find((x) => x.id === b.dataset.wishPost);
+    if (entry) postWant(entry);
+  }));
+  panel.querySelectorAll("[data-wish-remove]").forEach((b) => b.addEventListener("click", () => {
+    const entry = list.find((x) => x.id === b.dataset.wishRemove);
+    if (entry) toggleWishlistCard(entry);
+  }));
+}
+/* Binder set header: ever-pulled x/y + % bar for the set on screen.
+   (Tiles already carry a meter and Achievements a per-set bar; the Binder
+   itself only had the rip-stage counter.) */
+function renderBinderSetProgress(set, cards) {
+  const el = document.getElementById("binder-set-progress");
+  if (!el || !set) return;
+  const f = fan();
+  let have, total;
+  if (cards && cards.length) {
+    const ever = everPulledIds();
+    have = cards.filter((c) => ever.has(c.id)).length;
+    total = cards.length;
+  } else { have = pulledInSet(set.id); total = set.total || 0; }
+  const c = f ? f.setCompletion(have, total)
+    : { have: Math.min(have, total), total, pct: total ? Math.round((Math.min(have, total) / total) * 100) : 0, complete: total > 0 && have >= total };
+  el.innerHTML = `<div class="bsp-head"><b>${esc(set.name)}</b>
+      <span>${c.have}/${c.total} ever pulled · ${c.pct}%${c.complete ? " · 🏅 complete" : ""}</span></div>
+    <span class="bsp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="${c.total}" aria-valuenow="${c.have}" aria-label="${esc(set.name)} set completion"><i style="width:${c.pct}%"></i></span>`;
+}
+
 /* ---------------- collection ---------------- */
 function recordAdventurePulls(set, pulls, packId) {
   const known = new Set(adventure.cards.map((c) => c.id));
@@ -1121,12 +1401,12 @@ function commitPack(set, pulls, mode, price) {
                   flipped: false, paid: false, credited: false,
                   buyDate: mode === "adventure" && set.id === "promovault" ? localDateKey() : null,
                   pulls: serializePulls(pulls), ts: Date.now() };
+  annotatePackPulls(pulls); // NEW!/dupe/wishlist flags, before crediting
   savePendingPack();
   applyPendingPayment();
   const isNew = recordPulls(set, pulls, mode, id);
   notePulled(set, pulls, mode);
   setTimeout(refreshCollectionViews, 0);
-  pulls.forEach((p) => { p.isNew = isNew.has(p.card.id); });
   pendingPack.pulls = serializePulls(pulls);
   pendingPack.credited = true;
   savePendingPack();
@@ -1182,7 +1462,7 @@ function pulledInSet(setId) {
 }
 /* Re-draw everything that reflects what you own (stats, best pulls, set progress, Best Hits labels). */
 function refreshCollectionViews() {
-  try { renderBinderStats(); renderOwnHits(); updateBinderProgress(); } catch (e) { console.error(e); }
+  try { renderBinderStats(); renderOwnHits(); updateBinderProgress(); renderWishlist(); } catch (e) { console.error(e); }
   document.querySelectorAll("#hits-rail .hit-tile[data-cid]").forEach((t) => {
     const id = t.dataset.cid;
     const n = (collection.owned[id] ? collection.owned[id].count : 0) + adventure.cards.filter((c) => c.id === id).length;
@@ -1297,10 +1577,14 @@ function showPack(set) {
   area.hidden = false;
   const dailyLockedPack = promoVaultDailyLocked(set);
   const packLocked = playMode === "adventure" && (!canAfford(packPrice(set)) || dailyLockedPack);
+  // updateAffordability() compares this key after balance mutations and
+  // repaints the sealed pack only when affordability actually flipped.
+  const affordKey = [canAfford(packPrice(set)), promoVaultBoughtToday(),
+    set.id === "base1" && (adventure.freeBasePacks || 0) > 0].join(":");
   area.innerHTML = `
     <div class="pack-scene" id="pack-scene">
       <div class="pack-shadow"></div>
-      <div class="pack untouched${packLocked ? " locked" : ""}" id="pack" style="${packStyle(set)}" role="button" aria-label="${dailyLockedPack ? "Promo Vault bought today, back tomorrow" : `Swipe to rip the ${esc(set.name)} pack`}" tabindex="0">
+      <div class="pack untouched${packLocked ? " locked" : ""}" id="pack" data-afford-key="${affordKey}" style="${packStyle(set)}" role="button" aria-label="${dailyLockedPack ? "Promo Vault bought today, back tomorrow" : `Swipe to rip the ${esc(set.name)} pack`}" tabindex="0">
         ${playMode === "adventure" ? `<div class="pack-price-tag${packLocked ? " locked" : ""}">${kingTest() ? "FREE · TEST ∞" : set.id === "base1" && (adventure.freeBasePacks || 0) > 0 ? "FREE · login reward" : money0(packPrice(set))}${set.id === "promovault" ? " · 1/day" : ""}</div>` : ""}
         <div class="pack-peek">${cardBackHTML(set)}</div>
         <div class="pack-body">${packHTML(set)}</div>
@@ -1563,7 +1847,9 @@ function finishBadges(p) {
   if (p.firstEdition) h += `<span class="badge first">1ST EDITION</span>`;
   if (holoWorthLabel(p)) h += `<span class="badge holo">HOLO</span>`;
   if (p.finish === "reverse") h += `<span class="badge rev">REVERSE</span>`;
-  if (p.isNew) h += `<span class="badge new">NEW</span>`;
+  if (p.isNew) h += `<span class="badge new">NEW!</span>`;
+  else if (p.ownedCount) h += `<span class="badge dupe">×${p.ownedCount} owned</span>`;
+  if (p.wishlistHit) h += `<span class="badge wish-hit">★ Wishlist hit!</span>`;
   return h;
 }
 function showReveal() {
@@ -1615,7 +1901,13 @@ function showReveal() {
       if (!silent) {
         crinkle(0.25, 0.05); buzz(isHit ? [20, 40, 30] : 8);
         if (rl >= 2 || (isHit && rl)) { chime(rl + (isHit ? 1 : 0)); sparkleBurst(flipEl, rl); }
-        if (isHit && (tier(p.card.rarity) >= 78 || cardValue(p.price, p.card.rarity, set.serie) >= 20)) confetti();
+        const pullValue = cardValue(p.price, p.card.rarity, set.serie);
+        if (!celebratePull(pullValue, flipEl, { sound: rl < 2 }) &&
+            isHit && (tier(p.card.rarity) >= 78 || pullValue >= 20)) confetti();
+        if (p.wishlistHit) buzz([25, 50, 25, 50, 60]);
+      } else {
+        const t = fan() ? fan().celebrationTier(cardValue(p.price, p.card.rarity, set.serie)) : 0;
+        if (t) flipEl.classList.add("big-pull", "big-pull-" + t); // static glow on resume
       }
       $("#reveal-info").innerHTML = `
         <div class="rname">${esc(p.card.name)}${finishBadges(p)} <button class="zoom-btn" id="zoom-card" type="button" aria-label="Zoom in on ${esc(p.card.name)}">🔍</button></div>
@@ -1637,7 +1929,7 @@ function showReveal() {
       const next = $("#next-card"); if (next) next.addEventListener("click", goNext);
       const all = $("#reveal-all"); if (all) all.addEventListener("click", revealAll);
       const sum = $("#see-summary"); if (sum) sum.addEventListener("click", showSummary);
-      const zb = $("#zoom-card"); if (zb) zb.addEventListener("click", (e) => { e.stopPropagation(); const img = flipEl.querySelector(".flip-front img.cardface"); if (img) openZoom(img.currentSrc || img.src, p.card.name, p.finish !== "normal" || rarityLevel(p, set) >= 1); });
+      const zb = $("#zoom-card"); if (zb) zb.addEventListener("click", (e) => { e.stopPropagation(); const img = flipEl.querySelector(".flip-front img.cardface"); if (img) openZoom(img.currentSrc || img.src, p.card.name, p.finish !== "normal" || rarityLevel(p, set) >= 1, wishEntryOf(p.card, set, p.price)); });
     } else if (index < pulls.length - 1) {
       goNext();
     } else showSummary();
@@ -1709,13 +2001,13 @@ function initMonetize() {
   document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest(".buy-links")) e.stopPropagation(); }, true);
 }
 /* Tap-to-zoom: big card with a pointer / gyro driven 3D tilt and a holo sheen. */
-function openZoom(src, name, holo) {
+function openZoom(src, name, holo, meta) {
   let z = document.getElementById("card-zoom");
   if (!z) {
     z = document.createElement("div");
     z.id = "card-zoom"; z.hidden = true;
     z.setAttribute("role", "dialog"); z.setAttribute("aria-modal", "true"); z.setAttribute("aria-label", "Card zoom");
-    z.innerHTML = '<div class="cz-stage"><div class="cz-card"><img alt=""><div class="cz-holo"></div><div class="cz-glare"></div></div></div><button class="cz-close" type="button" aria-label="Close zoom">✕</button><p class="cz-hint">Move or tilt to see the shine · tap anywhere to close</p>';
+    z.innerHTML = '<div class="cz-stage"><div class="cz-card"><img alt=""><div class="cz-holo"></div><div class="cz-glare"></div></div></div><button class="cz-close" type="button" aria-label="Close zoom">✕</button><button class="cz-wish" type="button" hidden></button><p class="cz-hint">Move or tilt to see the shine · tap anywhere to close</p>';
     document.body.appendChild(z);
     const card = z.querySelector(".cz-card");
     const tilt = (x, y) => { // x,y in 0..1
@@ -1734,16 +2026,34 @@ function openZoom(src, name, holo) {
       tilt(Math.min(1, Math.max(0, 0.5 + e.gamma / 60)), Math.min(1, Math.max(0, 0.5 + (e.beta - 40) / 60)));
     });
     const close = () => { z.hidden = true; document.body.classList.remove("zoom-open"); };
-    z.addEventListener("click", close);
+    z.addEventListener("click", (e) => { if (!e.target.closest(".cz-wish")) close(); });
+    z.querySelector(".cz-wish").addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (z._wishEntry) { toggleWishlistCard(z._wishEntry); syncZoomWish(z); }
+    });
     document.addEventListener("keydown", (e) => { if (!z.hidden && e.key === "Escape") close(); });
     z._tilt = tilt;
   }
   const img = z.querySelector("img");
   img.src = String(src).replace("/low.", "/high."); img.alt = name || "Card";
+  z._wishEntry = meta && meta.id ? meta : null;
+  syncZoomWish(z);
   z.classList.toggle("holo", !!holo);
   z._tilt(0.5, 0.5);
   z.hidden = false; document.body.classList.add("zoom-open");
   buzz(8);
+}
+function syncZoomWish(z) {
+  const btn = z.querySelector(".cz-wish");
+  if (!btn) return;
+  const entry = z._wishEntry;
+  btn.hidden = !entry;
+  if (!entry) return;
+  const on = isWishlisted(entry.id);
+  btn.textContent = on ? "★ Wishlisted" : "☆ Add to wishlist";
+  btn.classList.toggle("on", on);
+  btn.setAttribute("aria-pressed", String(on));
+  btn.setAttribute("aria-label", (on ? "Remove " : "Add ") + entry.name + (on ? " from" : " to") + " wishlist");
 }
 document.addEventListener("click", (e) => {
   const img = e.target.closest && e.target.closest("img.cardface");
@@ -1751,7 +2061,8 @@ document.addEventListener("click", (e) => {
   const tile = img.closest(".pull-tile, .hit-tile, .binder-tile, .showcase-slot, .adv-tile");
   if (!tile) return;
   const holo = !!tile.querySelector(".holo-shine") || /holo|reverse|ultra|illustration|hyper|secret|double rare| ex|V(MAX|STAR)?|1st ed/i.test(tile.textContent);
-  openZoom(img.currentSrc || img.src, img.alt, holo);
+  const meta = tile.dataset.cardId ? cardMetaRegistry.get(tile.dataset.cardId) : null;
+  openZoom(img.currentSrc || img.src, img.alt, holo, meta);
 });
 /* Low "whoomp" + shimmer for IR / SIR / hyper-tier flips, on top of the chime. */
 function sting(level = 2) {
@@ -1808,12 +2119,15 @@ function sparkleBurst(el, level) {
     setTimeout(() => s.remove(), 1200);
   }
 }
-function confetti() {
+function confetti(count = 70, big = false) {
+  if (REDUCED_MOTION) return; // static glow carries the moment instead
   const stage = $("#stage");
+  if (!stage) return;
   const wrap = document.createElement("div");
-  wrap.className = "confetti";
+  wrap.className = "confetti" + (big ? " confetti-big" : "");
+  wrap.setAttribute("aria-hidden", "true");
   const colors = ["#ffcb05", "#e3350d", "#2b5cff", "#37d67a", "#ff8ad8", "#7ae7ff"];
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < count; i++) {
     const el = document.createElement("i");
     el.style.left = Math.random() * 100 + "%";
     el.style.background = colors[i % colors.length];
@@ -1824,9 +2138,28 @@ function confetti() {
   stage.appendChild(wrap);
   setTimeout(() => wrap.remove(), 3400);
 }
+/* Tiered big-pull celebration: $50+ / $200+ / $1,000+ (shared/fan.js).
+   DOM particles, transform/opacity only, cleaned up by confetti().
+   Returns the tier (0 = no celebration) so callers can skip the plain
+   hit confetti. Sound rides chime(), which already respects the toggle. */
+function celebratePull(value, el, opts = {}) {
+  const f = fan();
+  if (!f) return 0;
+  const plan = f.celebrationPlan(value, { reducedMotion: REDUCED_MOTION, soundOn: soundOn && opts.sound !== false });
+  if (!plan.tier) return 0;
+  if (el) el.classList.add("big-pull", "big-pull-" + plan.tier);
+  if (plan.confetti) {
+    confetti(plan.confetti, plan.tier >= 2);
+    if (plan.waves > 1) setTimeout(() => confetti(Math.round(plan.confetti * 0.6), true), 450);
+  }
+  if (plan.sound) { chime(2 + plan.tier); if (plan.tier >= 2) sting(3); }
+  buzz(plan.tier >= 3 ? [30, 60, 30, 60, 90] : plan.tier === 2 ? [25, 50, 60] : [20, 40, 30]);
+  return plan.tier;
+}
 function showSummary() {
   document.querySelectorAll(".stage-tools .stage-buy").forEach((e) => e.remove());
   if (!packState) return;
+  const resumedSummary = packState.phase === "summary"; // no re-celebration on resume
   packState.phase = "summary";
   packState.flipped = true;
   syncPendingProgress();
@@ -1845,16 +2178,19 @@ function showSummary() {
     <div class="summary">
       <button class="summary-close" id="summary-close" type="button" aria-label="Done — back to pack">&times;</button>
       <h3>${esc(set.name)} pack</h3>
-      <div class="pack-total">${total > 0 ? `Pack value ${money(total)}` : "Pack ripped!"}${best && cardValue(best.price, best.card.rarity, set.serie) > 0 ? ` · Best pull: ${esc(best.card.name)} ${money(cardValue(best.price, best.card.rarity, set.serie))}` : ""}${adv ? `<br><span class="spent">Paid ${money0(packState.price)} · sell all pulls for ${money(sellTotal)} · <b class="pl ${sellTotal >= packState.price ? "gain" : "loss"}">${sellTotal >= packState.price ? "+" : "−"}${money(Math.abs(sellTotal - packState.price))} ${sellTotal >= packState.price ? "profit" : "loss"}</b></span>` : ""}</div>
+      <div class="pack-total">${total > 0 ? `Pack market value ${money(total)}` : "Pack ripped!"}${best && cardValue(best.price, best.card.rarity, set.serie) > 0 ? ` · Best pull: ${esc(best.card.name)} ${money(cardValue(best.price, best.card.rarity, set.serie))}` : ""}${adv ? `<br><span class="spent">Paid ${money0(packState.price)} · sell-all proceeds ${money(sellTotal)} (88%) · <b class="pl ${sellTotal >= packState.price ? "gain" : "loss"}">${sellTotal >= packState.price ? "+" : "−"}${money(Math.abs(sellTotal - packState.price))} ${sellTotal >= packState.price ? "profit" : "loss"}</b> · balance <b data-balance-live>${balanceLabel()}</b></span>` : ""}</div>
       <div class="summary-grid">
-        ${pulls.map((p, i) => `
-          <div class="pull-tile" style="animation-delay:${Math.min(i * 14, 110)}ms">
-            <div class="thumb">${cardFrontHTML(p.card, "low")}${p.finish !== "normal" ? `<div class="holo-shine"></div>` : ""}</div>
-            <div class="pname">${esc(p.card.name)}${p.isNew ? `<span class="badge new">NEW</span>` : ""}</div>
+        ${pulls.map((p, i) => {
+          const bt = fan() ? fan().celebrationTier(cardValue(p.price, p.card.rarity, set.serie)) : 0;
+          wishEntryOf(p.card, set, p.price);
+          return `
+          <div class="pull-tile${bt ? " big-pull big-pull-" + bt : ""}" data-card-id="${esc(p.card.id)}" style="animation-delay:${Math.min(i * 14, 110)}ms">
+            <div class="thumb">${cardFrontHTML(p.card, "low")}${p.finish !== "normal" ? `<div class="holo-shine"></div>` : ""}${pinBtnHTML(p.card.id, p.card.name)}</div>
+            <div class="pname">${esc(p.card.name)}${p.isNew ? `<span class="badge new">NEW!</span>` : p.ownedCount ? `<span class="badge dupe">×${p.ownedCount} owned</span>` : ""}${p.wishlistHit ? `<span class="badge wish-hit">★ Wishlist hit!</span>` : ""}${bt ? `<span class="badge big-badge">${bt === 3 ? "$1,000+" : bt === 2 ? "$200+" : "$50+"} pull</span>` : ""}</div>
             <div class="prarity">${set.id === "promovault" ? esc(PROMO_SET_NAMES[p.card.setId] || "Promo") + " · " : ""}#${esc(p.card.localId)} · ${esc(p.card.rarity)}${p.firstEdition ? " · 1st Ed" : FIRST_ED_SETS.has(set.id) ? " · Unlimited" : ""}${p.finish === "holo" && !MODERN_SERIES.has(set.serie) ? " · Holo" : p.finish === "reverse" ? " · Reverse" : ""}</div>
             ${p.price != null ? `<div class="pprice">${money(p.price)}</div>` : (false ? "" : `<div class="pprice">${money(cardValue(p.price, p.card.rarity, set.serie))} <span class="est">est. floor</span></div>`)}
             ${buyLinksHTML(p.card, set, { firstEdition: p.firstEdition })}
-          </div>`).join("")}
+          </div>`; }).join("")}
       </div>
     </div>`;
   $("#stage-actions").classList.add("sticky-actions");
@@ -1873,6 +2209,11 @@ function showSummary() {
       <button class="btn secondary" id="go-binder">View binder</button>
       <button class="btn secondary" id="summary-done">Done</button>
     </div>`;
+  bindFanButtons(area);
+  if (!resumedSummary && best) {
+    const bt = fan() ? fan().celebrationTier(cardValue(best.price, best.card.rarity, set.serie)) : 0;
+    if (bt >= 2) celebratePull(cardValue(best.price, best.card.rarity, set.serie), null);
+  }
   if (adv && typeof Game !== "undefined") Game.renderSummary(area.querySelector(".summary"), packState.id);
   if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id, packState.mode); // big-hit announcements (chat disabled: no-op behind CHAT_ENABLED)
   $("#rip-another").addEventListener("click", () => {
@@ -1914,9 +2255,11 @@ async function resumePendingPack() {
     return false;
   }
   const pulls = pendingPack.pulls.map((p) => ({ ...p, card: { ...p.card } }));
-  const isNew = recordPulls(set, pulls, pendingPack.mode, pendingPack.id);
+  // Flags were stamped at commit; only re-derive for pre-flag saves that
+  // were never credited (a credited pack already looks "held").
+  if (!pendingPack.credited && pulls.some((p) => p.ownedCount == null)) annotatePackPulls(pulls);
+  recordPulls(set, pulls, pendingPack.mode, pendingPack.id);
   setTimeout(refreshCollectionViews, 0);
-  pulls.forEach((p) => { if (isNew.has(p.card.id)) p.isNew = true; });
   pendingPack.pulls = serializePulls(pulls);
   pendingPack.credited = true;
   savePendingPack();
@@ -1988,7 +2331,7 @@ function renderSelector() {
   const filtered = !!(query.trim() || (era && era !== "all"));
   $("#selector-note").innerHTML =
     `${sets.length} of ${SETS.length} boosters` +
-    (playMode === "adventure" ? ` · Adventure prices · balance ${balanceLabel()}` : "") +
+    `<span id="selector-balance">${playMode === "adventure" ? ` · Adventure prices · balance ${balanceLabel()}` : ""}</span>` +
     (filtered ? ` · <button class="link-btn" id="clear-selector-filters">Clear filters</button>` : "");
   const clearBtn = $("#clear-selector-filters");
   if (clearBtn) clearBtn.addEventListener("click", () => clearFilters("#set-search", "#era-filter", renderSelector));
@@ -1999,7 +2342,7 @@ function renderSelector() {
     const bought = daily && promoVaultBoughtToday();
     const priceLabel = playMode === "adventure" ? (kingTest() ? "FREE · TEST ∞" : money0(price)) : "FREE";
     return `
-    <button class="pack-tile booster-chip${currentSet && s.id === currentSet.id ? " active" : ""}${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-set="${esc(s.id)}" style="--tile-hue:${tileHue(s)}" aria-label="${esc(s.name)}${daily ? ", limit 1 per day in Adventure" : ""}${bought ? ", bought today, back tomorrow" : locked ? `, need ${money(price - adventure.balance)} more` : ""}" title="${esc(s.name)}${daily ? " — limit 1 per day in Adventure" : ""}${bought ? " — bought today, back tomorrow" : ""}">
+    <button class="pack-tile booster-chip${currentSet && s.id === currentSet.id ? " active" : ""}${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-set="${esc(s.id)}" data-price="${price}" data-name="${esc(s.name)}" style="--tile-hue:${tileHue(s)}" aria-label="${esc(s.name)}${daily ? ", limit 1 per day in Adventure" : ""}${bought ? ", bought today, back tomorrow" : locked ? `, need ${money(price - adventure.balance)} more` : ""}" title="${esc(s.name)}${daily ? " — limit 1 per day in Adventure" : ""}${bought ? " — bought today, back tomorrow" : ""}">
       ${tileInnerHTML(s, priceLabel)}
     </button>`;
   }).join("")
@@ -2030,12 +2373,8 @@ function renderSelectorStates() {
   });
   document.querySelectorAll(".booster-chip").forEach((el) => {
     el.classList.toggle("active", !!currentSet && el.dataset.set === currentSet.id);
-    if (el.dataset.set === "promovault" && playMode === "adventure") {
-      const bought = promoVaultBoughtToday();
-      el.classList.toggle("daily-locked", bought);
-      el.classList.toggle("locked", bought || !canAfford(packPrice(SETS.find((x) => x.id === "promovault") || { id: "promovault" })));
-    }
   });
+  updateAffordability(); // every tile's locked/"need $X more", not just Promo Vault
 }
 function renderBoosters() {
   const query = $("#boosters-search").value, era = $("#boosters-era").value;
@@ -2125,8 +2464,8 @@ async function loadBestHits(set) {
     rail.innerHTML = ranked.map(({ card, price }, i) => {
       const owned = collection.owned[card.id] ||
         (adventure.cards.some((c) => c.id === card.id) ? { count: adventure.cards.filter((c) => c.id === card.id).length } : null);
-      return `<div class="hit-tile" data-cid="${esc(card.id)}">
-        <div class="thumb"><span class="rank">#${i + 1}</span>${cardFrontHTML(card, "low")}</div>
+      return `<div class="hit-tile" data-cid="${esc(card.id)}" data-card-id="${esc(card.id)}">
+        <div class="thumb"><span class="rank">#${i + 1}</span>${cardFrontHTML(card, "low")}${wishStarHTML(wishEntryOf(card, set, price))}</div>
         <div class="pname">${esc(card.name)}</div>
         <div class="prarity">${set.id === "promovault" ? esc(PROMO_SET_NAMES[card.setId] || "Promo") + " · " : ""}#${esc(card.localId)} · ${esc(card.rarity)}</div>
         ${price != null ? `<div class="pprice">${money(price)}</div>` : ""}
@@ -2134,6 +2473,7 @@ async function loadBestHits(set) {
         ${buyLinksHTML(card, set)}
       </div>`;
     }).join("");
+    bindFanButtons(rail);
   } catch (err) {
     if (token === hitsToken) rail.innerHTML = `<p class="muted">Couldn't load Best Hits right now.</p>`;
     console.error(err);
@@ -2223,7 +2563,7 @@ function badgeHTML(setId, cls = "") {
   const set = SETS.find((s) => s.id === setId);
   if (!set) return "";
   const src = badgeArt(set);
-  return `<span class="set-badge ${cls}" title="${esc(set.name)} set complete" aria-label="${esc(set.name)} badge">${src ? `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.remove()">` : ""}<span class="set-badge-name">${esc(set.name)}</span></span>`;
+  return `<span class="set-badge ${cls}" title="${esc(set.name)} set complete" aria-label="${esc(set.name)} badge">${src ? `<img src="${esc(src)}" alt="" loading="lazy" data-remove-on-error>` : ""}<span class="set-badge-name">${esc(set.name)}</span></span>`;
 }
 function mainBadgeId() { return badges.main && badges.earned[badges.main] ? badges.main : (Object.keys(badges.earned)[0] || null); }
 function renderBadgeShelf() {
@@ -2240,7 +2580,7 @@ function renderAvatar() {
   const art = set ? badgeArt(set) : null;
   const user = (typeof Cloud !== "undefined" && Cloud.user) || null;
   if (art) {
-    btn.innerHTML = `<img src="${esc(art)}" alt="" onerror="this.remove()">`;
+    btn.innerHTML = `<img src="${esc(art)}" alt="" data-remove-on-error>`;
     btn.title = `Avatar: ${set.name} badge — tap to change in Binder`;
   } else if (user) {
     btn.innerHTML = `<span class="avatar-fallback" aria-hidden="true">${esc(user.username.slice(0, 1).toUpperCase())}</span>`;
@@ -2310,6 +2650,7 @@ function renderBinderPage(dir) {
       toast(on ? "Locked ♥ — your Adventure copies are protected from bulk selling." : "Unlocked.");
       renderBinder();
     }));
+    bindFanButtons(grid);
   };
   if (dir && !REDUCED_MOTION) {
     binderTurning = true;
@@ -2348,7 +2689,10 @@ function bindBinderTiles(grid, set) {
       toast(`Rip ${set.name} packs to pull this card.`);
     };
     el.addEventListener("click", go);
-    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+    el.addEventListener("keydown", (e) => {
+      if (e.target.closest && e.target.closest("button, a")) return; // star/pin keys are theirs
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); }
+    });
   });
 }
 function initBinderPager() {
@@ -2377,7 +2721,9 @@ async function renderBinder() {
   renderBinderStats();
   renderOwnHits();
   renderBadgeShelf();
+  renderWishlist();
   if (!set) return;
+  renderBinderSetProgress(set);
   const token = ++binderToken;
   const grid = $("#binder-grid");
   grid.innerHTML = `${"<div class=\"skeleton\" style=\"aspect-ratio:.62\"></div>".repeat(12)}`;
@@ -2420,8 +2766,9 @@ async function renderBinder() {
     }).map((c) => {
       const owned = ownedOf(c.id);
       const fav = owned && owned.adv ? `<button class="fav-btn binder-fav${isLocked(c) ? " on" : ""}" data-bfav="${esc(c.id)}" aria-pressed="${isLocked(c)}" title="${isLocked(c) ? "Locked — never bulk-sold. Tap to unlock" : "Lock your Adventure copies (never bulk-sold)"}">${isLocked(c) ? "♥" : "♡"}</button>` : "";
-      return `<div class="binder-tile${owned ? "" : " missing"}"${owned ? "" : ` data-missing="${esc(c.id)}" role="button" tabindex="0" title="Not pulled yet — go rip ${esc(set.name)}" aria-label="${esc(c.name)} — not pulled yet. Go to the ${esc(set.name)} pack."`}>
-        <div class="thumb">${owned ? cardFrontHTML(c, "low") : `<div class="pocket-empty"><span class="pocket-num">#${esc(c.localId)}</span><span class="pocket-go">Go pull it →</span></div>`}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}${owned && owned.adv ? `<span class="adv-flag" title="${owned.adv} in your Adventure collection">ADV</span>` : ""}${fav}</div>
+      const entry = wishEntryOf(c, set, owned ? owned.price : null);
+      return `<div class="binder-tile${owned ? "" : " missing"}" data-card-id="${esc(c.id)}"${owned ? "" : ` data-missing="${esc(c.id)}" role="button" tabindex="0" title="Not pulled yet — go rip ${esc(set.name)}" aria-label="${esc(c.name)} — not pulled yet. Go to the ${esc(set.name)} pack."`}>
+        <div class="thumb">${owned ? cardFrontHTML(c, "low") : `<div class="pocket-empty"><span class="pocket-num">#${esc(c.localId)}</span><span class="pocket-go">Go pull it →</span></div>`}${owned && owned.count > 1 ? `<span class="count">×${owned.count}</span>` : ""}${owned && owned.adv ? `<span class="adv-flag" title="${owned.adv} in your Adventure collection">ADV</span>` : ""}${wishStarHTML(entry)}${owned ? pinBtnHTML(c.id, c.name) : ""}${fav}</div>
         <div class="pname">${esc(c.name)}</div>
         <div class="pmeta">${set.id === "promovault" ? esc(PROMO_SET_NAMES[c.setId] || "Promo") + " · " : ""}#${esc(c.localId)} · ${esc(c.rarity)}${owned ? ` · ${money(cardValue(owned.price, c.rarity, set.serie))}${owned.price == null ? (set.serie === "tcgp" ? " digital" : " est.") : ""}` : ""}</div>
         ${buyLinksHTML(c, set)}
@@ -2432,15 +2779,12 @@ async function renderBinder() {
     const pageKey = [set.id, source, filter, sortBy].join("|");
     if (pageKey !== binderPageKey) { binderPageKey = pageKey; binderPage = 0; }
     binderPage = Math.max(0, Math.min(binderPage, binderPages.length - 1));
+    renderBinderSetProgress(set, cards);
     renderBinderPage(0);
     if (!tiles.length) grid.innerHTML = `<p class="muted">Nothing here yet for this filter.</p>`;
     bindBinderTiles(grid, set);
-    grid.querySelectorAll("[data-bfav]").forEach((el) => el.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const on = toggleFav(el.dataset.bfav);
-      toast(on ? "Locked ♥ — your Adventure copies are protected from bulk selling." : "Unlocked.");
-      renderBinder();
-    }));
+    /* Lock/star/pin buttons are bound in renderBinderPage's paint(); binding
+       them again here double-toggled the ♥ lock on every click. */
   } catch (err) {
     if (token === binderToken) grid.innerHTML = `<p class="muted">Couldn't load this binder. Check your connection and retry.</p>`;
     console.error(err);
@@ -2457,7 +2801,8 @@ function renderBinderStats() {
     <div class="stat"><b>${packs}</b><span>PACKS RIPPED</span></div>
     <div class="stat"><b>${ids.size}</b><span>UNIQUE CARDS</span></div>
     <div class="stat"><b>${totalCards}</b><span>TOTAL PULLS</span></div>
-    <div class="stat"><b>${money(collectionValue() + adventureCollectionValue())}</b><span>COLLECTION VALUE</span></div>
+    <div class="stat"><b>${money(collectionValue() + adventureCollectionValue())}</b><span>COLLECTION MARKET VALUE</span></div>
+    <div class="stat"><b>${money(adventureSellAllValue())}</b><span>ADVENTURE SELL-ALL (88%)</span></div>
     <div class="stat"><b>${best && best.value > 0 ? money(best.value) : "—"}</b><span>BEST PULL${best ? " · " + esc(best.name).toUpperCase() : ""}</span></div>`;
 }
 
@@ -2761,7 +3106,10 @@ function packPrice(set) {
   if (set.serie === "ex") base = year <= 2004 ? 70 : year === 2005 ? 62 : 55;
   return base;
 }
-/* Sell/display value of an owned Adventure card; kept TCG Pocket cards use their small digital value. */
+/* MARKET value of an owned Adventure card (name kept from the sell-rate
+   era): TCGplayer market, or the rarity floor when unpriced; kept TCG
+   Pocket cards use their small digital value. The shop pays payoutOf()
+   = 88% of this when you actually sell. */
 function cardSell(c) {
   const st = typeof findSet === "function" ? findSet(c.setId) : null;
   if ((st && st.serie === "tcgp") || /^(A\d|B\d)/.test(c.setId || "")) return pocketValue(c.rarity);
@@ -2791,10 +3139,23 @@ function pocketValue(rarity) {
   const t = tier(rarity);
   return t >= 95 ? 1 : t >= 85 ? 0.5 : t >= 70 ? 0.25 : 0.1;
 }
-function adventureCollectionValue() {
-  return adventure.cards.reduce((a, c) => a + cardSell(c), 0);
+/* One valuation basis everywhere (shared/valuation.js, same code the
+   Worker leaderboard runs): held cards at MARKET value for net worth /
+   score; sell-all proceeds (88%) shown separately wherever both appear. */
+function adventureCollectionValue() { // held cards at market value
+  const values = adventure.cards.map(cardSell);
+  return typeof window !== "undefined" && window.PPOValuation ? PPOValuation.heldMarketValue(values)
+    : Math.round(values.reduce((a, v) => a + v, 0) * 100) / 100;
 }
-function adventureNetWorth() { return adventure.balance + adventureCollectionValue(); }
+function adventureSellAllValue() { // what Sell everything actually pays (88%, per-card rounding)
+  const values = adventure.cards.map(cardSell);
+  return typeof window !== "undefined" && window.PPOValuation ? PPOValuation.sellAllProceeds(values)
+    : Math.round(values.reduce((a, v) => a + payoutOf(v), 0) * 100) / 100;
+}
+function adventureNetWorth() { // balance + held at market — the leaderboard score basis
+  return typeof window !== "undefined" && window.PPOValuation ? PPOValuation.netWorth(adventure.balance, adventureCollectionValue())
+    : Math.round((adventure.balance + adventureCollectionValue()) * 100) / 100;
+}
 function advRank() {
   if (typeof Game !== "undefined") return Game.titleLine();
   const nw = adventureNetWorth();
@@ -2878,13 +3239,15 @@ function animateBalance(from, to) {
   const el = $("#adv-balance");
   if (!el) return;
   el.classList.remove("tick"); void el.offsetWidth; el.classList.add("tick");
-  if (REDUCED_MOTION || from === to) { el.textContent = money(to); return; }
+  if (REDUCED_MOTION || from === to) { balanceAnimating = false; el.textContent = balanceLabel(); return; }
+  balanceAnimating = true; // renderBalance()/renderAdventure() leave the wallet alone until this lands
   const t0 = performance.now(), dur = 900;
   const step = (t) => {
     const k = Math.min(1, (t - t0) / dur);
     const eased = 1 - Math.pow(1 - k, 3);
-    el.textContent = k < 1 ? money(from + (to - from) * eased) : money(adventure.balance); // end on the live balance (bonuses may land mid-animation)
+    el.textContent = k < 1 ? money(from + (to - from) * eased) : balanceLabel(); // end on the live balance (bonuses may land mid-animation)
     if (k < 1) requestAnimationFrame(step);
+    else balanceAnimating = false;
   };
   requestAnimationFrame(step);
 }
@@ -2984,13 +3347,55 @@ setInterval(() => {
 }, 1000);
 
 /* ---- adventure rendering ---- */
+/* First-run hero (playtest finding 5): a brand-new player (no spins, no
+   Adventure packs) used to land on the achievements wall with the wheel
+   buried under it. The hero sits at the top of Adventure until the
+   first Adventure pack is opened: step 1 spin, step 2 open a pack.
+   Returning players (packsOpened > 0) never see it. Achievements are
+   collapsed by default over the same window (game.js). */
+function isFirstRunAdventure() { return !adventure.packsOpened; }
+function renderFirstRun() {
+  const el = document.getElementById("adv-first-run");
+  if (!el) return;
+  if (!isFirstRunAdventure() || kingTest()) {
+    el.hidden = true; el.innerHTML = ""; delete el.dataset.state;
+    return;
+  }
+  const cheapest = SETS.length ? Math.min(...SETS.map(packPrice)) : 3;
+  const needSpin = !adventure.spins || (adventure.balance < cheapest && canSpinWheel());
+  const state = needSpin ? "spin" : "pack";
+  el.hidden = false;
+  if (el.dataset.state === state && el.innerHTML) { // keep CTA focus; balance span is live-updated
+    const b = el.querySelector("[data-balance-live]");
+    if (b) b.textContent = balanceLabel();
+    return;
+  }
+  el.dataset.state = state;
+  el.innerHTML = `
+    <div class="adv-first-run-text">
+      <p class="adv-first-run-eyebrow">👋 Welcome, Trainer!</p>
+      <h3>Spin the wheel <span aria-hidden="true">→</span> Open your first pack</h3>
+      <p>${state === "spin"
+        ? "Your free daily spin pays $25–$500 in Adventure dollars. That's your pack money — no real money, ever."
+        : `You've got pack money. Cheapest packs start at ${money0(cheapest)} — pick one in the shop and rip it.`}</p>
+      <p class="adv-first-run-balance">Balance <b data-balance-live>${balanceLabel()}</b></p>
+    </div>
+    <button type="button" class="btn adv-first-run-cta" id="adv-first-run-cta">${state === "spin" ? "🎡 Spin the wheel" : "🎴 Open your first pack"}</button>`;
+  el.querySelector("#adv-first-run-cta").addEventListener("click", () => {
+    if (state === "spin") { goToWheel(); return; }
+    const shop = document.getElementById("adv-shop-panel");
+    if (shop) {
+      shop.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" });
+      shop.classList.remove("spotlight"); void shop.offsetWidth; shop.classList.add("spotlight");
+    }
+  });
+}
 function renderAdventure(scrollWheel) {
   const bal = $("#adv-balance");
   if (!bal) return;
-  if (!wheelSpinning) bal.textContent = balanceLabel();
-  $("#adv-networth").textContent = kingTest()
-    ? "Host test account — free packs until Dec 26, excluded from the leaderboard"
-    : `Net worth ${money(adventureNetWorth())} · collection ${money(adventureCollectionValue())}`;
+  if (!wheelSpinning && !balanceAnimating) bal.textContent = balanceLabel();
+  $("#adv-networth").textContent = advNetworthText();
+  renderFirstRun();
   $("#adv-rank").textContent = advRank();
   const stats = [
     [balanceLabel(), "BALANCE"],
@@ -3006,13 +3411,10 @@ function renderAdventure(scrollWheel) {
   const cheapest = SETS.length ? Math.min(...SETS.map(packPrice)) : 3;
   const broke = $("#adv-broke");
   broke.classList.remove("welcome");
-  if (!kingTest() && adventure.balance < cheapest && adventure.cards.length === 0) {
+  if (!kingTest() && adventure.balance < cheapest && adventure.cards.length === 0 && adventure.spins) {
+    // (no spins + no packs: the first-run hero above is the welcome — no duplicate banner)
     broke.hidden = false;
-    const fresh = !adventure.spins && !adventure.packsOpened;
-    broke.classList.toggle("welcome", fresh);
-    broke.innerHTML = fresh
-      ? `<span class="welcome-icon" aria-hidden="true">👋</span><b>Welcome, Trainer!</b> Spin the daily wheel to earn your starting funds, then spend them in the pack shop.`
-      : canSpinToday()
+    broke.innerHTML = canSpinToday()
       ? `You're broke — but today's free spin is waiting. Spin the wheel to get back in the game.`
       : `You're broke. Tomorrow's free wheel spin is your way back — next spin in <b data-countdown>${fmtCountdown(msUntilMidnight())}</b>.`;
   } else if (!kingTest() && adventure.balance < cheapest) {
@@ -3054,7 +3456,7 @@ function renderShop() {
     const daily = s.id === "promovault";
     const bought = daily && promoVaultBoughtToday();
     return `
-    <button class="pack-tile shop-card${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-shop-set="${esc(s.id)}" style="--tile-hue:${tileHue(s)}"
+    <button class="pack-tile shop-card${locked || bought ? " locked" : ""}${bought ? " daily-locked" : ""}" data-shop-set="${esc(s.id)}" data-price="${price}" data-name="${esc(s.name)}" style="--tile-hue:${tileHue(s)}"
       aria-label="${esc(s.name)} pack, ${money0(price)}${daily ? ", limit 1 per day in Adventure" : ""}${locked ? `, need ${money(price - adventure.balance)} more` : bought ? ", bought today, back tomorrow" : ""}">
       ${tileInnerHTML(s, kingTest() ? "FREE · TEST ∞" : money0(price))}
     </button>`;
@@ -3075,7 +3477,7 @@ function renderAdventureCollection() {
   if (!wrap) return;
   const cards = [...adventure.cards].sort((a, b) => (isLocked(b) - isLocked(a)) || cardSell(b) - sellValue(a.price, a.rarity));
   $("#adv-coll-sub").textContent = cards.length
-    ? `${cards.length} cards · worth ${money(adventureCollectionValue())} · sells at 88% of market (unpriced: rarity floor)`
+    ? `${cards.length} cards · market value ${money(adventureCollectionValue())} · sell-all proceeds ${money(adventureSellAllValue())} (88% shop rate)`
     : "Sell at 88% of TCGplayer market. Unpriced cards get a rarity-based floor ($0.10–$15).";
   if (!cards.length) {
     wrap.innerHTML = `<div class="empty-state">No Adventure cards yet.<br>Spin the wheel, buy a pack, and your pulls land here — ready to sell.</div>`;
@@ -3186,23 +3588,31 @@ function top32Cards() {
                        rarity: c.rarity, setId: c.setId, price: c.price, source: "Adventure" });
     }
   }
-  return [...byId.values()]
-    .sort((a, b) => cardSell(b) - sellValue(a.price, a.rarity))
-    .slice(0, 32);
+  const ranked = [...byId.values()]
+    .sort((a, b) => cardSell(b) - sellValue(a.price, a.rarity));
+  const f = fan();
+  return f ? f.orderShowcase(ranked, cleanFavorites(), 32) : ranked.slice(0, 32);
 }
+/* Codec lives in shared/fan.js: [id, price] pairs, pinned favorites add a
+   third element `1` — old links decode unchanged, old clients reading a new
+   link ignore the flag and show the same favorites-first order. */
 function encodeShowcase(cards) {
+  const f = fan();
+  if (f) return f.encodeShowcase(cards);
   const payload = JSON.stringify(cards.map((c) => [c.id, c.price == null ? null : Math.round(c.price * 100) / 100]));
   return btoa(unescape(encodeURIComponent(payload)))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 function decodeShowcase(code) {
+  const f = fan();
+  if (f) return f.decodeShowcase(code);
   try {
     const b64 = code.replace(/-/g, "+").replace(/_/g, "/");
     const payload = JSON.parse(decodeURIComponent(escape(atob(b64))));
     if (!Array.isArray(payload)) return null;
     return payload.filter((e) => Array.isArray(e) && typeof e[0] === "string" && /^[\w.-]+$/.test(e[0]))
       .slice(0, 32)
-      .map(([id, price]) => ({ id, price: typeof price === "number" ? price : null }));
+      .map(([id, price]) => ({ id, price: typeof price === "number" ? price : null, favorite: false }));
   } catch { return null; }
 }
 function showcaseShareUrl() {
@@ -3234,9 +3644,10 @@ function renderShowcasePage() {
       continue;
     }
     const set = findSet(c.setId);
-    slots.push(`<div class="showcase-slot">
-      <div class="thumb"><span class="rank">#${rank}</span>${cardFrontHTML(c, "low")}</div>
-      <div class="pname">${esc(c.name || c.id)}</div>
+    wishEntryOf(c, set, c.price);
+    slots.push(`<div class="showcase-slot${c.favorite ? " pinned" : ""}" data-card-id="${esc(c.id)}">
+      <div class="thumb"><span class="rank">#${rank}</span>${cardFrontHTML(c, "low")}${showcaseShared ? "" : pinBtnHTML(c.id, c.name || c.id)}</div>
+      <div class="pname">${esc(c.name || c.id)}${c.favorite ? `<span class="badge pin-tag">📌 Favorite</span>` : ""}</div>
       <div class="pmeta">${esc(set ? set.name : (c.setId || ""))}${c.localId ? " · #" + esc(c.localId) : ""}${c.source ? " · " + esc(c.source) : ""}</div>
       ${c.price != null ? `<div class="pprice">${money(c.price)}</div>` : (c.rarity ? `<div class="pprice">${money(cardValue(c.price, c.rarity))} est.</div>` : "")}
       ${buyLinksHTML({ ...c, name: c.name || c.id }, set, { firstEdition: c.firstEdition })}
@@ -3244,6 +3655,7 @@ function renderShowcasePage() {
   }
   pageEl.style.setProperty("--page-dir", showcasePageDir + "px");
   pageEl.innerHTML = slots.join("");
+  if (!showcaseShared) bindFanButtons(pageEl, () => renderShowcase());
   pageEl.style.animation = "none"; void pageEl.offsetWidth; pageEl.style.animation = "";
   $("#showcase-dots").innerHTML = Array.from({ length: pages }, (_, i) =>
     `<button data-page="${i}" class="${i === showcasePage ? "active" : ""}" aria-label="Binder page ${i + 1} of ${pages}"></button>`).join("");
@@ -3261,8 +3673,11 @@ function renderShowcase() {
   showcaseShared = false;
   showcaseCards = top32Cards();
   showcasePage = 0;
+  const pinnedCount = showcaseCards.filter((c) => c.favorite).length;
   $("#showcase-title").textContent = "Showcase Binder";
-  $("#showcase-sub").textContent = "Your 32 best cards across free play and Adventure.";
+  $("#showcase-sub").textContent = pinnedCount
+    ? `📌 ${pinnedCount} pinned favorite${pinnedCount === 1 ? "" : "s"} up front, then your best cards by value. Pin more from the Binder or pack results.`
+    : "Your 32 best cards across free play and Adventure. 📌 Pin favorites from the Binder to put them up front.";
   $("#showcase-banner").hidden = true;
   const total = showcaseCards.reduce((a, c) => a + cardValue(c.price, c.rarity), 0);
   $("#showcase-total").innerHTML = showcaseCards.length
@@ -3279,7 +3694,9 @@ async function loadSharedShowcase(code) {
   showcasePage = 0;
   switchView("showcase");
   $("#showcase-title").textContent = "Shared Showcase Binder";
-  $("#showcase-sub").textContent = "Someone's 32 best cards.";
+  $("#showcase-sub").textContent = entries && entries.some((e) => e.favorite)
+    ? "Someone's showcase — 📌 favorites up front, then best by value."
+    : "Someone's 32 best cards.";
   const banner = $("#showcase-banner");
   banner.hidden = false;
   banner.innerHTML = `<span>You're viewing a shared binder — your own collection is untouched.</span>
@@ -3300,7 +3717,8 @@ async function loadSharedShowcase(code) {
   $("#showcase-page").innerHTML = `${"<div class=\"skeleton\" style=\"aspect-ratio:.62\"></div>".repeat(8)}`;
   const detailed = await Promise.all(entries.map(async (e) => {
     const d = await fetchCardDetail(e.id);
-    return d ? { ...d, price: e.price } : { id: e.id, name: e.id, price: e.price, setId: e.id.split("-")[0] };
+    return d ? { ...d, price: e.price, favorite: !!e.favorite }
+      : { id: e.id, name: e.id, price: e.price, setId: e.id.split("-")[0], favorite: !!e.favorite };
   }));
   showcaseCards = detailed;
   const total = detailed.reduce((a, c) => a + cardValue(c.price, c.rarity), 0);
@@ -3334,14 +3752,15 @@ function checkSharedHash() {
 
 
 /* ---------------- leaderboard (registered players, ranked by Adventure earnings) ----------------
-   Earnings = net gain = cash on hand + market value of Adventure cards held (a run starts at $0
-   and nothing is handed out except through play), so spending on packs can never raise it.
+   Earnings = net gain = cash on hand + MARKET value of Adventure cards held (a run starts at $0
+   and nothing is handed out except through play), so spending on packs can never raise it and
+   selling to the shop dips it by the 12% house cut. One basis everywhere: shared/valuation.js.
    The server computes it from each account's cloud save and applies plausibility caps
    (worker/index.js, documented in README). */
 let lbState = { entries: [], me: null, signedIn: false, available: null, loading: false, total: 0 };
 const LB_TOP = 25;
-function lbEarningsLocal() {
-  return Math.max(0, adventure.balance + adventure.cards.reduce((a, c) => a + payoutOf(cardSell(c)), 0));
+function lbEarningsLocal() { // local mirror of the server score: balance + held at market
+  return Math.max(0, adventureNetWorth());
 }
 function lbSkeleton() {
   return `<div class="lb-rows">${'<div class="skeleton lb-skeleton"></div>'.repeat(6)}</div>`;
@@ -3447,9 +3866,18 @@ function switchView(name, opts = {}) {
   document.body.dataset.view = name; if (typeof closeSheets === "function") closeSheets();
   if (name === "rip" && !opts.keepMode && playMode !== "free" && !paidPackInFlight()) setPlayMode("free", false);
   document.querySelectorAll(".tab").forEach((t) => {
-    t.classList.toggle("active", t.dataset.view === name);
-    t.setAttribute("aria-selected", t.dataset.view === name ? "true" : "false");
+    const on = t.dataset.view === name;
+    t.classList.toggle("active", on);
+    t.setAttribute("aria-selected", on ? "true" : "false");
+    t.tabIndex = on ? 0 : -1; // roving tabindex: one tab stop for the tablist
   });
+  // Phone bottom bar hides some tabs; if the active view's tab is hidden
+  // (opened via More), keep the tablist reachable via the first visible tab.
+  const activeTab = document.querySelector(".tab.active");
+  if (activeTab && activeTab.offsetParent === null) {
+    const firstVisible = [...document.querySelectorAll(".tab")].find((t) => t.offsetParent !== null);
+    if (firstVisible) firstVisible.tabIndex = 0;
+  }
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + name));
   if (name === "boosters") renderBoosters();
   if (name === "battle" && typeof renderBattle === "function") renderBattle();
@@ -3509,8 +3937,25 @@ function onGlobalKey(e) {
   if (packState.phase === "reveal") { const f = $("#flip-card"); if (f) { e.preventDefault(); f.click(); } }
   else if (packState.phase === "sealed" && e.key !== "ArrowRight") { const b = $("#rip-btn"); if (b && !b.disabled) { e.preventDefault(); b.click(); } }
 }
+/* Tablist keyboard nav (WAI-ARIA tabs pattern, automatic activation):
+   Left/Right move between visible tabs, Home/End jump to the ends.
+   Hidden tabs (phone bottom bar shows five of nine) are skipped. */
+function onTabListKey(e) {
+  if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  const tabs = [...document.querySelectorAll(".tab")].filter((t) => t.offsetParent !== null);
+  const i = tabs.indexOf(document.activeElement);
+  if (i < 0 || !tabs.length) return;
+  e.preventDefault();
+  const next = e.key === "Home" ? tabs[0]
+    : e.key === "End" ? tabs[tabs.length - 1]
+    : tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+  switchView(next.dataset.view);
+  next.focus();
+}
 async function init() {
   document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => switchView(t.dataset.view)));
+  const tablist = document.querySelector(".tabs");
+  if (tablist) tablist.addEventListener("keydown", onTabListKey);
   fillEraSelect($("#era-filter")); fillEraSelect($("#boosters-era"));
   $("#set-search").addEventListener("input", renderSelector);
   $("#era-filter").addEventListener("change", renderSelector);
@@ -3637,7 +4082,9 @@ async function init() {
     SETS = ALL_SETS.filter((s) => s.serie !== "tcgp");
     if (fbRes && fbRes.ok) { try { IMAGE_FALLBACKS = await fbRes.json(); } catch { IMAGE_FALLBACKS = {}; } }
   } catch (err) {
-    $("#pack-area").innerHTML = `<div class="stage-msg">Couldn't load the booster catalog.<br><button class="btn" onclick="location.reload()">Reload</button></div>`;
+    $("#pack-area").innerHTML = `<div class="stage-msg">Couldn't load the booster catalog.<br><button class="btn" id="catalog-reload">Reload</button></div>`;
+    const reloadBtn = $("#catalog-reload");
+    if (reloadBtn) reloadBtn.addEventListener("click", () => location.reload());
     console.error(err);
     return;
   }
@@ -3675,9 +4122,13 @@ async function init() {
       setBalance(n) { adventure.balance = n; saveAdventure(); renderAdventure(false); updateStatsChip(); },
       spinWheel, packPrice, sellValue, cardValue, top32Cards, encodeShowcase, decodeShowcase, showcaseShareUrl,
       sellAdventureCards, setPlayMode, switchView, renderLeaderboard,
+      renderBalance, updateAffordability, renderFirstRun, isFirstRunAdventure,
+      adventureNetWorth, adventureCollectionValue, adventureSellAllValue, lbEarningsLocal,
       get pendingPack() { return pendingPack; },
       get packState() { return packState; },
       selectSet, startRip, showReveal, showSummary, resumePendingPack, revealAll, openZoom, toggleFav, isLocked, priceFromVariants, repriceStoredCards, get PACK_STATS() { return PACK_STATS; },
+      toggleWishlistCard, togglePinnedCard, annotatePackPulls, celebratePull, renderWishlist,
+      get wishlist() { return cleanWishlist(); }, get showcaseFavorites() { return cleanFavorites(); },
       promoVaultBoughtToday, localDateKey,
       drawPack, fetchCardsForSet, renderSelector, renderShop, renderBinder, cardFrontHTML, imgUrl, resolveImage, placeholderHTML,
       get IMAGE_FALLBACKS() { return IMAGE_FALLBACKS; },
@@ -3971,8 +4422,11 @@ function initMysticChrome() {
 window.__ppoReloadState = function () {
   adventure = loadAdventure();
   collection = loadCollection();
+  wishlist = loadJSON(LS_WISHLIST, []);
+  showcaseFavorites = loadJSON(LS_FAVORITES, []);
   try { renderAdventure(false); } catch { /* view not ready */ }
   try { refreshCollectionViews(); } catch { /* view not ready */ }
-  try { updateStatsChip(); } catch { /* view not ready */ }
+  // market trades moved balance/cards server-side: every display follows
+  try { renderBalance(); updateAffordability(); } catch { /* view not ready */ }
 };
 
