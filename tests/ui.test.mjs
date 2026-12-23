@@ -39,13 +39,36 @@ test("CTA carries price / free state; skip-to-results present", () => {
   assert.match(app, /rarity-pips/);
 });
 
-test("chat disabled behind one flag, no entry points", () => {
-  assert.match(cloud, /const CHAT_ENABLED = false/);
-  assert.match(cloud, /if \(!CHAT_ENABLED\) return;/);
-  assert.match(cloud, /if \(!CHAT_ENABLED \|\| !enabled\) return;/);
-  assert.doesNotMatch(html, /id="more-chat"/);
-  assert.match(html, /id="chat" hidden[^>]*data-chat-enabled="false"/);
-  assert.match(css, /\.chat\{display:none!important\}/);
+test("chat back as header toggle: closed by default, no polling while closed", () => {
+  assert.match(cloud, /const CHAT_ENABLED = true/);
+  assert.match(html, /id="header-chat"[^>]*aria-expanded="false"[^>]*aria-controls="chat-panel">CHAT</);
+  assert.match(html, /id="chat" hidden[^>]*data-chat-enabled="true"/);
+  assert.match(cloud, /setChatOpen\(false\); \/\/ always starts closed/);
+  assert.match(cloud, /c\.hidden = !open;/);
+  assert.match(cloud, /if \(!CHAT_ENABLED \|\| !enabled \|\| !chatOpen\(\)\) return; \/\/ closed = no polling/);
+  assert.match(cloud, /if \(!CHAT_ENABLED \|\| !chatOpen\(\)\) return; \/\/ only poll while/);
+  assert.match(cloud, /else clearTimeout\(pollTimer\); \/\/ no polling while closed/);
+  assert.match(cloud, /#header-chat"\);[\s\S]*?addEventListener\("click", \(\) => setChatOpen\(!chatOpen\(\)\)\)/);
+  assert.doesNotMatch(css, /\.chat\{display:none!important\}/);
+  assert.match(css, /\.chat\{position:fixed/);
+});
+test("pixel header labels replace icons; Adventure wheel near top", () => {
+  assert.match(html, /family=Press\+Start\+2P/);
+  assert.match(html, /id="header-arcade"[^>]*>MINI GAMES</);
+  assert.match(html, /id="header-market"[^>]*>BUY\/SELL</);
+  assert.ok(html.indexOf('id="header-arcade"') < html.indexOf('id="header-market"'));
+  assert.ok(html.indexOf('id="header-market"') < html.indexOf('id="header-chat"'));
+  assert.ok(html.indexOf('id="header-chat"') < html.indexOf('id="avatar-btn"'));
+  assert.match(css, /\.header-pixel-btn\{[^}]*"Press Start 2P"/);
+  assert.match(css, /body\[data-view="arcade"\] \.pixel-arcade/);
+  assert.match(css, /\.pixel-chat\.on/);
+  // phone width budget: brand text hidden, 8px pixel labels
+  assert.match(css, /@media \(max-width:820px\)\{\s*\.brand-text\{display:none\}/);
+  assert.match(css, /\.header-pixel-btn\{height:36px;padding:0 7px;font-size:8px\}/);
+  // Adventure DOM order: balance -> hero -> wheel -> shop -> collection -> achievements/quests
+  const order = ["adv-balance", "adv-first-run", "wheel-panel", "adv-shop-panel", "adv-coll", "ach-top", "adv-game"];
+  for (let i = 1; i < order.length; i++)
+    assert.ok(html.indexOf(order[i - 1]) < html.indexOf(order[i]), order[i - 1] + " before " + order[i]);
 });
 test("pack tile anatomy: composite art, name, meter, price only", () => {
   assert.match(app, /function tileInnerHTML/);
@@ -386,6 +409,7 @@ test("arcade Charizard streak art is constrained in hub cards and headers", () =
   // cache-busted changed assets (fan-suggestions batch bumped its own files)
   for (const f of ["game.js", "game.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-playtest2"), f);
-  for (const f of ["app.js", "market.js", "mystic.css", "cloud.js"])
-    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-fan1"), f);
+  for (const f of ["app.js", "mystic.css", "cloud.js"])
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-wheelchat1"), f);
+  assert.match(html, /market\.js\?v=20261223-fan1/);
 });

@@ -9,9 +9,10 @@ const Cloud = (() => {
   const SAVE_KEYS = ["ppo-collection-v1", "ppo-adventure-v1", "ppo-player-v1", "ppo-ui-v1", "ppo-base-variant", "ppo-sound-v1", "ppo-badges-v1", "ppo-arcade-v1", "ppo-wishlist-v1", "ppo-favorites-v1"];
   const META_KEY = "ppo-cloud-v1";
   const CHAT_UI_KEY = "ppo-chat-ui-v1";
-  /* Chat disabled Dec 19 (Michael: declutter, match Mystic). Backend
-     endpoints/data untouched; flip this one flag + unhide #chat to restore. */
-  const CHAT_ENABLED = false;
+  /* Chat restored Dec 23 as a header CHAT toggle (Michael): drawer closed
+     by default, polling only while open. Rate limits/masking/link-blocking
+     unchanged on the server. */
+  const CHAT_ENABLED = true;
   let enabled = false;
   let user = null;
   /* Server-authoritative host test flag ("king" free packs, off leaderboard). */
@@ -390,10 +391,13 @@ const Cloud = (() => {
   function setChatOpen(open) {
     const c = q("#chat"); if (!c) return;
     c.classList.toggle("open", open);
+    c.hidden = !open;
     q("#chat-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+    const head = q("#header-chat");
+    if (head) { head.setAttribute("aria-expanded", open ? "true" : "false"); head.classList.toggle("on", open); }
     try { localStorage.setItem(CHAT_UI_KEY, open ? "open" : "closed"); } catch { /* ignore */ }
-    if (open) { q("#chat-unread").hidden = true; q("#chat-unread").textContent = "0"; scrollChat(true); }
-    schedulePoll(0);
+    if (open) { q("#chat-unread").hidden = true; q("#chat-unread").textContent = "0"; scrollChat(true); schedulePoll(0); }
+    else clearTimeout(pollTimer); // no polling while closed
   }
   function scrollChat(force) {
     const list = q("#chat-list"); if (!list) return;
@@ -401,7 +405,7 @@ const Cloud = (() => {
     if (force || near) list.scrollTop = list.scrollHeight;
   }
   async function poll() {
-    if (!CHAT_ENABLED || !enabled) return;
+    if (!CHAT_ENABLED || !enabled || !chatOpen()) return; // closed = no polling
     try {
       const r = await api("/api/chat" + (lastChatId ? "?after=" + lastChatId : ""));
       if (r.ok && Array.isArray(r.data.messages)) {
@@ -424,10 +428,10 @@ const Cloud = (() => {
     schedulePoll();
   }
   function schedulePoll(delay) {
-    if (!CHAT_ENABLED) return;
+    if (!CHAT_ENABLED || !chatOpen()) return; // only poll while the drawer is open
     clearTimeout(pollTimer);
     const hidden = document.visibilityState === "hidden";
-    const d = delay != null ? delay : hidden ? 30000 : chatOpen() ? 4000 : 12000;
+    const d = delay != null ? delay : hidden ? 30000 : 4000;
     pollTimer = setTimeout(poll, d);
   }
   function renderChatForm() {
@@ -457,8 +461,10 @@ const Cloud = (() => {
   function buildChat() {
     if (!CHAT_ENABLED) return;
     const c = q("#chat"); if (!c) return;
-    c.hidden = false;
+    c.hidden = true; // closed by default; header CHAT is the toggle
     q("#chat-toggle").addEventListener("click", () => setChatOpen(!chatOpen()));
+    const head = q("#header-chat");
+    if (head) head.addEventListener("click", () => setChatOpen(!chatOpen()));
     q("#chat-form").addEventListener("submit", sendChat);
     q("#chat-join").addEventListener("click", () => authForm("register"));
     const input = q("#chat-input");
@@ -469,9 +475,8 @@ const Cloud = (() => {
       else if (window.PPOFilter && window.PPOFilter.hasProfanity(input.value)) w.textContent = "Heads up: the language filter will mask some of that.";
       else if (w.textContent.startsWith("Heads up") || w.textContent.startsWith("Links")) w.textContent = "";
     });
-    let pref = null; try { pref = localStorage.getItem(CHAT_UI_KEY); } catch { /* ignore */ }
-    setChatOpen(pref ? pref === "open" : !matchMedia("(max-width: 640px)").matches);
-    document.addEventListener("visibilitychange", () => schedulePoll(document.visibilityState === "visible" ? 0 : undefined));
+    setChatOpen(false); // always starts closed, whatever last session did
+    document.addEventListener("visibilitychange", () => { if (chatOpen()) schedulePoll(document.visibilityState === "visible" ? 0 : undefined); });
     renderChatForm();
   }
 
@@ -542,7 +547,7 @@ const Cloud = (() => {
       const sent = navigator.sendBeacon("/api/save", new Blob([JSON.stringify({ data, baseVersion: m.version ?? null })], { type: "application/json" }));
       if (sent && m.version != null) setMeta({ ...m, version: m.version + 1, hash: snapHash(data), syncedAt: Date.now() }); // optimistic: the beacon bumps the server version
     });
-    if (CHAT_ENABLED) poll();
+    /* chat polls only once opened via the header toggle */
   }
   if (typeof document !== "undefined") {
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();

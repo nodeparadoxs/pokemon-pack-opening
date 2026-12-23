@@ -22,11 +22,11 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Press+Start+2P&display=swap">
 <link rel="stylesheet" href="styles.css?v=20261219-mystic2">
 <link rel="stylesheet" href="game.css?v=20261223-playtest2">
 <link rel="stylesheet" href="cloud.css?v=20261219-mystic2">
-<link rel="stylesheet" href="mystic.css?v=20261223-fan1">
+<link rel="stylesheet" href="mystic.css?v=20261223-wheelchat1">
 </head>
 <body>
 <header class="topbar">
@@ -49,8 +49,9 @@
     <button class="tab" data-view="showcase" role="tab" id="tab-showcase" aria-controls="view-showcase" aria-selected="false" aria-label="Showcase" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
   </nav>
   <div class="header-right">
-  <button class="header-icon-btn" id="header-arcade" type="button" aria-label="Arcade — daily mini-games" title="Arcade">🕹️</button>
-  <button class="header-icon-btn" id="header-market" type="button" aria-label="Free Market" title="Free Market">$</button>
+  <button class="header-pixel-btn pixel-arcade" id="header-arcade" type="button" aria-label="Mini games — daily Arcade" title="Mini games">MINI GAMES</button>
+  <button class="header-pixel-btn pixel-market" id="header-market" type="button" aria-label="Buy and sell — Free Market" title="Free Market">BUY/SELL</button>
+  <button class="header-pixel-btn pixel-chat" id="header-chat" type="button" aria-label="Trainer chat" title="Chat" aria-expanded="false" aria-controls="chat-panel">CHAT</button>
   <button class="avatar-btn" id="avatar-btn" type="button" aria-label="Your badge avatar — tap to change in Binder" title="Badge avatar"><span class="avatar-fallback" aria-hidden="true">●</span></button>
   <div class="stats-chip" id="stats-chip" title="Your free-play collection">0 packs · $0</div>
   <button class="account-btn" id="account-btn" type="button" hidden aria-label="Sign in or create an account"><span class="acct-avatar guest" aria-hidden="true">👤</span><span class="acct-name">Sign in / Register</span></button>
@@ -59,8 +60,8 @@
   </div>
 </header>
 
-<!-- Chat disabled (CHAT_ENABLED=false in cloud.js): DOM kept for one-flag restore, never shown. -->
-<section class="chat" id="chat" hidden aria-hidden="true" data-chat-enabled="false">
+<!-- Trainer chat: header CHAT toggle opens/closes this drawer; closed by default, no polling while closed. -->
+<section class="chat" id="chat" hidden data-chat-enabled="true" aria-label="Trainer chat">
   <button class="chat-bar" id="chat-toggle" type="button" aria-expanded="false" aria-controls="chat-panel">
     <span class="chat-live" aria-hidden="true"></span>
     <b>Trainer chat</b>
@@ -174,7 +175,6 @@
         </div>
       </div>
       <section class="panel adv-first-run" id="adv-first-run" aria-label="Start Adventure" hidden></section>
-      <section class="panel ach-top" id="ach-top" aria-label="Achievements progress"></section>
       <div class="adv-grid adv-top-grid">
       <section class="panel wheel-panel">
         <div class="section-head">
@@ -197,31 +197,7 @@
       </section>
       </div>
 
-    <details class="how-to" id="how-to">
-      <summary><span class="how-to-icon" aria-hidden="true">❔</span> How to play</summary>
-      <div class="how-to-body">
-        <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, clear daily quests, meet wild encounters, sell your hits at 88% of market price and level up your trainer. No real money, ever.</p>
-        <p class="adv-hub-note">This tab is your Adventure hub — wheel, shop, and collection. The Rip tab is always free play. Adventure packs are bought here in the shop and paid from this balance. Battle packs are free and don't touch this balance.</p>
-        <div class="adv-steps">
-          <div><b>1 · Spin</b><span>Free wheel spin every day, $25–$500.</span></div>
-          <div><b>2 · Buy packs</b><span>Modern packs are cheap. Vintage is the goal.</span></div>
-          <div><b>3 · Sell hits</b><span>Adventure pulls sell at 88% of market price.</span></div>
-          <div><b>4 · Climb</b><span>Save up for vintage — Base Set is the goal.</span></div>
-        </div>
-        <div class="adv-hero-actions">
-          <button class="btn small" id="adv-go-rip">Battle a friend</button>
-          <button class="btn secondary small" id="adv-go-market">Free Market</button>
-          <button class="btn secondary small" id="adv-go-leaderboard">See the leaderboard</button>
-        </div>
-      </div>
-    </details>
 
-    <div class="cloud-cta" id="cloud-cta" hidden>
-      <div><b>Playing as a guest.</b> Create a free account to save your cash, cards, quests and stats across devices — your current progress comes with you.</div>
-      <div class="cloud-cta-actions"><button class="btn small" id="cloud-cta-btn" type="button">Save my progress</button><button class="link-btn" id="cloud-cta-login" type="button">I have an account</button></div>
-    </div>
-
-    <section class="panel game-panel" id="adv-game" aria-label="Trainer progress, daily quests and achievements"></section>
 
     <section class="panel" id="adv-shop-panel">
       <div class="section-head">
@@ -253,6 +229,36 @@
       </div>
       <div class="adv-coll" id="adv-coll"></div>
     </section>
+
+    <!-- Achievements/quests/help below the shop: wheel + shop are the top of Adventure. -->
+      <section class="panel ach-top" id="ach-top" aria-label="Achievements progress"></section>
+
+    <section class="panel game-panel" id="adv-game" aria-label="Trainer progress, daily quests and achievements"></section>
+
+    <details class="how-to" id="how-to">
+      <summary><span class="how-to-icon" aria-hidden="true">❔</span> How to play</summary>
+      <div class="how-to-body">
+        <p class="adv-sub">One free wheel spin a day, $25–$500 in-game. Buy packs, clear daily quests, meet wild encounters, sell your hits at 88% of market price and level up your trainer. No real money, ever.</p>
+        <p class="adv-hub-note">This tab is your Adventure hub — wheel, shop, and collection. The Rip tab is always free play. Adventure packs are bought here in the shop and paid from this balance. Battle packs are free and don't touch this balance.</p>
+        <div class="adv-steps">
+          <div><b>1 · Spin</b><span>Free wheel spin every day, $25–$500.</span></div>
+          <div><b>2 · Buy packs</b><span>Modern packs are cheap. Vintage is the goal.</span></div>
+          <div><b>3 · Sell hits</b><span>Adventure pulls sell at 88% of market price.</span></div>
+          <div><b>4 · Climb</b><span>Save up for vintage — Base Set is the goal.</span></div>
+        </div>
+        <div class="adv-hero-actions">
+          <button class="btn small" id="adv-go-rip">Battle a friend</button>
+          <button class="btn secondary small" id="adv-go-market">Free Market</button>
+          <button class="btn secondary small" id="adv-go-leaderboard">See the leaderboard</button>
+        </div>
+      </div>
+    </details>
+
+    <div class="cloud-cta" id="cloud-cta" hidden>
+      <div><b>Playing as a guest.</b> Create a free account to save your cash, cards, quests and stats across devices — your current progress comes with you.</div>
+      <div class="cloud-cta-actions"><button class="btn small" id="cloud-cta-btn" type="button">Save my progress</button><button class="link-btn" id="cloud-cta-login" type="button">I have an account</button></div>
+    </div>
+
   </section>
 
     <!-- BATTLE VIEW (Rip Battle: 1v1 free-pack battles over a share link) -->
@@ -431,9 +437,9 @@
 <script type="module" src="shared/monetize.js?v=20261223-monetize"></script>
 <script type="module" src="shared/valuation.js?v=20261223-playtest2"></script>
 <script type="module" src="shared/fan.js?v=20261223-fan1"></script>
-<script src="app.js?v=20261223-fan1"></script>
+<script src="app.js?v=20261223-wheelchat1"></script>
 <script src="game.js?v=20261223-playtest2"></script>
-<script src="cloud.js?v=20261223-fan1"></script>
+<script src="cloud.js?v=20261223-wheelchat1"></script>
 <script src="battle.js?v=20261221-pad2"></script>
 <script src="market.js?v=20261223-fan1"></script>
 <script type="module" src="shared/arcade.js?v=20261223-arcade2"></script>

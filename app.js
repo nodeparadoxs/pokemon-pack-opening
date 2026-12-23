@@ -2215,7 +2215,7 @@ function showSummary() {
     if (bt >= 2) celebratePull(cardValue(best.price, best.card.rarity, set.serie), null);
   }
   if (adv && typeof Game !== "undefined") Game.renderSummary(area.querySelector(".summary"), packState.id);
-  if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id, packState.mode); // big-hit announcements (chat disabled: no-op behind CHAT_ENABLED)
+  if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id, packState.mode); // big-hit announcements into trainer chat
   $("#rip-another").addEventListener("click", () => {
     showPack(set);
     if (adv) startRip(1, -0.25); // "Buy another" buys and rips in one tap (startRip handles a short balance)
