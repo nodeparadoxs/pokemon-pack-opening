@@ -678,3 +678,7 @@ body.sheet-open{overflow:hidden}
   .fm-tip-img{width:104px}
   .fm-tip dt{width:88px}
 }
+
+.main-badge-chip{background:none;border:0;padding:2px;cursor:pointer;display:inline-flex;align-items:center}
+.main-badge-chip[hidden]{display:none}
+.main-badge-chip .set-badge.mini{width:26px;height:26px;margin:0}

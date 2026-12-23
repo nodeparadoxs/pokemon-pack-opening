@@ -129,3 +129,31 @@ test("battle pad action handlers are defined (start/step/reveal/finish)", () => 
   for (const fn of ["battleStart", "battleStep", "battleRevealPack", "battleFinishMine", "battleSendProgress"])
     assert.match(src, new RegExp(`(?:async )?function ${fn}\\(`), fn + " must be defined");
 });
+
+test("menu toggles show state and flip real state (sound + fast open)", () => {
+  // labels carry current state, not static "on/off"
+  assert.match(html, /id="more-sound" aria-pressed="(true|false)">Sound: (On|Off)/);
+  assert.match(html, /id="more-fast" aria-pressed="(true|false)">Fast open: (On|Off)/);
+  assert.doesNotMatch(html, /Sound on\/off|Fast open on\/off/);
+  // setSound / applyFastOpen repaint the menu labels
+  assert.match(app, /ms\.textContent = soundOn \? "Sound: On/);
+  assert.match(app, /mf\.textContent = fastOpen \? "Fast open: On/);
+  // more-sound toggles directly, not via the phone-hidden header button
+  assert.match(app, /ms\.addEventListener\("click", \(\) => \{ setSound\(!soundOn\)/);
+  assert.doesNotMatch(app, /more-sound[\s\S]{0,200}snd\.click\(\)/);
+  // fast open changes reveal behavior, not just a CSS class
+  assert.match(app, /fastOpen\) revealAll\(\); else showReveal\(\)/);
+  assert.match(app, /ppo-fast-open/);
+  assert.match(app, /localStorage\.setItem\(LS_SOUND/);
+});
+
+test("main badge is visible in header and equip claims before setting main", () => {
+  assert.match(html, /id="main-badge-chip"/);
+  assert.match(app, /getElementById\("main-badge-chip"\)/);
+  assert.match(app, /chip\.innerHTML = id \? badgeHTML\(id, "mini"\)/);
+  assert.match(app, /mbc\.addEventListener\("click", \(\) => switchView\("binder"\)\)/);
+  // equip: re-claim (server badge row) before setMainBadge, real result toasted
+  const equip = app.slice(app.indexOf("[data-main-badge]"));
+  assert.ok(equip.indexOf("await Cloud.badgeEarned") < equip.indexOf("await Cloud.setMainBadge"));
+  assert.match(equip, /Main badge: /);
+});

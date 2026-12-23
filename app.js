@@ -1019,6 +1019,8 @@ function setSound(on) {
     b.setAttribute("aria-label", soundOn ? "Sound on — tap to mute" : "Sound off — tap to unmute");
     b.classList.toggle("off", !soundOn);
   }
+  const ms = document.querySelector("#more-sound");
+  if (ms) { ms.textContent = soundOn ? "Sound: On 🔊" : "Sound: Off 🔇"; ms.setAttribute("aria-pressed", soundOn ? "true" : "false"); }
 }
 /* Little rising arpeggio for rare pulls, level-ups and achievements. */
 function chime(level = 1) {
@@ -1533,7 +1535,7 @@ async function startRip(dirX, dirY) {
   packState.phase = "reveal";
   syncPendingProgress();
   updateStatsChip(); updateBinderProgress(); renderSelectorStates(); renderOwnHits(); renderAdventure(false);
-  setTimeout(() => { if (token === ripToken) showReveal(); }, 620);
+  setTimeout(() => { if (token !== ripToken) return; if (typeof fastOpen !== "undefined" && fastOpen) revealAll(); else showReveal(); }, (typeof fastOpen !== "undefined" && fastOpen) ? 80 : 620);
 }
 function showStageError(set, err) {
   $("#pack-area").hidden = true;
@@ -2034,6 +2036,8 @@ async function selectSet(id, opts = {}) {
 let hitsToken = 0;
 async function loadBestHits(set) {
   const token = ++hitsToken;
+  const mbc = $("#main-badge-chip");
+  if (mbc) mbc.addEventListener("click", () => switchView("binder"));
   const rail = $("#hits-rail");
   $("#best-hits-sub").textContent = set.id === "promovault"
     ? "Ancient Mew ~1 of 20 packs · jackpot promos ~1 of 80 · top promo chases"
@@ -2178,6 +2182,15 @@ function badgeHTML(setId, cls = "") {
 function mainBadgeId() { return badges.main && badges.earned[badges.main] ? badges.main : (Object.keys(badges.earned)[0] || null); }
 function renderBadgeShelf() {
   for (const box of [document.getElementById("badge-shelf"), document.getElementById("profile-badges")]) renderBadgeBox(box);
+  const chip = document.getElementById("main-badge-chip");
+  if (chip) {
+    const id = mainBadgeId();
+    chip.hidden = !id;
+    chip.innerHTML = id ? badgeHTML(id, "mini") : "";
+    const set = id && SETS.find((s) => s.id === id);
+    chip.title = set ? `Main badge: ${set.name} set complete — tap to change` : "";
+    chip.setAttribute("aria-label", chip.title);
+  }
 }
 window.PPOBadges = { html: badgeHTML, render: renderBadgeShelf,
   // merge server badges for a registered player (server is the source of truth for earned badges + main choice)
@@ -2204,11 +2217,18 @@ function renderBadgeBox(box) {
     (ids.length ? `<div class="badge-grid">${ids.map((id) => `<button type="button" class="badge-pick${id === main ? " main" : ""}" data-main-badge="${esc(id)}" aria-pressed="${id === main}" title="${id === main ? "Your main badge" : "Make this your main badge"}">${badgeHTML(id)}${id === main ? '<span class="badge-main-tag">MAIN</span>' : ""}</button>`).join("")}</div>
       <p class="hint">Tap a badge to make it your main badge — it shows next to your name on the leaderboard.</p>`
     : `<p class="muted">No badges yet. Complete a set in the Binder to earn one.</p>`);
-  box.querySelectorAll("[data-main-badge]").forEach((b) => b.addEventListener("click", () => {
-    badges.main = b.dataset.mainBadge; saveBadges();
-    if (typeof Cloud !== "undefined" && Cloud.setMainBadge) Cloud.setMainBadge(badges.main);
-    renderBadgeShelf();
-    toast("Main badge updated.");
+  box.querySelectorAll("[data-main-badge]").forEach((b) => b.addEventListener("click", async () => {
+    const id = b.dataset.mainBadge;
+    badges.main = id; saveBadges(); renderBadgeShelf();
+    const set = SETS.find((s) => s.id === id);
+    if (typeof Cloud !== "undefined" && Cloud.user && Cloud.setMainBadge) {
+      // Server needs the badge row before it accepts a main choice; the
+      // earn-time claim is fire-and-forget, so re-claim here first.
+      if (Cloud.badgeEarned) await Cloud.badgeEarned(id, (badges.earned[id] || {}).mode, badges.pulled[id] || []).catch(() => null);
+      const r = await Cloud.setMainBadge(id).catch(() => null);
+      if (!r || r.ok === false) { toast("Badge saved on this device — sign-in sync didn't confirm, try again."); return; }
+    }
+    toast(`🏅 Main badge: ${set ? set.name : id} — shows in the header and next to your name.`);
   }));
 }
 
@@ -3767,6 +3787,8 @@ function applyFastOpen() {
   document.querySelectorAll("#fast-toggle,#fast-toggle-sheet").forEach((b) => {
     b.setAttribute("aria-pressed", fastOpen ? "true" : "false"); b.classList.toggle("on", fastOpen);
   });
+  const mf = document.querySelector("#more-fast");
+  if (mf) { mf.textContent = fastOpen ? "Fast open: On ⚡" : "Fast open: Off"; mf.setAttribute("aria-pressed", fastOpen ? "true" : "false"); }
 }
 function countUpPrice(el) {
   if (!el || REDUCED_MOTION || fastOpen) return;
@@ -3867,7 +3889,7 @@ function initMysticChrome() {
   const ma = $("#more-account");
   if (ma) ma.addEventListener("click", () => { closeSheets(); const ab = $("#account-btn"); if (ab && !ab.hidden) ab.click(); });
   const ms = $("#more-sound");
-  if (ms) ms.addEventListener("click", () => { const snd = $("#sound-toggle"); if (snd) snd.click(); });
+  if (ms) ms.addEventListener("click", () => { setSound(!soundOn); if (soundOn) crinkle(0.5, 0.1); toast(soundOn ? "Sound on 🔊" : "Sound off 🔇"); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheets(); });
   const rail = $("#hits-rail");
   if (rail && window.MutationObserver) new MutationObserver(() => refreshChasePeek()).observe(rail, { childList: true });
