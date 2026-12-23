@@ -4973,3 +4973,4 @@ window.__ppoReloadState = function () {
   try { renderBalance(); updateAffordability(); } catch { /* view not ready */ }
 };
 
+
