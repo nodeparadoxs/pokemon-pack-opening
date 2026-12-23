@@ -696,9 +696,6 @@ body.sheet-open{overflow:hidden}
 .buy-links.big .buy-link{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03)}
 .stage-tools .stage-buy{display:none}
 .buy-disclosure{margin-top:4px;font-size:.64rem;color:var(--faint);text-align:center}
-.footer-support{margin-top:.5rem}
-.coffee-link{color:var(--muted);text-decoration:none;border-bottom:1px dotted rgba(255,255,255,.28);white-space:nowrap}
-.coffee-link:hover{color:var(--gold)}
 .more-list .more-coffee{display:block;text-align:left;padding:16px;border-radius:12px;background:#171a1f;
   border:1px solid var(--line);font-weight:600;min-height:54px;color:var(--muted);text-decoration:none}
 .more-list .more-coffee:hover{color:var(--text)}
@@ -712,8 +709,9 @@ body.sheet-open{overflow:hidden}
   body[data-view="rip"] .stage-tools .stage-buy .buy-link{padding:4px 10px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.03)}
 }
 
-/* ---------- Standout "Buy me a coffee" bubble above the set title ---------- */
+/* ---------- Standout "Buy me a coffee" bubble in the footer, above the disclaimer ---------- */
 .coffee-bubble-row{display:flex;justify-content:center;margin:0 0 12px;position:relative;z-index:3}
+.footer-coffee{margin:18px 0 14px}
 .coffee-bubble{display:inline-flex;align-items:center;gap:7px;padding:8px 18px;border-radius:999px;
   font-family:inherit;font-size:.86rem;font-weight:800;letter-spacing:.01em;line-height:1.2;white-space:nowrap;
   color:#3a1206;text-decoration:none;
@@ -727,11 +725,3 @@ body.sheet-open{overflow:hidden}
 .coffee-bubble:focus-visible{outline:2px solid #fff;outline-offset:3px}
 .coffee-bubble:active{transform:translateY(0)}
 @media (prefers-reduced-motion:reduce){.coffee-bubble{transition:none}.coffee-bubble:hover{transform:none}}
-@media (max-width:820px){
-  /* Phone rip screen: sit centered in the back / ··· row, above the pack (the set title is hidden here). */
-  body[data-view="rip"] .stage-wrap{position:relative}
-  body[data-view="rip"] .coffee-bubble-row{position:absolute;top:-38px;left:56px;right:56px;height:38px;
-    margin:0;align-items:center;pointer-events:none;z-index:4}
-  body[data-view="rip"] .coffee-bubble-row .coffee-bubble{pointer-events:auto}
-  .coffee-bubble{padding:6px 14px;font-size:.78rem;gap:6px}
-}
