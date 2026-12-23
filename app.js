@@ -1985,6 +1985,8 @@ function buySetName(card, set) {
 function buyLinksHTML(card, set, opts = {}) {
   const M = window.PPOMonetize;
   if (!M || !card || !card.name) return "";
+  // Hidden site-wide unless MONETIZE.buyLinksEnabled is true (shared/monetize.js).
+  if (!M.buyLinksEnabled || !M.buyLinksEnabled()) return "";
   const o = { setName: buySetName(card, set), firstEdition: !!opts.firstEdition };
   const tcg = M.cardTcgplayerUrl(card, set, o), ebay = M.cardEbayUrl(card, set, o);
   const aff = M.affiliateActive();
@@ -2001,7 +2003,9 @@ function initMonetize() {
   if (!M) return;
   document.querySelectorAll("[data-coffee]").forEach((a) => { a.href = M.MONETIZE.buyMeACoffeeUrl; });
   const fa = document.getElementById("footer-affiliate");
-  if (fa && M.affiliateActive()) { fa.hidden = false; fa.textContent = M.AFFILIATE_DISCLOSURE; }
+  const showDisclosure = M.affiliateActive() && !!(M.buyLinksEnabled && M.buyLinksEnabled());
+  if (fa && showDisclosure) { fa.hidden = false; fa.textContent = M.AFFILIATE_DISCLOSURE; }
+  else if (fa) { fa.hidden = true; const wrap = fa.closest(".footer-support"); if (wrap) wrap.hidden = true; }
   // Buy links sit inside clickable tiles (missing binder cards go to their pack): don't trigger the tile.
   document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".buy-links")) e.stopPropagation(); }, true);
   document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest(".buy-links")) e.stopPropagation(); }, true);
