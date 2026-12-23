@@ -1097,7 +1097,23 @@ const BASE_VARIANTS = [
 let baseVariant = (() => {
   try { return localStorage.getItem("ppo-base-variant") || "charizard"; } catch { return "charizard"; }
 })();
+/* Real booster-pack wrapper photos (Dec 23): one front-facing photo of the
+   actual sealed pack per set, bundled under assets/packs/. Base Set keeps its
+   three wrapper arts (Charizard / Blastoise / Venusaur). Sets with no real
+   booster wrapper (Promo Vault is a custom pack; McDonald's 2011-2019 cards
+   came loose in Happy Meals) use a labelled fallback wrapper in the same
+   folder. Southern Islands uses its real English Collection packaging. */
+const PACK_PHOTO_V = "20261223-realpacks";
+function packPhoto(set) {
+  let key = set.id;
+  if (set.id === "base1") {
+    const v = BASE_VARIANTS.find((x) => x.key === baseVariant) || BASE_VARIANTS[0];
+    key = v.key === "charizard" ? "base1" : "base1-" + v.key;
+  }
+  return "assets/packs/" + encodeURIComponent(key) + ".webp?v=" + PACK_PHOTO_V;
+}
 function packArt(set) {
+  // kept for tile tint colour
   if (set.id === "base1") {
     const v = BASE_VARIANTS.find((x) => x.key === baseVariant) || BASE_VARIANTS[0];
     return { image: v.image, name: v.name, foil: v.foil };
@@ -1106,30 +1122,7 @@ function packArt(set) {
   return { image: resolveImage(chase), fallback: IMAGE_FALLBACKS[chase.id] || null, name: chase.name, foil: null };
 }
 function packHTML(set, mini = false) {
-  const art = packArt(set);
-  const logo = set.logo ? `<img class="pack-logo" draggable="false" src="${esc(set.logo)}.webp" alt="${esc(set.name)} logo" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()">` : "";
-  const artFb = art.fallback ? sizedImage(art.fallback, mini ? "low" : "high") : null;
-  const artImg = art.image
-    ? `<div class="pack-art${["sv", "me"].includes(set.serie) ? " modern" : ""}"><img draggable="false" src="${esc(sizedImage(art.image, mini ? "low" : "high"))}" alt="${esc(art.name || set.name)} artwork" ${mini ? 'loading="lazy"' : ""}${artFb ? ` data-fb="${esc(artFb)}"` : ""} onerror="if(this.dataset.fb){this.src=this.dataset.fb;delete this.dataset.fb}else{this.remove()}"></div>` : "";
-  const symbol = set.symbol ? `<img class="pack-symbol" draggable="false" src="${esc(set.symbol)}.webp" alt="" ${mini ? 'loading="lazy"' : ""} onerror="this.remove()">` : "";
-  return `
-    ${artImg}
-    <div class="pack-tint"></div>
-    <div class="pack-band"></div>
-    <div class="pack-sheen"></div>
-    <div class="crinkle top"></div>
-    <div class="pack-inner">
-      <div class="pack-tcg"><span class="tcg-logo">Pokémon</span><span class="tcg-sub">TRADING CARD GAME</span></div>
-      ${logo}
-      ${set.logo ? "" : `<div class="pack-setname">${esc(set.name)}</div>`}
-      <div class="pack-bottom">
-        <span class="pack-age">6+</span>
-        <span class="pack-meta">${packSize(set)} ADDITIONAL GAME CARDS</span>
-        ${symbol}
-      </div>
-    </div>
-    <div class="crinkle bottom"></div>
-    <div class="pack-pillow"></div>`;
+  return '<img class="pack-photo' + (set.id === "si1" ? " contain" : "") + '" draggable="false" src="' + esc(packPhoto(set)) + '" alt="' + esc(set.name) + ' booster pack" decoding="async"' + (mini ? ' loading="lazy"' : "") + ">";
 }
 function packStyle(set) {
   const art = packArt(set);
@@ -2022,8 +2015,7 @@ async function checkSetComplete(set, mode) {
   renderBadgeShelf();
 }
 function badgeArt(set) {
-  const art = packArt(set);
-  return art.image ? sizedImage(art.image, "low") : (set.logo ? set.logo + ".webp" : "");
+  return packPhoto(set);
 }
 function badgeHTML(setId, cls = "") {
   const set = SETS.find((s) => s.id === setId);
