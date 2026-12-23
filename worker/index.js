@@ -297,15 +297,17 @@ function lbTier(rarity) {
   return 50;
 }
 const lbNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
-/* Market value of one held card: its saved price, with Common/Uncommon prices limited to a
-   realistic ceiling (reverse-holo "market" prices on old commons had hit $40-$90), and the
+/* Market value of one held card: its saved price (vetted against TCGplayer
+   market/mid when pulled — foil commons like Southern Islands reverse Mew
+   really are $695, so no rarity ceiling re-crushes them here; LBP.maxCard
+   and the plausibility caps below bound hand-edited saves), and the
    rarity-tier floor when the card has no market price. Digital Pocket cards get a small value. */
 function lbCardValue(c) {
   if (!c) return 0;
   const t = lbTier(c.rarity);
   if (isDigitalSetId(c.setId)) return pocketValue(t);
   const p = Number(c.price);
-  if (Number.isFinite(p) && p > 0) return Math.min(capLowRarity(p, c.rarity, c.setId, !!c.firstEdition), LBP.maxCard);
+  if (Number.isFinite(p) && p > 0) return Math.min(capLowRarity(p, c.rarity, c.setId, !!c.firstEdition, c.finish || "normal", true), LBP.maxCard);
   return unpricedFloor(t);
 }
 /* EARNINGS = net gain = (cash on hand + market value of Adventure cards held) - (starting cash + cash that

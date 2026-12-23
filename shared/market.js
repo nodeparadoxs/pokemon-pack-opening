@@ -119,9 +119,12 @@ export function cleanMarketCard(c) {
 }
 
 /* Extract a USD market price from a TCGdex card detail payload (the same
-   source the client prices pulls from). Finish-aware enough for a Wanted
-   valuation: prefers the plain/unlimited print, sanity-caps marketPrice
-   against midPrice, falls back to Cardmarket trend (EUR→USD). */
+   source the client prices pulls from). TCGplayer marketPrice for the exact
+   finish/edition is the price; the only clamp is the thin-listing outlier
+   rule (market > 3x its own mid and > $50 -> mid). Cardmarket is a fill
+   for when TCGplayer has no price, never a cap — its trend/trend-holo
+   fields don't split prints reliably (Southern Islands Mew: trend EUR1034
+   vs trend-holo EUR72 for the same reverse foil). */
 export function priceFromCardDetail(detail, finish = "normal", firstEdition = false) {
   if (!detail || typeof detail !== "object") return null;
   let vs = Array.isArray(detail.variants_detailed) ? detail.variants_detailed : [];
@@ -136,7 +139,13 @@ export function priceFromCardDetail(detail, finish = "normal", firstEdition = fa
     const pr = (v && v.pricing) || {};
     if (pr.cardmarket && cm == null) {
       const c = pr.cardmarket;
-      const trend = finish === "holo" ? (c["trend-holo"] ?? c.trend ?? c.avg) : (c.trend ?? c.avg);
+      /* Foil fill: whichever of trend/trend-holo actually describes the foil
+         product (they swap roles on foil-only prints). Plain fill: never
+         above the holo trend (thin plain trend on holo-only products). */
+      const trend = finish === "normal" && !firstEdition
+        ? (c["trend-holo"] > 0 && (c.trend ?? c.avg) != null
+            ? Math.min(c.trend ?? c.avg, c["trend-holo"]) : (c.trend ?? c.avg))
+        : Math.max(c.trend || 0, c["trend-holo"] || 0, c.avg || 0) || null;
       if (trend != null && Number(trend) > 0) cm = Number(trend) * 1.08;
     }
     if (price == null && pr.tcgplayer) {
@@ -144,14 +153,13 @@ export function priceFromCardDetail(detail, finish = "normal", firstEdition = fa
         const x = pr.tcgplayer[w];
         if (x && x.marketPrice != null && Number(x.marketPrice) > 0) {
           const mp = Number(x.marketPrice), mid = Number(x.midPrice) || 0;
-          price = mid > 0 && mp > 3 * mid ? mid : mp;
+          price = mid > 0 && mp > 3 * mid && mp > 50 ? mid : mp;
           break;
         }
       }
     }
   }
   if (price == null) price = cm;
-  else if (!firstEdition && cm != null && cm > 0 && price > cm * 1.6) price = Math.max(cm, price / 2);
   return price != null && price > 0 ? round2(price) : null;
 }
 

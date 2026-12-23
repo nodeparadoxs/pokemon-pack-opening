@@ -895,20 +895,16 @@ async function fetchCardsForSet(set) {
   cardsCache.set(set.id, all);
   return all;
 }
-/* Pure: TCGdex variants_detailed -> USD price for one pull (finish + print). Shared with the economy sim. */
+/* Pure: TCGdex variants_detailed -> USD price for one pull (finish + print). Shared with the economy sim.
+   TCGplayer marketPrice for the exact finish/edition IS the price (2026-12-23:
+   Southern Islands reverse Mew showed $8 vs $694.68 market; 1st Ed Jungle
+   Snorlax showed its $368 mid vs $560 market). Caps only catch thin/broken
+   data: market > 3x its own mid (and > $50) falls back to mid; a plain
+   common/uncommon with no corroboration gets a backstop ceiling. Foil
+   finishes and SI/LC/e-Card have no rarity ceiling — those markets are real.
+   Cardmarket fills gaps, never caps (its trend/trend-holo fields don't split
+   prints: SI Mew trend EUR1034 vs trend-holo EUR72, same reverse foil). */
 function priceFromVariants(variants, finish, firstEdition, vintageSet = false, rarity = null, setId = null) {
-  return capLowRarity(priceFromVariantsRaw(variants, finish, firstEdition, vintageSet), rarity, setId, firstEdition);
-}
-function priceFromVariantsRaw(variants, finish, firstEdition, vintageSet = false) {
-  /* Finish-strict + outlier-robust pricing (2026-12-14 economy audit):
-     a normal-finish pull never inherits the holofoil price (that made
-     every McDonald's card sell as a holo), TCGplayer marketPrice is
-     capped when it wildly exceeds its own mid price, and Cardmarket
-     trend (EUR->USD) caps scarce-listing blowouts and fills gaps. */
-  /* WOTC cards carry separate 1st Edition and Unlimited prices on TCGplayer
-     ("1st-edition-holofoil" / "unlimited-holofoil", "1st-edition" / "unlimited").
-     Each pull is priced by its own print and finish — an Unlimited non-holo
-     never picks up a 1st Edition or holo price. */
   const holo = finish === "holo";
   const want = firstEdition
     ? (holo ? ["1st-edition-holofoil", "1stEditionHolofoil"] : ["1st-edition", "1stEditionNormal"])
@@ -917,26 +913,29 @@ function priceFromVariantsRaw(variants, finish, firstEdition, vintageSet = false
     : ["unlimited", "normal"];
   const vintage = vintageSet || variants.some((v) => v.pricing && v.pricing.tcgplayer &&
     Object.keys(v.pricing.tcgplayer).some((k) => k.startsWith("unlimited") || k.startsWith("1st-edition")));
-  // Vintage raw copies swing on condition: take the lower of market and mid so a
-  // pack-fresh pull isn't valued at the best-condition sale.
-  const sane = (x) => (x.midPrice > 0 && (vintage ? x.marketPrice > x.midPrice : x.marketPrice > 3 * x.midPrice)) ? x.midPrice : x.marketPrice;
-  let price = null, cm = null;
+  let price = null, cm = null, corroborated = false;
   for (const v of variants) {
     const pr = v.pricing || {};
     if (pr.cardmarket && cm == null) { // first matching variant only — later rows can belong to other prints
       const c = pr.cardmarket;
-      // Non-holo: Cardmarket's plain trend is thin for holo-only products (a $3
+      // Plain fill: Cardmarket's plain trend is thin for holo-only products (a $3
       // McDonald's card trended at EUR107), so never let it exceed the holo trend.
+      // Foil fill: trend/trend-holo swap roles on foil-only prints; take the larger.
       const th = c["trend-holo"] > 0 ? c["trend-holo"] : null;
       const vcm = finish === "normal" && !firstEdition
         ? (th != null && (c.trend ?? c.avg) != null ? Math.min(c.trend ?? c.avg, th) : (c.trend ?? c.avg))
-        : (c["trend-holo"] ?? c["avg-holo"] ?? c.trend ?? c.avg);
+        : (Math.max(c.trend || 0, c["trend-holo"] || 0, c.avg || 0) || null);
       if (vcm != null) cm = vcm * 1.08;
     }
     if (price == null && pr.tcgplayer) {
       for (const w of want) {
         const x = pr.tcgplayer[w];
-        if (x && x.marketPrice != null) { price = sane(x); break; }
+        if (x && x.marketPrice != null && x.marketPrice > 0) {
+          const mp = x.marketPrice, mid = x.midPrice || 0;
+          price = mid > 0 && mp > 3 * mid && mp > 50 ? mid : mp;
+          corroborated = mid >= 0.5 * mp || (x.lowPrice > 0 && x.lowPrice >= 0.4 * mp);
+          break;
+        }
       }
     }
   }
@@ -946,37 +945,40 @@ function priceFromVariantsRaw(variants, finish, firstEdition, vintageSet = false
     for (const v of variants) { const t = v.pricing && v.pricing.tcgplayer; const x = t && (firstEdition ? t["1st-edition-holofoil"] : (t["unlimited-holofoil"] || t.holofoil)); if (x && x.marketPrice > 0) { holoCap = x.marketPrice; break; } }
     if (holoCap != null && price > holoCap) price = holoCap;
   }
-  // Cardmarket doesn't split 1st Edition from Unlimited, so it only caps/fills Unlimited.
-  if (!firstEdition && price != null && cm > 0 && price > 4 * cm) price = Math.round(cm * 1.5 * 100) / 100;
+  if (price != null && cm > 0 && cm >= 0.4 * price) corroborated = true;
+  // Cardmarket doesn't split 1st Edition from Unlimited, so it only fills Unlimited.
   if (price == null && cm > 0 && !(vintage && firstEdition)) price = Math.round(cm * 100) / 100;
-  return price;
+  return capLowRarity(price, rarity, setId, firstEdition, finish, corroborated);
 }
-/* Common/Uncommon ceilings (mirrors shared/pricing.js, which the leaderboard uses). Reverse-holo
-   "market" prices for old commons are thin and had inflated EX-era commons to $40-$90. */
+/* Backstop ceilings (mirrors shared/pricing.js, which the leaderboard uses):
+   only uncorroborated normal-finish commons/uncommons; foils and SI/LC/e-Card exempt. */
 const VINTAGE_SET_RE = /^(base|gym|neo|si|lc|ecard)\d*$/;
+const CEILING_EXEMPT_SET_RE = /^(si|lc|ecard)\d*$/;
 function lowRarityKind(rarity) {
   const r = String(rarity || "").toLowerCase().trim();
   if (r === "common" || r === "one diamond") return "common";
   if (r === "uncommon" || r === "two diamond") return "uncommon";
   return null;
 }
-function rarityCeiling(rarity, setId, firstEdition) {
+function rarityCeiling(rarity, setId, firstEdition, finish = "normal") {
   const k = lowRarityKind(rarity);
   if (!k) return Infinity;
+  if (finish === "reverse" || finish === "holo") return Infinity;
+  if (CEILING_EXEMPT_SET_RE.test(String(setId || ""))) return Infinity;
   const vint = VINTAGE_SET_RE.test(String(setId || ""));
-  let cap = k === "common" ? (vint ? 8 : 3) : (vint ? 12 : 5);
-  if (firstEdition) cap *= 3;
+  let cap = k === "common" ? (vint ? 25 : 3) : (vint ? 40 : 5);
+  if (firstEdition) cap *= 4;
   return cap;
 }
-function capLowRarity(price, rarity, setId, firstEdition) {
-  if (price == null) return price;
-  const c = rarityCeiling(rarity, setId, firstEdition);
+function capLowRarity(price, rarity, setId, firstEdition, finish = "normal", corroborated = false) {
+  if (price == null || corroborated) return price;
+  const c = rarityCeiling(rarity, setId, firstEdition, finish);
   return price > c ? c : price;
 }
 const isVintageSetId = (id) => /^(base|gym|neo|si|lc|ecard)\d*$/.test(String(id || ""));
 async function fetchPrice(card, finish, firstEdition) {
   if (!card || card.setId === undefined) return null;
-  const key = card.id + "|" + (finish || "normal") + (firstEdition ? "|1st" : "") + "|v5";
+  const key = card.id + "|" + (finish || "normal") + (firstEdition ? "|1st" : "") + "|v6";
   const cached = priceCache[key];
   if (cached && Date.now() - cached.ts < PRICE_TTL) return cached.price;
   try {
@@ -3029,7 +3031,7 @@ function renderAdventureCollection() {
    Re-prices stored vintage + promo-era cards with the corrected rules. */
 const REPRICE_SERIES = new Set(["base", "gym", "neo", "lc", "ecard", "ex", "pop", "mc", "dp", "pl", "hgss", "col"]);
 async function repriceStoredCards() {
-  const FLAG = "ppo-reprice-v4";
+  const FLAG = "ppo-reprice-v5"; // v5: market-accurate pricing (no foil rarity ceiling, no vintage mid substitution)
   try { if (localStorage.getItem(FLAG)) return; } catch { return; }
   const serieOf = (setId) => { const st = SETS.find((x) => x.id === setId) || SETS.find((x) => (x.subs || []).includes(setId)); return st && st.serie; };
   const jobs = [];
@@ -3051,25 +3053,6 @@ async function repriceStoredCards() {
     saveAdventure(); saveCollection(); updateStatsChip();
   }
   try { localStorage.setItem(FLAG, "1"); } catch { /* ignore */ }
-}
-/* One-time, offline pass: apply the Common/Uncommon ceilings to prices already saved on cards
-   (Hidden Legends commons at $40-$90 and similar) in Adventure cards, pull history and the binder. */
-function capStoredPrices() {
-  // idempotent and cheap, so it runs on every load (a cloud save loaded after sign-in gets it too)
-  let changed = 0;
-  const cappedNow = {};
-  const fix = (o, fe) => {
-    if (!o || o.price == null) return;
-    const c = capLowRarity(o.price, o.rarity, o.setId, fe);
-    if (c !== o.price) { o.price = c; changed++; cappedNow[o.name] = Math.max(cappedNow[o.name] || 0, c); }
-  };
-  for (const c of adventure.cards) fix(c, c.firstEdition);
-  for (const p of collection.pulls) fix(p, p.firstEdition);
-  for (const o of Object.values(collection.owned)) fix(o, false);
-  if (adventure.bestPull && cappedNow[adventure.bestPull.name] != null) {
-    adventure.bestPull.price = Math.min(adventure.bestPull.price, cappedNow[adventure.bestPull.name]);
-  }
-  if (changed) { saveAdventure(); saveCollection(); }
 }
 /* Favorites are locked: a ♥ card (by card id) never goes in a bulk sale. */
 function isLocked(c) { return !!(adventure.favs && c && adventure.favs[c.id]); }
@@ -3560,7 +3543,7 @@ async function init() {
     const [res, fbRes, psRes] = await Promise.all([
       fetch("data/sets.json?v=20261214-fix12"),
       fetch("data/image-fallbacks.json?v=20261214-fix12").catch(() => null),
-      fetch("data/pack-stats.json?v=20261223-guarantees").catch(() => null),
+      fetch("data/pack-stats.json?v=20261223-pricing").catch(() => null),
     ]);
     if (psRes && psRes.ok) { try { PACK_STATS = await psRes.json(); } catch { PACK_STATS = {}; } }
     if (!res.ok) throw new Error("sets.json " + res.status);
@@ -3575,7 +3558,6 @@ async function init() {
     console.error(err);
     return;
   }
-  capStoredPrices();
   $("#brand-sub").textContent = `${SETS.length} boosters · Base Set → Mega Evolution`;
   const ownedPocket = DIGITAL_SETS.filter((s) => Object.values(collection.owned).some((o) => o.setId === s.id) || adventure.cards.some((c) => c.setId === s.id));
   $("#binder-set").innerHTML = SETS.map((s) => `<option value="${esc(s.id)}">${esc(s.name)} (${esc((s.release || "").slice(0, 4))})</option>`).join("") +
