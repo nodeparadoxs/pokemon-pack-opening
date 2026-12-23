@@ -7,6 +7,83 @@ export const ARCADE_EPOCH = "2026-12-23";
 export const GAME_IDS = ["wordle", "shard", "blur", "zoom", "silhouette",
   "price", "dex", "type", "evolution"];
 
+/* ---------- generations (151 / 151+ selector) ---------- */
+export const GEN_RANGES = [[1,151],[152,251],[252,386],[387,493],[494,649],
+  [650,721],[722,809],[810,905],[906,1025]];
+export const GEN_ICONS = [25, 249, 384, 448, 571, 658, 724, 812, 906]; // Pikachu, Lugia, Rayquaza, Lucario, Zoroark, Greninja, Rowlet, Cinderace, Sprigatito
+export const ALL_GENS = [1,2,3,4,5,6,7,8,9];
+export function genOfDex(dex) {
+  for (let g = 0; g < 9; g++) if (dex >= GEN_RANGES[g][0] && dex <= GEN_RANGES[g][1]) return g + 1;
+  return 9;
+}
+export function normalizeGens(gens) {
+  const set = [...new Set((gens || []).map(Number).filter((g) => g >= 1 && g <= 9))].sort((a,b)=>a-b);
+  return set.length ? set : [...ALL_GENS];
+}
+export const genSig = (gens) => normalizeGens(gens).join("-");
+/* species [[name,[types]]] -> [{name,types,dex,gen}] filtered to gens */
+export function speciesInGens(species, gens) {
+  const set = new Set(normalizeGens(gens));
+  const out = [];
+  species.forEach(([name, types], i) => {
+    const dex = i + 1, gen = genOfDex(dex);
+    if (set.has(gen)) out.push({ name, types: types || [], dex, gen });
+  });
+  return out;
+}
+export function artworkUrl(dex, variant = "official") {
+  const base = "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon";
+  switch (variant) {
+    case "home": return `${base}/other/home/${dex}.png`;
+    case "official-shiny": return `${base}/other/official-artwork/shiny/${dex}.png`;
+    case "home-shiny": return `${base}/other/home/shiny/${dex}.png`;
+    case "dream": return `${base}/other/dream-world/${dex}.svg`;
+    case "sprite": return `${base}/${dex}.png`;
+    case "sprite-shiny": return `${base}/shiny/${dex}.png`;
+    default: return `${base}/other/official-artwork/${dex}.png`;
+  }
+}
+export const ART_VARIANTS = ["official", "home", "official-shiny", "home-shiny", "dream", "sprite", "sprite-shiny"];
+export function variantsForDex(dex) {
+  return ART_VARIANTS.filter((v) => v !== "dream" || dex <= 649);
+}
+/* Art-only puzzle: species artwork (never a card). When the selected
+   species pool is <365 (e.g. 151-only), schedule over species x artwork
+   variants so 365 consecutive days are still distinct puzzles. */
+export function artPuzzleFor(gameId, dayIndex, pool, sig = "all") {
+  if (!pool.length) return null;
+  let tuples;
+  if (pool.length >= 365) tuples = pool.map((sp) => ({ ...sp, variant: "official" }));
+  else {
+    tuples = [];
+    for (const sp of pool) for (const variant of variantsForDex(sp.dex)) tuples.push({ ...sp, variant });
+  }
+  const perm = permutation(`arcade:${gameId}:${sig}`, tuples.length);
+  const t = tuples[perm[((dayIndex % tuples.length) + tuples.length) % tuples.length]];
+  return { ...t, art: artworkUrl(t.dex, t.variant) };
+}
+export function nextGameId(gameIds, doneIds, currentId) {
+  const done = new Set(doneIds || []);
+  const start = gameIds.indexOf(currentId);
+  for (let i = 1; i <= gameIds.length; i++) {
+    const id = gameIds[(start + i) % gameIds.length];
+    if (id !== currentId && !done.has(id)) return id;
+  }
+  return null;
+}
+/* Shard motion: convergence toward place + continuous drift/orbit that
+   never fully stops until solved (amplitude shrinks as shards settle). */
+export function shardOffset(tile, elapsedMs, convergence, done = false) {
+  const k = done ? 0 : 1 - convergence;
+  const t = elapsedMs / 1000;
+  const amp = done ? 0 : 3 + 14 * k;
+  return {
+    dx: tile.dx * k + Math.sin(t * tile.speed + tile.phase) * amp,
+    dy: tile.dy * k + Math.cos(t * tile.speed * 0.83 + tile.phase * 1.7) * amp,
+    rot: done ? 0 : tile.rot * k + Math.sin(t * tile.speed * 0.6 + tile.phase) * (2 + 7 * k),
+  };
+}
+
 /* ---------- Eastern day / midnight reset ---------- */
 export function easternDayKey(date = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
@@ -90,8 +167,19 @@ export function scoreWordle(guess, answer) {
   }
   return out;
 }
-export function wordleAnswerFor(dayIndex, answers) {
-  return answers[scheduledIndex("wordle", dayIndex, answers.length)];
+/* answers: [[word, gen], ...] (gen 0 = timeless lore) or legacy strings.
+   Eligible: timeless + answers from selected generations. */
+export function wordlePool(answers, gens) {
+  const set = new Set(normalizeGens(gens));
+  return answers
+    .map((a) => Array.isArray(a) ? a : [a, 0])
+    .filter(([, g]) => !g || set.has(g))
+    .map(([w]) => w);
+}
+export function wordleAnswerFor(dayIndex, answers, gens = ALL_GENS, sig = null) {
+  const pool = wordlePool(answers, gens);
+  const perm = permutation("arcade:wordle:" + (sig || genSig(gens)), pool.length);
+  return pool[perm[((dayIndex % pool.length) + pool.length) % pool.length]];
 }
 
 /* ---------- name guessing / autocomplete ---------- */
@@ -120,9 +208,11 @@ export function autocompleteSpecies(query, species, limit = 8) {
   const q = normalizeName(query);
   if (!q) return [];
   const prefix = [], contains = [];
-  species.forEach(([name, types], i) => {
+  species.forEach((sp, i) => {
+    const name = Array.isArray(sp) ? sp[0] : sp.name;
+    const types = Array.isArray(sp) ? sp[1] : sp.types;
     const n = normalizeName(name);
-    const entry = { name, dex: i + 1, types: types || [] };
+    const entry = { name, dex: Array.isArray(sp) ? i + 1 : sp.dex, types: types || [] };
     if (n.startsWith(q)) prefix.push(entry);
     else if (n.includes(q)) contains.push(entry);
   });
@@ -186,15 +276,20 @@ export function cardFor(gameId, dayIndex, cards) {
 /* ---------- Price Duel ----------
    5 rounds/day; pair schedule walks a seeded permutation of priced cards
    with stride so pairs don't repeat within the year. */
-export function priceRoundsFor(dayIndex, cards, rounds = 5) {
-  const priced = cards.filter((c) => c[5] > 0);
-  const perm = permutation("arcade:price", priced.length);
-  const out = [];
-  for (let r = 0; r < rounds; r++) {
-    const a = perm[((dayIndex * rounds * 2 + r * 2) % priced.length + priced.length) % priced.length];
-    let b = perm[((dayIndex * rounds * 2 + r * 2 + 1) % priced.length + priced.length) % priced.length];
-    if (priced[a][5] === priced[b][5]) b = perm[(b + 7) % priced.length];
-    out.push([priced[a], priced[b]]);
+export function priceRoundsFor(dayIndex, cards, rounds = 5, sig = "all") {
+  const priced = cards.filter((c) => (c[5] || 0) > 0);
+  if (priced.length < 2) return [];
+  const rand = rng(hashStr(`arcade:price:${sig}:${dayIndex}`));
+  const out = [], usedPairs = new Set();
+  let guard = 0;
+  while (out.length < rounds && guard++ < 500) {
+    const a = priced[Math.floor(rand() * priced.length)];
+    const b = priced[Math.floor(rand() * priced.length)];
+    if (a === b || a[5] === b[5]) continue;
+    const key = [a[0], b[0]].sort().join("|");
+    if (usedPairs.has(key)) continue;
+    usedPairs.add(key);
+    out.push([a, b]);
   }
   return out;
 }
@@ -203,6 +298,21 @@ export function priceRoundsFor(dayIndex, cards, rounds = 5) {
 export function dexFor(dayIndex, species) {
   const idx = scheduledIndex("dex", dayIndex, species.length);
   return { dex: idx + 1, name: species[idx][0], types: species[idx][1] || [] };
+}
+/* Gen-filtered dex puzzle. Clue modes keep 365 distinct days even for
+   151-only: name+types / name only / artwork+types (no name). */
+export const DEX_MODES = ["name-types", "name", "art-types", "art", "art-shiny", "silhouette"];
+export function dexPuzzleFor(dayIndex, pool, sig = "all") {
+  if (!pool.length) return null;
+  let tuples;
+  if (pool.length >= 365) tuples = pool.map((sp) => ({ ...sp, mode: "name-types" }));
+  else {
+    tuples = [];
+    for (const sp of pool) for (const mode of DEX_MODES) tuples.push({ ...sp, mode });
+  }
+  const perm = permutation("arcade:dex:" + sig, tuples.length);
+  const t = tuples[perm[((dayIndex % tuples.length) + tuples.length) % tuples.length]];
+  return { ...t, art: artworkUrl(t.dex, t.mode === "art-shiny" ? "official-shiny" : "official") };
 }
 export function dexHint(guess, target) {
   if (guess === target) return "correct";
@@ -265,20 +375,62 @@ export function typeQuestions() {
   return qs;
 }
 let _typeQs = null;
-export function typeRoundsFor(dayIndex, rounds = 5) {
+export const TYPE_INTRO_GEN = { dark: 2, steel: 2, fairy: 6 };
+export function typesForGens(gens) {
+  const max = Math.max(...normalizeGens(gens));
+  return TYPES.filter((t) => (TYPE_INTRO_GEN[t] || 1) <= max);
+}
+export function typeRoundsFor(dayIndex, rounds = 5, gens = ALL_GENS, sig = null, pool = null) {
+  const allowed = typesForGens(gens);
+  const seedSig = sig || genSig(gens);
+  // Species-defender questions when a gen pool is known: "which type is
+  // super-effective against Pikachu?" — 365 distinct days even Gen1-only,
+  // where the raw type-combo space is small.
+  if (pool && pool.length) {
+    const rand = rng(hashStr(`arcade:type:${seedSig}:${dayIndex}`));
+    const perm = permutation("arcade:type-sp:" + seedSig, pool.length);
+    const out = [], used = new Set();
+    let guard = 0;
+    while (out.length < rounds && guard++ < 1000) {
+      const sp = pool[perm[Math.floor(rand() * pool.length)]];
+      const def = sp.types.filter((t) => allowed.includes(t));
+      if (!def.length) continue;
+      const okFor = (ask) => (t) => { const m = typeMultiplier(t, def);
+        return ask === "super" ? m > 1 : ask === "immune" ? m === 0 : (m < 1 && m > 0); };
+      const asks = ["super", "immune", "resisted"].filter((ask) => allowed.some(okFor(ask)));
+      if (!asks.length) continue;
+      const ask = asks[Math.floor(rand() * asks.length)];
+      const ok = okFor(ask);
+      const correct = allowed.filter(ok);
+      const atk = correct[Math.floor(rand() * correct.length)];
+      const key = sp.dex + ":" + ask + ":" + atk;
+      if (used.has(key)) continue;
+      used.add(key);
+      const wrong = allowed.filter((t) => t !== atk && !ok(t));
+      const opts = [atk];
+      while (opts.length < 4 && wrong.length) opts.push(wrong.splice(Math.floor(rand() * wrong.length), 1)[0]);
+      for (let i = opts.length - 1; i > 0; i--) {
+        const j = Math.floor(rand() * (i + 1));
+        [opts[i], opts[j]] = [opts[j], opts[i]];
+      }
+      out.push({ atk, def, ask, mult: typeMultiplier(atk, def), options: opts, species: sp.name, dex: sp.dex });
+    }
+    if (out.length === rounds) return out;
+  }
   if (!_typeQs) _typeQs = typeQuestions();
-  const perm = permutation("arcade:type", _typeQs.length);
+  const allowedSet = new Set(allowed);
+  const qs = _typeQs.filter((q) => allowedSet.has(q.atk) && q.def.every((d) => allowedSet.has(d)));
+  const perm = permutation("arcade:type:" + seedSig, qs.length);
   const out = [];
   for (let r = 0; r < rounds; r++) {
-    const idx = perm[(((dayIndex * rounds + r) % _typeQs.length) + _typeQs.length) % _typeQs.length];
-    const q = _typeQs[idx];
-    // 4 options: correct attacker + 3 seeded distractors that don't also satisfy
-    const rand = rng(hashStr(`arcade:type-opts:${dayIndex}:${r}`));
+    const idx = perm[(((dayIndex * rounds + r) % qs.length) + qs.length) % qs.length];
+    const q = qs[idx];
+    const rand = rng(hashStr(`arcade:type-opts:${seedSig}:${dayIndex}:${r}`));
     const ok = (t) => {
       const m = typeMultiplier(t, q.def);
       return q.ask === "super" ? m > 1 : q.ask === "immune" ? m === 0 : (m < 1 && m > 0);
     };
-    const wrong = TYPES.filter((t) => t !== q.atk && !ok(t));
+    const wrong = allowed.filter((t) => t !== q.atk && !ok(t));
     const opts = [q.atk];
     while (opts.length < 4 && wrong.length) opts.push(wrong.splice(Math.floor(rand() * wrong.length), 1)[0]);
     for (let i = opts.length - 1; i > 0; i--) {
@@ -290,22 +442,35 @@ export function typeRoundsFor(dayIndex, rounds = 5) {
   return out;
 }
 
+
 /* ---------- Evolution Order ----------
    Puzzle space: chain x variant (order / next / prev / missing-middle),
    permuted so no puzzle repeats within the year. */
 export function evolutionPuzzles(chains) {
   const out = [];
+  // enough order-shuffle variants that even a single-gen chain pool
+  // (e.g. Gen 6) schedules 365 distinct daily puzzles
+  const shuffles = Math.max(1, Math.ceil(365 / Math.max(1, chains.length)));
   chains.forEach((chain, ci) => {
-    out.push({ chain: ci, variant: "order" });
+    for (let sh = 0; sh < shuffles; sh++) out.push({ chain: ci, variant: "order", shuffle: sh });
+    out.push({ chain: ci, variant: "first", at: 0 });
+    out.push({ chain: ci, variant: "last", at: chain.length - 1 });
     for (let i = 0; i < chain.length - 1; i++) out.push({ chain: ci, variant: "next", at: i });
     for (let i = 1; i < chain.length; i++) out.push({ chain: ci, variant: "prev", at: i });
     if (chain.length >= 3) out.push({ chain: ci, variant: "middle", at: 1 });
   });
   return out;
 }
-export function evolutionFor(dayIndex, chains) {
+export function chainsInGens(chains, species, gens) {
+  const dexOf = new Map(species.map((sp, i) => [Array.isArray(sp) ? sp[0] : sp.name,
+    Array.isArray(sp) ? i + 1 : sp.dex]));
+  const set = new Set(normalizeGens(gens));
+  return chains.filter((chain) => chain.every((n) => dexOf.has(n) && set.has(genOfDex(dexOf.get(n)))));
+}
+export function evolutionFor(dayIndex, chains, sig = "all") {
   const puzzles = evolutionPuzzles(chains);
-  const p = puzzles[scheduledIndex("evolution", dayIndex, puzzles.length)];
+  const perm = permutation("arcade:evolution:" + sig, puzzles.length);
+  const p = puzzles[perm[((dayIndex % puzzles.length) + puzzles.length) % puzzles.length]];
   return { ...p, names: chains[p.chain] };
 }
 
@@ -344,5 +509,9 @@ if (typeof globalThis !== "undefined" && typeof window !== "undefined") {
     shardConvergence, IMAGE_GAMES, cardFor, priceRoundsFor, dexFor, dexHint,
     TYPES, TYPE_CHART, typeMultiplier, typeQuestions, typeRoundsFor,
     evolutionPuzzles, evolutionFor, applyResult, liveStreak,
+    GEN_RANGES, GEN_ICONS, ALL_GENS, genOfDex, normalizeGens, genSig,
+    speciesInGens, artworkUrl, ART_VARIANTS, variantsForDex, artPuzzleFor,
+    nextGameId, shardOffset, wordlePool, DEX_MODES, dexPuzzleFor,
+    TYPE_INTRO_GEN, typesForGens, chainsInGens,
   };
 }

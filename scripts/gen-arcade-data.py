@@ -4,8 +4,11 @@
 Sources: PokeAPI (species/types/moves/abilities/items/berries/natures/regions),
 TCGdex GraphQL (card pool with rarity + images), dwyl/english-words (Wordle
 guess dictionary). Outputs:
-  data/wordle.json       {answers: 365+ unique 5-letter Pokemon-lore words,
-                          guesses: space-joined valid 5-letter guesses}
+  data/wordle.json       {answers: [[word, gen], ...] unique 5-letter
+                          Pokemon-lore words (gen 0 = timeless lore, so any
+                          gen selection still has 365+ daily answers;
+                          1-9 = that generation), guesses: space-joined
+                          valid 5-letter guesses}
   data/arcade-data.json  {epoch, species: [[name, [types]], ...] x1025,
                           cards: [[id, name, species, image, setId, price], ...]
                           1460+ distinct cards (365 each for shard/blur/
@@ -133,28 +136,97 @@ CYCLONE TORNADO VORTEX AMP WATT EAST WEST
 """.split()
 
 
+# Extra timeless (gen 0) lore, added so the gen-0 pool alone clears 365:
+# any single-gen selection (gen 0 + that gen) then has 365+ daily answers.
+# Terrain/habitats, weather/sky, anatomy, battle actions, TCG/collecting,
+# items, colours/materials, food, plants, anime/trainer classes, creatures
+# Pokemon are based on, and franchise concepts. All exactly 5 letters.
+LORE_EXTRA = """
+ABYSS ALTAR ATOLL BROOK CANAL CHASM COAST DUNES GLADE HAVEN INLET LEDGE
+LODGE MANOR MARSH PLAZA SHOAL SHORE SWAMP TIDES TRAIL
+ASHEN CHILL FIERY FLARE LUNAR NIGHT ORBIT OZONE RAINY SLEET SNOWY SOLAR
+STEAM TIDAL
+BELLY BONES CHEEK CLAWS FANGS GILLS HEART HORNS SKULL SNOUT SPOTS TALON
+TEETH TUSKS
+BRAWL CATCH CLASH CRASH EVADE FAINT FIGHT GLEAM SCOUT SLEEP SLIDE SPEED
+SPRAY STEAL SWEEP THROW TRACK TRADE
+ALBUM CARDS COINS DECKS GRADE GRAIL HOBBY PRICE PRINT SHELF STACK
+ACORN BALLS BATON BELLS BERRY BRUSH CHAIN HERBS PHOTO PLATE PLUSH RAZOR
+RUNES SEEDS SHARD SHOES SPOON TONIC TOOTH TORCH
+AZURE BLOND CREAM LILAC OLIVE PEACH RUSTY SLATE TOPAZ
+CHILI FRUIT JELLY JUICE LEMON MANGO MAPLE SUSHI SWEET SYRUP TOAST
+CEDAR FLORA FUNGI HOLLY LOTUS SPRIG THORN
+ANIME BUDDY ELDER GRUNT HIKER NINJA QUEEN RIDER TUTOR
+COBRA EAGLE OTTER PANDA SHARK SNAKE TAPIR TIGER WHALE
+BOOST COMBO DEITY EVENT LUCKY MAGIC MIGHT PARTY POWER QUEST RELIC SQUAD
+TOTEM TRIAL TRIBE TRUTH UNITE VALOR WORLD WRATH
+""".split()
+
+# Generation tags: species by dex range, regions and known trainers by debut
+# gen; everything else (moves/abilities/items/berries/natures/types and the
+# curated lore above) is timeless gen 0. Non-5-letter names are listed for
+# completeness and simply never match an answer word.
+DEX_GEN = [(151, 1), (251, 2), (386, 3), (493, 4), (649, 5), (721, 6),
+           (809, 7), (905, 8), (1025, 9)]
+REGION_GEN = {"KANTO": 1, "JOHTO": 2, "HOENN": 3, "SINNOH": 4, "UNOVA": 5,
+              "KALOS": 6, "ALOLA": 7, "GALAR": 8, "HISUI": 8, "PALDEA": 9}
+TRAINER_GEN = {}
+for _gen, _names in [
+        (1, "ASH GARY BROCK MISTY ERIKA LANCE BRUNO GREEN JAMES MONDO"),
+        (2, "GOLDY SILVER BUTCH TRACEY"),
+        (3, "MAY"),
+        (4, "DAWN BARRY"),
+        (5, "HILDA NATE ROSA IRIS CILAN"),
+        (6, "CALEM SERENA CLEMONT"),
+        (7, "ELIO LIKO"),
+        (8, "HOP MARNIE BEDE LEON SONIA NESSA MILO KABU BEA OPAL PIERS CHLOE"),
+        (9, "ARVEN PENNY IONO LARRY RYME TULIP POPPY GEETA RIKA MELA ERI")]:
+    for _name in _names.split():
+        TRAINER_GEN[_name] = _gen
+
+
+def gen_of(word, species_gen):
+    if word in species_gen:
+        return species_gen[word]
+    if word in REGION_GEN:
+        return REGION_GEN[word]
+    return TRAINER_GEN.get(word, 0)
+
+
 def fetch_wordle(slugs):
+    species_gen = {}
+    for i, s in enumerate(slugs, 1):
+        if re.fullmatch(r"[a-z]{5}", s):
+            species_gen[s.upper()] = next(g for hi, g in DEX_GEN if i <= hi)
     words = {w for w in LORE if re.fullmatch(r"[A-Z]{5}", w)}
-    words |= {s.upper() for s in slugs if re.fullmatch(r"[a-z]{5}", s)}
+    words |= set(species_gen)
     for ep in ["move", "ability", "item", "berry", "nature", "region", "type"]:
         d = get(f"https://pokeapi.co/api/v2/{ep}?limit=2500")
         for r in d["results"]:
             if re.fullmatch(r"[a-z]{5}", r["name"]):
                 words.add(r["name"].upper())
     # berries are lore but obscure; keep them, they are real answers.
-    answers = sorted(words)
-    rng = random.Random(20261223)
-    rng.shuffle(answers)
-    assert len(answers) >= 365, f"only {len(answers)} lore answers"
-    answers = answers[:400]  # 400 days before wrap
+    # Base pool keeps its original seeded order; the timeless extra lore is
+    # appended in its own seeded order so existing daily answers don't move.
+    base = sorted(words)
+    random.Random(20261223).shuffle(base)
+    extra = sorted({w for w in LORE_EXTRA if re.fullmatch(r"[A-Z]{5}", w)}
+                   - words)
+    random.Random(20261224).shuffle(extra)
+    answers = [[w, gen_of(w, species_gen)] for w in base + extra]
+    assert len({w for w, _ in answers}) == len(answers), "duplicate answers"
+    gen0 = sum(1 for _, g in answers if g == 0)
+    assert gen0 >= 365, f"only {gen0} timeless (gen 0) answers"
+    for gen in range(1, 10):
+        pool = gen0 + sum(1 for _, g in answers if g == gen)
+        assert pool >= 365, f"gen {gen} pool only {pool}"
     # guess dictionary: english words + all lore/species 5-letter terms
     req = urllib.request.Request(
         "https://raw.githubusercontent.com/dwyl/english-words/master/words_alpha.txt",
         headers={"User-Agent": "ppo-arcade-gen"})
     text = urllib.request.urlopen(req, timeout=60).read().decode()
     guesses = {w.upper() for w in text.split() if re.fullmatch(r"[a-z]{5}", w)}
-    guesses |= set(answers) | words
-    guesses |= {s.upper() for s in slugs if re.fullmatch(r"[a-z]{5}", s)}
+    guesses |= {w for w, _ in answers} | words
     return {"answers": answers, "guesses": " ".join(sorted(guesses))}
 
 

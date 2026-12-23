@@ -8,9 +8,9 @@ const Arcade = (() => {
   const LS = "ppo-arcade-v1";
   const GAMES = [
     { id: "wordle", icon: "🟩", name: "PokéWordle", blurb: "5-letter Pokémon lore word, 6 guesses" },
-    { id: "shard", icon: "🧩", name: "Shard Assemble", blurb: "Card shards drift together — who's that Pokémon?" },
-    { id: "blur", icon: "🌫️", name: "Blur Guess", blurb: "Blurry card clears a step per guess" },
-    { id: "zoom", icon: "🔍", name: "Zoom Guess", blurb: "Extreme close-up (never the face) zooms out per guess" },
+    { id: "shard", icon: "🧩", name: "Shard Assemble", blurb: "Artwork shards keep moving — who's that Pokémon?" },
+    { id: "blur", icon: "🌫️", name: "Blur Guess", blurb: "Blurry artwork clears a step per guess" },
+    { id: "zoom", icon: "🔍", name: "Zoom Guess", blurb: "Extreme artwork close-up (never the face) zooms out per guess" },
     { id: "silhouette", icon: "👤", name: "Silhouette", blurb: "Who's that Pokémon, blacked out" },
     { id: "price", icon: "💸", name: "Price Duel", blurb: "Which card is worth more? 5 rounds" },
     { id: "dex", icon: "🔢", name: "Pokédex Number", blurb: "Guess the dex # — higher or lower, 7 tries" },
@@ -26,9 +26,9 @@ const Arcade = (() => {
   let state = (() => {
     try {
       const s = JSON.parse(localStorage.getItem(LS) || "null");
-      if (s && typeof s === "object") return { days: s.days || {}, stats: s.stats || {}, xp: s.xp || {} };
+      if (s && typeof s === "object") return { days: s.days || {}, stats: s.stats || {}, xp: s.xp || {}, gens: A.normalizeGens(s.gens) };
     } catch { /* fresh */ }
-    return { days: {}, stats: {}, xp: {} };
+    return { days: {}, stats: {}, xp: {}, gens: [...A.ALL_GENS] };
   })();
   function save() {
     // prune day states older than 14 days; stats/streaks persist forever
@@ -37,10 +37,17 @@ const Arcade = (() => {
     for (const k of Object.keys(state.xp)) if (k < cutoff) delete state.xp[k];
     try { localStorage.setItem(LS, JSON.stringify(state)); } catch { /* full */ }
   }
+  const sig = () => A.genSig(state.gens);
+  const pool = () => A.speciesInGens(data.species, state.gens);
   function dayState(gameId, init) {
     const day = state.days[todayKey] || (state.days[todayKey] = {});
-    if (!day[gameId]) day[gameId] = init();
-    return day[gameId];
+    const key = sig() + ":" + gameId; // changing gens re-derives today's puzzle
+    if (!day[key]) day[key] = init();
+    return day[key];
+  }
+  function todayState(gameId) {
+    const day = state.days[todayKey] || {};
+    return day[sig() + ":" + gameId] || null;
   }
   function stats(gameId) { return state.stats[gameId] || { played: 0, won: 0, streak: 0, best: 0, lastDay: null, lastWonDay: null }; }
   function finish(gameId, st, won, xp) {
@@ -74,21 +81,22 @@ const Arcade = (() => {
     /\.(?:jpe?g|png|webp)(?:\?.*)?$/i.test(card[3]) ? card[3] : `${card[3]}/${size}.webp`;
 
   /* ---------- Charizard streak ---------- */
-  // Base Charizard art cropped toward the tail flame; streak number sits
-  // in the flame. Grey ember at 0, glow grows with the streak.
+  // Charizard official artwork; streak number sits in a flame badge at
+  // the tail. Grey ember at 0, glow grows with the streak.
   function streakHTML(gameId, big = false) {
     const n = A.liveStreak(stats(gameId), todayKey);
     const glow = Math.min(1, n / 10);
     return `<span class="arc-streak${big ? " big" : ""}${n ? "" : " cold"}" style="--flame:${glow}"
       title="${n ? n + "-day streak" : "No streak — win today to light the flame"}"
-      aria-label="${n} day streak"><span class="arc-zard" aria-hidden="true"></span><span class="arc-flame-num">${n}</span></span>`;
+      aria-label="${n} day streak"><img class="arc-zard" src="${A.artworkUrl(6)}" alt="" aria-hidden="true"><span class="arc-flame-num">${n}</span></span>`;
   }
   function totalStreak() {
     // days in a row with at least one arcade win (any game)
     let n = 0, key = todayKey;
     const wonOn = (k) => GAMES.some((g) => {
       const s = stats(g.id);
-      return s.lastWonDay === k || (state.days[k] && state.days[k][g.id] && state.days[k][g.id].won);
+      return s.lastWonDay === k || (state.days[k] && Object.entries(state.days[k])
+        .some(([key, v]) => key.endsWith(":" + g.id) && v && v.won));
     });
     if (!wonOn(key)) key = A.addDaysKey(key, -1);
     while (wonOn(key) && n < 400) { n++; key = A.addDaysKey(key, -1); }
@@ -111,7 +119,7 @@ const Arcade = (() => {
     let items = [], active = -1;
     const close = () => { list.hidden = true; input.setAttribute("aria-expanded", "false"); active = -1; };
     const render = () => {
-      items = A.autocompleteSpecies(input.value, data.species, 8);
+      items = A.autocompleteSpecies(input.value, pool(), 8);
       if (!items.length || !input.value.trim()) { close(); return; }
       list.innerHTML = items.map((it, i) =>
         `<button type="button" role="option" class="arc-ac-item${i === active ? " active" : ""}" data-name="${esc(it.name)}">
@@ -146,7 +154,7 @@ const Arcade = (() => {
 
   /* ---------- hub ---------- */
   function statusOf(gameId) {
-    const st = state.days[todayKey] && state.days[todayKey][gameId];
+    const st = todayState(gameId);
     if (!st) return { label: "Not played", cls: "" };
     if (st.done) return st.won
       ? { label: "Solved" + (st.xp ? ` · +${st.xp} XP` : ""), cls: "won" }
@@ -158,6 +166,40 @@ const Arcade = (() => {
     const h = Math.floor(ms / 3600000), m = Math.floor(ms % 3600000 / 60000), s = Math.floor(ms % 60000 / 1000);
     return `${h}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
   }
+  const GEN_NAMES = ["Kanto","Johto","Hoenn","Sinnoh","Unova","Kalos","Alola","Galar","Paldea"];
+  function genSelectorHTML() {
+    const sel = new Set(state.gens);
+    const preset = state.gens.length === 9 ? "all" : (state.gens.length === 1 && state.gens[0] === 1 ? "151" : "");
+    return `<div class="arc-gens" role="group" aria-label="Generations you know">
+      <div class="arc-gens-head"><b>Gens you know</b>
+        <span class="arc-gen-presets">
+          <button type="button" class="arc-preset${preset === "151" ? " on" : ""}" data-gen-preset="151">151 only</button>
+          <button type="button" class="arc-preset${preset === "all" ? " on" : ""}" data-gen-preset="all">151+ · All</button>
+        </span></div>
+      <div class="arc-gen-chips">${A.GEN_ICONS.map((dex, i) => {
+        const g = i + 1, on = sel.has(g);
+        return `<button type="button" class="arc-gen-chip${on ? " on" : ""}" data-gen="${g}"
+          aria-pressed="${on}" title="Gen ${g} · ${GEN_NAMES[i]}">
+          <img src="${A.artworkUrl(dex)}" alt="" loading="lazy">
+          <span>Gen ${g}</span><small>${GEN_NAMES[i]}</small></button>`;
+      }).join("")}</div>
+      <p class="hint">Puzzles only use Pokémon from the gens you pick — OG-only is fine.</p>
+    </div>`;
+  }
+  function wireGenSelector(root) {
+    root.querySelectorAll("[data-gen]").forEach((b) => b.addEventListener("click", () => {
+      const g = Number(b.dataset.gen);
+      const set = new Set(state.gens);
+      if (set.has(g)) { if (set.size === 1) { toast("Keep at least one gen"); return; } set.delete(g); }
+      else set.add(g);
+      state.gens = A.normalizeGens([...set]);
+      save(); render();
+    }));
+    root.querySelectorAll("[data-gen-preset]").forEach((b) => b.addEventListener("click", () => {
+      state.gens = b.dataset.genPreset === "151" ? [1] : [...A.ALL_GENS];
+      save(); render();
+    }));
+  }
   function renderHub(root) {
     const total = totalStreak();
     root.innerHTML = `
@@ -165,10 +207,11 @@ const Arcade = (() => {
         <div><h3>Daily games</h3><p>New puzzles every midnight ET · next in <b id="arc-countdown">${countdownText()}</b></p></div>
         <div class="arc-total" title="Days in a row with an Arcade win">
           <span class="arc-streak big${total ? "" : " cold"}" style="--flame:${Math.min(1, total / 10)}">
-            <span class="arc-zard" aria-hidden="true"></span><span class="arc-flame-num">${total}</span></span>
+            <img class="arc-zard" src="${A.artworkUrl(6)}" alt="" aria-hidden="true"><span class="arc-flame-num">${total}</span></span>
           <span>Arcade streak</span>
         </div>
       </div>
+      ${genSelectorHTML()}
       <div class="arc-grid">
         ${GAMES.map((g) => {
           const st = statusOf(g.id);
@@ -182,6 +225,23 @@ const Arcade = (() => {
       <p class="hint">Rewards are trainer XP + streaks — no Adventure cash, so the leaderboard stays clean.</p>`;
     root.querySelectorAll("[data-arc-game]").forEach((b) =>
       b.addEventListener("click", () => { screen = b.dataset.arcGame; render(); }));
+    wireGenSelector(root);
+  }
+  /* After finishing: offer the next unplayed game today. */
+  function doneFooterHTML(gameId) {
+    const doneIds = GAMES.filter((g) => { const st = todayState(g.id); return st && st.done; }).map((g) => g.id);
+    const next = A.nextGameId(GAMES.map((g) => g.id), doneIds, gameId);
+    if (!next) return `<div class="arc-done-nav"><p class="arc-result">🏆 All Arcade games done today — fresh puzzles at midnight ET.</p>
+      <button type="button" class="btn small" data-arc-nav="hub">Back to Arcade</button></div>`;
+    const g = GAMES.find((x) => x.id === next);
+    return `<div class="arc-done-nav">
+      <button type="button" class="btn small arc-next-game" data-arc-nav="${next}">Next game: ${g.icon} ${g.name} →</button>
+      <button type="button" class="btn secondary small" data-arc-nav="hub">Back to Arcade</button>
+    </div>`;
+  }
+  function wireDoneNav(root) {
+    root.querySelectorAll("[data-arc-nav]").forEach((b) =>
+      b.addEventListener("click", () => { screen = b.dataset.arcNav; render(); }));
   }
 
   function gameShell(root, gameId, inner) {
@@ -206,7 +266,7 @@ const Arcade = (() => {
 
   /* ---------- Wordle ---------- */
   function renderWordle(root) {
-    const answer = A.wordleAnswerFor(dayIndex(), wordle.answers);
+    const answer = A.wordleAnswerFor(dayIndex(), wordle.answers, state.gens, sig());
     const st = dayState("wordle", () => ({ guesses: [], current: "", done: false, won: false }));
     const rows = [];
     for (let r = 0; r < 6; r++) {
@@ -230,9 +290,10 @@ const Arcade = (() => {
       <p class="arc-sub">Pokémon lore word of the day — species, moves, items, places, TCG terms.</p>
       <div class="arc-wgrid">${rows.join("")}</div>
       ${st.done ? `<p class="arc-result">${st.won ? `🎉 Solved in ${st.guesses.length}/6${st.xp ? ` · +${st.xp} XP` : ""}` : `The word was <b>${answer}</b>`}</p>
-        <button type="button" class="btn small" id="arc-share">Copy share grid</button>`
+        <button type="button" class="btn small" id="arc-share">Copy share grid</button>${doneFooterHTML("wordle")}`
         : `<div class="arc-keyboard">${kb}</div>`}`);
     if (st.done) {
+      wireDoneNav(root);
       const share = root.querySelector("#arc-share");
       if (share) share.addEventListener("click", () => {
         const grid = st.guesses.map((g) => A.scoreWordle(g, answer)
@@ -271,52 +332,63 @@ const Arcade = (() => {
     };
   }
 
-  /* ---------- image guess games (shard / blur / zoom / silhouette) ---------- */
+  /* ---------- artwork guess games (shard / blur / zoom / silhouette) ----------
+     Pokémon artwork only — no card frame, name, or text at any step.
+     The card itself appears only as a bonus on the solve reveal. */
   function renderImageGame(root, gameId) {
-    const card = A.cardFor(gameId, dayIndex(), data.cards);
+    const pz = A.artPuzzleFor(gameId, dayIndex(), pool(), sig());
     const st = dayState(gameId, () => ({ guesses: [], done: false, won: false, startedAt: Date.now() }));
     const wrong = st.guesses.filter((g) => !g.ok).length;
     let stage = "";
     if (gameId === "blur") {
-      stage = `<div class="arc-card-stage"><img class="arc-blur-img" src="${esc(cardImg(card))}" alt="Blurry Pokémon card"
-        style="filter:blur(${A.blurFor(wrong, st.done)}px) saturate(1.1)"></div>`;
+      stage = `<div class="arc-art-stage"><img class="arc-blur-img" src="${esc(pz.art)}" alt="Blurry Pokémon artwork"
+        style="filter:blur(${A.blurFor(wrong, st.done)}px) saturate(1.15)"></div>`;
     } else if (gameId === "silhouette") {
-      stage = `<div class="arc-card-stage silhouette"><img src="${esc(cardImg(card))}" alt="Silhouette of a Pokémon card"
-        style="filter:${st.done ? "none" : "brightness(0) contrast(1.2)"}"></div>`;
+      stage = `<div class="arc-art-stage silhouette"><img src="${esc(pz.art)}" alt="Silhouette of a Pokémon"
+        style="filter:${st.done ? "none" : "brightness(0)"}"></div>
+        <p class="hint">Who's that Pokémon?</p>`;
     } else if (gameId === "zoom") {
-      const o = A.zoomOrigin(dayIndex());
-      stage = `<div class="arc-card-stage zoom"><img class="arc-zoom-img" src="${esc(cardImg(card))}" alt="Zoomed-in Pokémon card detail"
+      const o = A.zoomOrigin(dayIndex() + A.hashStr(sig()) % 997);
+      stage = `<div class="arc-art-stage zoom"><img class="arc-zoom-img" src="${esc(pz.art)}" alt="Zoomed-in Pokémon artwork detail"
         style="transform:scale(${A.zoomFor(wrong, st.done)});transform-origin:${o.x}% ${o.y}%"></div>
-        <p class="hint">Extreme close-up — never the face. Each guess zooms out.</p>`;
-    } else { // shard
-      const cols = 4, rowsN = 5;
-      const rand = A.rng(A.hashStr("arcade:shard:" + dayIndex()));
+        <p class="hint">Extreme close-up of the Pokémon — never the face first. Each guess zooms out.</p>`;
+    } else { // shard: artwork tiles, constantly moving
+      const cols = 4, rowsN = 4;
+      const rand = A.rng(A.hashStr("arcade:shard:" + sig() + ":" + dayIndex()));
       const tiles = [];
       for (let r = 0; r < rowsN; r++) for (let c = 0; c < cols; c++) {
-        tiles.push({ c, r, dx: (rand() - 0.5) * 130, dy: (rand() - 0.5) * 130, rot: (rand() - 0.5) * 70 });
+        tiles.push({ c, r, dx: (rand() - 0.5) * 150, dy: (rand() - 0.5) * 150,
+          rot: (rand() - 0.5) * 80, phase: rand() * Math.PI * 2, speed: 0.5 + rand() * 0.9 });
       }
-      stage = `<div class="arc-card-stage shard" id="arc-shard-stage">${tiles.map((t) =>
+      stage = `<div class="arc-art-stage shard" id="arc-shard-stage">${tiles.map((t) =>
         `<span class="arc-shard" data-dx="${t.dx}" data-dy="${t.dy}" data-rot="${t.rot}"
-          style="left:${t.c * 25}%;top:${t.r * 20}%;background-image:url('${esc(cardImg(card))}');
-          background-size:400% 500%;background-position:${t.c * 33.333}% ${t.r * 25}%"></span>`).join("")}</div>
-        <p class="hint">Shards drift together over time — guess early for more XP.</p>`;
+          data-phase="${t.phase}" data-speed="${t.speed}"
+          style="left:${t.c * 25}%;top:${t.r * 25}%;background-image:url('${esc(pz.art)}');
+          background-size:400% 400%;background-position:${t.c * 33.333}% ${t.r * 33.333}%"></span>`).join("")}</div>
+        <p class="hint">Shards keep drifting as they assemble — guess early for more XP.</p>`;
     }
     const hints = [];
-    if (!st.done && wrong >= 2) {
-      const sp = data.species.find(([n]) => n === card[2]);
-      if (sp && sp[1].length) hints.push("Type: " + sp[1].join("/"));
-    }
-    if (!st.done && wrong >= 4) hints.push("Set: " + card[4]);
+    if (!st.done && wrong >= 2 && pz.types.length) hints.push("Type: " + pz.types.join("/"));
+    if (!st.done && wrong >= 4) hints.push(`Gen ${pz.gen} · dex #${pz.dex - (pz.dex % 50)}–#${pz.dex - (pz.dex % 50) + 49}`);
+    const bonusCard = data.cards.find((c) => c[2] === pz.name);
+    const reveal = `<div class="arc-reveal">
+      <img class="arc-reveal-art" src="${esc(A.artworkUrl(pz.dex))}" alt="${esc(pz.name)}">
+      <p><b>${st.won ? "🎉 It's " + esc(pz.name) + "!" : "It was " + esc(pz.name)}</b><br>
+      <span>#${pz.dex} · Gen ${pz.gen}${pz.types.length ? " · " + pz.types.join("/") : ""}${st.xp ? ` · +${st.xp} XP` : ""}</span></p>
+      ${bonusCard ? `<img class="arc-reveal-card" src="${esc(cardImg(bonusCard))}" alt="${esc(bonusCard[1])} card">
+        <p class="hint">${esc(bonusCard[1])} · ${esc(bonusCard[4])}${bonusCard[5] ? " · " + money(bonusCard[5]) : ""}</p>` : ""}
+    </div>`;
     gameShell(root, gameId, `
-      ${st.done ? revealHTML(card, st) : stage}
+      ${st.done ? reveal : stage}
       ${hints.length ? `<p class="arc-hints">💡 ${hints.map(esc).join(" · ")}</p>` : ""}
       ${guessListHTML(st.guesses)}
-      ${st.done ? "" : `${nameGuessHTML("arc-name-input", "Who's that Pokémon? Type to search…")}
+      ${st.done ? doneFooterHTML(gameId) : `${nameGuessHTML("arc-name-input", "Who's that Pokémon? Type to search…")}
         <p class="hint">${6 - st.guesses.length} guesses left</p>`}`);
+    if (st.done) wireDoneNav(root);
     if (gameId === "shard" && !st.done) startShardAnim(st);
     if (!st.done) {
       wireAutocomplete("arc-name-input", (name) => {
-        const ok = A.nameMatches(name, card[2]);
+        const ok = A.nameMatches(name, pz.name);
         st.guesses.push({ name, ok });
         if (ok || st.guesses.length >= 6) {
           const secs = Math.round((Date.now() - (st.startedAt || Date.now())) / 1000);
@@ -333,20 +405,24 @@ const Arcade = (() => {
     cancelAnimationFrame(shardRAF);
     const stageEl = document.getElementById("arc-shard-stage");
     if (!stageEl) return;
-    const tiles = [...stageEl.querySelectorAll(".arc-shard")];
+    const tiles = [...stageEl.querySelectorAll(".arc-shard")].map((el) => ({
+      el, dx: +el.dataset.dx, dy: +el.dataset.dy, rot: +el.dataset.rot,
+      phase: +el.dataset.phase, speed: +el.dataset.speed,
+    }));
     const wrong = st.guesses.filter((g) => !g.ok).length;
     const reduced = typeof REDUCED_MOTION !== "undefined" && REDUCED_MOTION;
-    const apply = (conv) => {
-      const k = 1 - conv;
+    const t0 = st.startedAt || Date.now();
+    const apply = (now) => {
+      const conv = A.shardConvergence(now - t0, wrong, st.done);
       for (const t of tiles) {
-        t.style.transform = `translate(${t.dataset.dx * k}px, ${t.dataset.dy * k}px) rotate(${t.dataset.rot * k}deg)`;
+        const o = A.shardOffset(t, now - t0, conv, st.done);
+        t.el.style.transform = `translate(${o.dx}px, ${o.dy}px) rotate(${o.rot}deg)`;
       }
     };
-    if (reduced) { apply(Math.min(0.9, wrong * 0.18)); return; }
-    const t0 = st.startedAt || Date.now();
+    if (reduced) { apply(t0 + wrong * 20000); return; }
     const tick = () => {
       if (screen !== "shard" || !document.getElementById("arc-shard-stage")) return;
-      apply(A.shardConvergence(Date.now() - t0, wrong, st.done));
+      apply(Date.now()); // constant drift/orbit until solved
       shardRAF = requestAnimationFrame(tick);
     };
     tick();
@@ -354,7 +430,11 @@ const Arcade = (() => {
 
   /* ---------- Price Duel ---------- */
   function renderPrice(root) {
-    const rounds = A.priceRoundsFor(dayIndex(), data.cards);
+    const dexOf = new Map(data.species.map(([n], i) => [n, i + 1]));
+    const genSet = new Set(state.gens);
+    let cards = data.cards.filter((c) => dexOf.has(c[2]) && genSet.has(A.genOfDex(dexOf.get(c[2]))));
+    if (cards.filter((c) => (c[5] || 0) > 0).length < 10) cards = data.cards;
+    const rounds = A.priceRoundsFor(dayIndex(), cards, 5, sig());
     const st = dayState("price", () => ({ picks: [], done: false, won: false }));
     const round = Math.min(st.picks.length, 4);
     const [a, b] = rounds[round];
@@ -371,7 +451,7 @@ const Arcade = (() => {
       <p class="arc-sub">Round ${Math.min(round + 1, 5)}/5 · Score ${score} — tap the card worth more (TCGplayer market).</p>
       <div class="arc-price-vs">${cardBtn(a, 0)}<span class="arc-vs">VS</span>${cardBtn(b, 1)}</div>
       ${st.picks[round] ? `<p class="arc-result">${st.picks[round].ok ? "✅ Nailed it" : "❌ Other one"} — ${money(a[5])} vs ${money(b[5])}</p>
-        ${st.done ? `<p class="arc-result">${st.won ? "🎉 You win the duel!" : "The market wins today."} ${score}/5${st.xp ? ` · +${st.xp} XP` : ""}</p>`
+        ${st.done ? `<p class="arc-result">${st.won ? "🎉 You win the duel!" : "The market wins today."} ${score}/5${st.xp ? ` · +${st.xp} XP` : ""}</p>${doneFooterHTML("price")}`
           : `<button type="button" class="btn small" id="arc-next-round">Next round →</button>`}` : ""}`);
     root.querySelectorAll(".arc-price-card").forEach((btn) =>
       btn.addEventListener("click", () => {
@@ -391,11 +471,14 @@ const Arcade = (() => {
 
   /* ---------- Dex Number ---------- */
   function renderDex(root) {
-    const target = A.dexFor(dayIndex(), data.species);
+    const target = A.dexPuzzleFor(dayIndex(), pool(), sig());
     const st = dayState("dex", () => ({ guesses: [], done: false, won: false }));
     gameShell(root, "dex", `
-      <p class="arc-sub">What Pokédex number is <b>${esc(target.name)}</b>${target.types.length ? ` (${target.types.join("/")})` : ""}? 7 tries, #1–#1025.</p>
-      ${st.done ? `<p class="arc-result">${st.won ? `🎉 #${target.dex} — got it in ${st.guesses.length}!` : `It was #${target.dex}.`}${st.xp ? ` · +${st.xp} XP` : ""}</p>`
+      ${["art-types", "art", "art-shiny", "silhouette"].includes(target.mode) && !st.done
+        ? `<div class="arc-art-stage silhouette dex-art"><img src="${esc(target.art)}" alt="Artwork clue" style="filter:${target.mode === "silhouette" || target.mode === "art-types" ? "brightness(0)" : "none"}"></div>
+           <p class="arc-sub">Whose dex number is this${target.mode === "art-types" && target.types.length ? ` (${target.types.join("/")})` : ""}? 7 tries.</p>`
+        : `<p class="arc-sub">What Pokédex number is <b>${esc(target.name)}</b>${target.mode === "name-types" && target.types.length ? ` (${target.types.join("/")})` : ""}? 7 tries.</p>`}
+      ${st.done ? `<p class="arc-result">${st.won ? `🎉 ${esc(target.name)} is #${target.dex} — got it in ${st.guesses.length}!` : `It was ${esc(target.name)}, #${target.dex}.`}${st.xp ? ` · +${st.xp} XP` : ""}</p>${doneFooterHTML("dex")}`
         : `<div class="arc-dex-form">
             <input id="arc-dex-input" type="number" inputmode="numeric" min="1" max="1025" placeholder="Dex #">
             <button type="button" class="btn small" id="arc-dex-go">Guess</button>
@@ -422,7 +505,7 @@ const Arcade = (() => {
 
   /* ---------- Type Matchup ---------- */
   function renderType(root) {
-    const rounds = A.typeRoundsFor(dayIndex());
+    const rounds = A.typeRoundsFor(dayIndex(), 5, state.gens, sig(), pool());
     const st = dayState("type", () => ({ picks: [], done: false, won: false }));
     const round = Math.min(st.picks.length, 4);
     const q = rounds[round];
@@ -433,14 +516,14 @@ const Arcade = (() => {
     gameShell(root, "type", `
       <p class="arc-sub">Round ${Math.min(round + 1, 5)}/5 · Score ${score}</p>
       <p class="arc-type-q">Which type is <b>${askText}</b>
-        <span class="arc-type-def">${q.def.map((d) => `<span class="arc-type-chip t-${d}">${d}</span>`).join("")}</span>?</p>
+        ${q.species ? `<b>${esc(q.species)}</b> ` : ""}<span class="arc-type-def">${q.def.map((d) => `<span class="arc-type-chip t-${d}">${d}</span>`).join("")}</span>?</p>
       <div class="arc-type-opts">${q.options.map((t) => {
         const picked = st.picks[round];
         const cls = picked ? (t === q.atk ? " right" : picked.pick === t ? " wrong" : "") : "";
         return `<button type="button" class="arc-type-opt t-${t}${cls}" data-type="${t}" ${picked || st.done ? "disabled" : ""}>${t}</button>`;
       }).join("")}</div>
       ${st.picks[round] ? `<p class="arc-result">${st.picks[round].ok ? "✅" : "❌"} ${q.atk} vs ${q.def.join("/")} = ×${q.mult}</p>
-        ${st.done ? `<p class="arc-result">${st.won ? "🎉 Type master!" : "Study the chart, trainer."} ${score}/5${st.xp ? ` · +${st.xp} XP` : ""}</p>`
+        ${st.done ? `<p class="arc-result">${st.won ? "🎉 Type master!" : "Study the chart, trainer."} ${score}/5${st.xp ? ` · +${st.xp} XP` : ""}</p>${doneFooterHTML("type")}`
           : `<button type="button" class="btn small" id="arc-next-round">Next round →</button>`}` : ""}`);
     root.querySelectorAll(".arc-type-opt").forEach((btn) =>
       btn.addEventListener("click", () => {
@@ -458,12 +541,13 @@ const Arcade = (() => {
 
   /* ---------- Evolution Order ---------- */
   function renderEvolution(root) {
-    const puzzle = A.evolutionFor(dayIndex(), data.evolutions);
+    const chains = A.chainsInGens(data.evolutions, data.species, state.gens);
+    const puzzle = A.evolutionFor(dayIndex(), chains.length ? chains : data.evolutions, sig());
     const st = dayState("evolution", () => ({ guesses: [], tapped: [], done: false, won: false }));
     const names = puzzle.names;
     let inner = "";
     if (puzzle.variant === "order") {
-      const rand = A.rng(A.hashStr("arcade:evo-shuffle:" + dayIndex()));
+      const rand = A.rng(A.hashStr("arcade:evo-shuffle:" + sig() + ":" + dayIndex() + ":" + (puzzle.shuffle || 0)));
       const shuffled = [...names];
       for (let i = shuffled.length - 1; i > 0; i--) {
         const j = Math.floor(rand() * (i + 1));
@@ -476,24 +560,26 @@ const Arcade = (() => {
         <div class="arc-evo-opts">${shuffled.map((n) =>
           `<button type="button" class="btn secondary small arc-evo-pick" data-name="${esc(n)}"
             ${st.tapped.includes(n) || st.done ? "disabled" : ""}>${esc(n)}</button>`).join("")}</div>
-        ${st.done ? `<p class="arc-result">${st.won ? "🎉 Perfect chain!" : "Chain: " + names.map(esc).join(" → ")}${st.xp ? ` · +${st.xp} XP` : ""}</p>` : ""}`;
+        ${st.done ? `<p class="arc-result">${st.won ? "🎉 Perfect chain!" : "Chain: " + names.map(esc).join(" → ")}${st.xp ? ` · +${st.xp} XP` : ""}</p>${doneFooterHTML("evolution")}` : ""}`;
     } else {
       const at = puzzle.at;
       const answer = puzzle.variant === "next" ? names[at + 1]
-        : puzzle.variant === "prev" ? names[at - 1] : names[at];
+        : puzzle.variant === "prev" ? names[at - 1] : names[at]; // middle / first / last
       const shown = names.map((n, i) => {
         const isAnswer = (puzzle.variant === "next" && i === at + 1) ||
           (puzzle.variant === "prev" && i === at - 1) ||
-          (puzzle.variant === "middle" && i === at);
+          (["middle", "first", "last"].includes(puzzle.variant) && i === at);
         return `<span class="arc-evo-slot${isAnswer && !st.done ? " mystery" : " filled"}">${isAnswer && !st.done ? "?" : esc(n)}</span>`;
       }).join('<span class="arc-evo-arrow">→</span>');
       const prompt = puzzle.variant === "next" ? `What does ${names[at]} evolve into?`
         : puzzle.variant === "prev" ? `What evolves into ${names[at]}?`
+        : puzzle.variant === "first" ? "Who starts this evolution chain?"
+        : puzzle.variant === "last" ? "Who's the final evolution?"
         : "Who's the missing middle evolution?";
       inner = `<p class="arc-sub">${esc(prompt)}</p>
         <div class="arc-evo-row">${shown}</div>
         ${guessListHTML(st.guesses)}
-        ${st.done ? `<p class="arc-result">${st.won ? "🎉 " + esc(answer) + "!" : "It was " + esc(answer)}${st.xp ? ` · +${st.xp} XP` : ""}</p>`
+        ${st.done ? `<p class="arc-result">${st.won ? "🎉 " + esc(answer) + "!" : "It was " + esc(answer)}${st.xp ? ` · +${st.xp} XP` : ""}</p>${doneFooterHTML("evolution")}`
           : `${nameGuessHTML("arc-name-input", "Type to search Pokémon…")}
              <p class="hint">${4 - st.guesses.length} guesses left</p>`}`;
       gameShell(root, "evolution", inner);
@@ -541,6 +627,7 @@ const Arcade = (() => {
     else if (screen === "dex") renderDex(root);
     else if (screen === "type") renderType(root);
     else if (screen === "evolution") renderEvolution(root);
+    wireDoneNav(root);
   }
   function enter() {
     todayKey = A.easternDayKey();

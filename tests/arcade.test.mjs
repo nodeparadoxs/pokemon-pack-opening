@@ -17,8 +17,9 @@ const css = readFileSync(new URL("../mystic.css", import.meta.url), "utf8");
 test("data: 1025 species, 365+ wordle answers, 1460+ cards", () => {
   assert.equal(data.species.length, 1025);
   assert.ok(wordle.answers.length >= 365, wordle.answers.length);
-  assert.equal(new Set(wordle.answers).size, wordle.answers.length);
-  for (const w of wordle.answers) assert.match(w, /^[A-Z]{5}$/);
+  assert.equal(new Set(wordle.answers.map(([w]) => w)).size, wordle.answers.length);
+  for (const [w, g] of wordle.answers) { assert.match(w, /^[A-Z]{5}$/); assert.ok(g >= 0 && g <= 9, w); }
+  assert.ok(wordle.answers.filter(([, g]) => g === 0).length >= 365, "timeless lore pool");
   assert.ok(data.cards.length >= 1460, data.cards.length);
   assert.equal(new Set(data.cards.map((c) => c[0])).size, data.cards.length);
   const species = new Set(data.species.map((s) => s[0]));
@@ -37,7 +38,7 @@ test("every game: 365 consecutive days, 365 distinct puzzles", () => {
   assert.equal(distinct((d) => JSON.stringify(A.typeRoundsFor(d).map((q) => [q.atk, q.def.join("/"), q.ask]))), 365);
   assert.equal(distinct((d) => {
     const p = A.evolutionFor(d, data.evolutions);
-    return [p.chain, p.variant, p.at ?? ""].join(":");
+    return [p.chain, p.variant, p.at ?? "", p.shuffle ?? ""].join(":");
   }), 365);
 });
 
@@ -74,7 +75,7 @@ test("wordle scoring incl. duplicate letters", () => {
   assert.deepEqual(A.scoreWordle("ARBOK", "ZUBAT"),
     ["present", "absent", "correct", "absent", "absent"]);
   const valid = new Set(wordle.guesses.split(" "));
-  for (const w of wordle.answers) assert.ok(valid.has(w), w);
+  for (const [w] of wordle.answers) assert.ok(valid.has(w), w);
   assert.ok(valid.size >= 2000);
 });
 
@@ -162,7 +163,7 @@ test("header: badge avatar + arcade/market icons wired; shelf binder-only", () =
 test("arcade client: charizard streak, autocomplete, midnight rollover, XP only", () => {
   assert.match(arcade, /arc-zard/);
   assert.match(arcade, /arc-flame-num/);
-  assert.match(css, /base\/base1\/4\/high\.webp/);
+  assert.match(arcade, /artworkUrl\(6\)/); // Charizard official artwork streak
   assert.match(arcade, /autocompleteSpecies/);
   assert.match(arcade, /ArrowDown/);
   assert.match(arcade, /msUntilEasternMidnight|easternDayKey/);
@@ -171,4 +172,73 @@ test("arcade client: charizard streak, autocomplete, midnight rollover, XP only"
   assert.doesNotMatch(arcade, /adventure\.balance\s*\+=/);
   for (const g of ["wordle", "shard", "blur", "zoom", "silhouette", "price", "dex", "type", "evolution"])
     assert.match(arcade, new RegExp(`id: "${g}"`));
+});
+
+test("gen selector: 365 distinct days per game for 151-only, All, Gen1+2", () => {
+  const days = Array.from({ length: 365 }, (_, i) => i);
+  const distinct = (fn) => new Set(days.map(fn)).size;
+  for (const gens of [[1], A.ALL_GENS, [1, 2], [9]]) {
+    const sig = A.genSig(gens);
+    const pool = A.speciesInGens(data.species, gens);
+    assert.ok(pool.every((sp) => gens.includes(sp.gen)), sig);
+    assert.equal(distinct((d) => A.wordleAnswerFor(d, wordle.answers, gens, sig)), 365, "wordle " + sig);
+    for (const g of A.IMAGE_GAMES)
+      assert.equal(distinct((d) => { const p = A.artPuzzleFor(g, d, pool, sig); return p.dex + ":" + p.variant; }), 365, g + " " + sig);
+    assert.equal(distinct((d) => { const p = A.dexPuzzleFor(d, pool, sig); return p.dex + ":" + p.mode; }), 365, "dex " + sig);
+    const chains = A.chainsInGens(data.evolutions, data.species, gens);
+    assert.equal(distinct((d) => {
+      const p = A.evolutionFor(d, chains, sig);
+      return [p.names.join(">"), p.variant, p.at ?? "", p.shuffle ?? ""].join(":");
+    }), 365, "evolution " + sig);
+    assert.equal(distinct((d) => JSON.stringify(A.typeRoundsFor(d, 5, gens, sig, pool)
+      .map((q) => [q.dex, q.atk, q.ask]))), 365, "type " + sig);
+    const dexOf = new Map(data.species.map(([n], i) => [n, i + 1]));
+    let cards = data.cards.filter((c) => dexOf.has(c[2]) && gens.includes(A.genOfDex(dexOf.get(c[2]))));
+    if (cards.filter((c) => (c[5] || 0) > 0).length < 10) cards = data.cards;
+    assert.equal(distinct((d) => JSON.stringify(A.priceRoundsFor(d, cards, 5, sig)
+      .map(([a, b]) => [a[0], b[0]]))), 365, "price " + sig);
+  }
+  // gen filter respected: 151-only art/dex never leaves Gen 1
+  const pool151 = A.speciesInGens(data.species, [1]);
+  assert.equal(pool151.length, 151);
+  for (let d = 0; d < 365; d++) {
+    assert.ok(A.artPuzzleFor("zoom", d, pool151, "1").dex <= 151);
+    assert.ok(A.dexPuzzleFor(d, pool151, "1").dex <= 151);
+  }
+  assert.equal(A.genOfDex(25), 1); assert.equal(A.genOfDex(249), 2);
+  assert.equal(A.genOfDex(906), 9); assert.equal(A.GEN_ICONS[0], 25);
+  assert.deepEqual(A.normalizeGens([]), A.ALL_GENS);
+  assert.equal(A.genSig([2, 1, 1]), "1-2");
+});
+
+test("art-only games: official artwork, no card frame; silhouette backdrop", () => {
+  assert.match(A.artworkUrl(25), /official-artwork\/25\.png$/);
+  assert.match(arcade, /artPuzzleFor/);
+  assert.doesNotMatch(arcade, /cardFor\(gameId/);
+  assert.match(arcade, /arc-art-stage silhouette/);
+  assert.match(css, /\.arc-art-stage\.silhouette\{background:radial-gradient/);
+  assert.match(arcade, /never the face first/);
+});
+
+test("next-game flow + shard constant motion", () => {
+  assert.equal(A.nextGameId(A.GAME_IDS, ["wordle"], "wordle"), "shard");
+  assert.equal(A.nextGameId(A.GAME_IDS, A.GAME_IDS, "dex"), null);
+  assert.equal(A.nextGameId(A.GAME_IDS, ["wordle", "shard"], "shard"), "blur");
+  assert.match(arcade, /Next game:/);
+  assert.match(arcade, /All Arcade games done today/);
+  assert.match(arcade, /doneFooterHTML/);
+  const tile = { dx: 60, dy: -40, rot: 30, phase: 1.3, speed: 0.9 };
+  const a = A.shardOffset(tile, 5000, 0.9), b = A.shardOffset(tile, 6500, 0.9);
+  assert.notDeepEqual(a, b); // still drifting near convergence
+  assert.deepEqual(A.shardOffset(tile, 5000, 1, true), { dx: 0, dy: 0, rot: 0 });
+});
+
+test("header pass 2: right cluster, no stray oval on phone, gen chips", () => {
+  assert.match(html, /class="header-right"/);
+  assert.match(css, /\.header-right\{display:flex/);
+  assert.match(css, /\.account-btn,\.stats-chip,#sound-toggle\{display:none!important\}/);
+  assert.match(arcade, /data-gen-preset="151"/);
+  assert.match(arcade, /151\+ · All/);
+  assert.match(arcade, /GEN_ICONS/);
+  assert.match(css, /\.arc-gen-chip\.on/);
 });
