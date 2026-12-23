@@ -10,6 +10,7 @@
 import { MARKET_MAX_ACTIVE, marketProceeds, validateMarketPrice, validateBid, validateOffer,
   minNextBid, marketExpiry, filterListings, cleanMarketCard, priceFromCardDetail,
   round2 } from "../shared/market.js";
+import { recordSnapshot } from "./snapshots.js";
 
 const tablesReadyByDb = new WeakMap();
 export function ensureMarketTables(env) {
@@ -102,11 +103,12 @@ export async function mutateAdv(env, userId, txnId, fn) {
     if (s) {
       const w = await env.DB.prepare("UPDATE saves SET data = ?2, version = ?3, updated_at = ?4 WHERE user_id = ?1 AND version = ?5")
         .bind(userId, data, version, t, s.version).run();
-      if (w.meta && w.meta.changes) return { ok: true, adv, version };
+      if (w.meta && w.meta.changes) { await recordSnapshot(env, userId, version, data, t); return { ok: true, adv, version }; }
     } else {
       try {
         await env.DB.prepare("INSERT INTO saves (user_id, data, version, updated_at) VALUES (?1, ?2, ?3, ?4)")
           .bind(userId, data, version, t).run();
+        await recordSnapshot(env, userId, version, data, t);
         return { ok: true, adv, version };
       } catch { /* raced insert: retry on the fresh row */ }
     }

@@ -2,6 +2,8 @@ import { runBots, isBotName, syncBots, botEarnings } from "./bots.js";
 import { marketApi, marketSweep, marketHasObligations } from "./market.js";
 import { runMarketBots, marketBotIds, excludeMarketBots, MARKET_BOT_NAMES } from "./market-bots.js";
 import { missingMarketTxns } from "../shared/market.js";
+import { analyticsEvent, analyticsSummary, analyticsPrune } from "./analytics.js";
+import { recordSnapshot, snapshotsList, snapshotRestore, ensureSnapshotTables } from "./snapshots.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
@@ -18,6 +20,8 @@ import SETS_DATA from "../data/sets.json";
      POST /api/chat      {text}        (registered players only)
      POST /api/hit       {card, set, rarity, price, image}
      GET|POST /api/leaderboard         (port of the Vercel/Upstash function)
+     POST /api/analytics/event         {type, meta?, sid?} first-party beacon
+     GET  /api/analytics/summary       king-only dashboard aggregates
      GET  /api/health */
 import { maskProfanity, usernameIsClean, containsLink, LINK_MESSAGE } from "../shared/filter.js";
 import { capLowRarity, unpricedFloor, pocketValue, isDigitalSetId } from "../shared/pricing.js";
@@ -155,6 +159,7 @@ async function saveBlob(env, userId, data, baseVersion, force) {
       return { conflict: true, version: fresh ? fresh.version : version, updatedAt: fresh ? fresh.updated_at : t };
     }
   }
+  await recordSnapshot(env, userId, version, data, t);
   return { version, updatedAt: t };
 }
 
@@ -589,7 +594,7 @@ async function calendarClaim(request, env, user) {
   // write, retrying if a save lands in between. The old read-modify-write
   // overwrote whatever the player had just done (e.g. a bulk sale) with
   // the stale copy the claim had read.
-  let adv = {}, version = 0, landed = false;
+  let adv = {}, version = 0, landed = false, landedData = null;
   for (let attempt = 0; attempt < 4 && !landed; attempt++) {
     const s = await env.DB.prepare("SELECT data, version FROM saves WHERE user_id = ?1").bind(user.id).first();
     let snap = { v: 1, keys: {} };
@@ -608,16 +613,17 @@ async function calendarClaim(request, env, user) {
     if (s) {
       const w = await env.DB.prepare("UPDATE saves SET data = ?2, version = ?3, updated_at = ?4 WHERE user_id = ?1 AND version = ?5")
         .bind(user.id, JSON.stringify(snap), version, now(), s.version).run();
-      landed = !!(w.meta && w.meta.changes);
+      landed = !!(w.meta && w.meta.changes); if (landed) landedData = JSON.stringify(snap);
     } else {
       try {
         await env.DB.prepare("INSERT INTO saves (user_id, data, version, updated_at) VALUES (?1, ?2, ?3, ?4)")
           .bind(user.id, JSON.stringify(snap), version, now()).run();
-        landed = true;
+        landed = true; landedData = JSON.stringify(snap);
       } catch { landed = false; }
     }
   }
   if (!landed) return json({ ok: false, error: "Sync conflict — try claiming again in a moment.", state: { last: today, next: nextDay } }, 409);
+  if (landedData) await recordSnapshot(env, user.id, version, landedData);
   return json({ ok: true, day: st.day, reward, reset: st.reset, state: { last: today, next: nextDay }, adventure: adv, version });
 }
 
@@ -634,9 +640,11 @@ async function deleteAccount(request, env, user) {
   if (!timingSafeEqual(hash, u.pass_hash)) return err("Wrong password — account not deleted.", 401);
   if (await marketHasObligations(env, user.id))
     return err("Close your Free Market listings, wants and bids before deleting your account — escrowed cards and cash have to come home first.", 409);
+  await ensureSnapshotTables(env).catch(() => {});
   const stmts = [
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM saves WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM save_snapshots WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM badges WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM profiles WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM login_calendar WHERE user_id = ?1").bind(user.id),
@@ -947,6 +955,8 @@ async function battleMessagePost(request, env, id) {
   return json({ ok: true, id: r ? r.id : null, text, filtered: flagged });
 }
 
+const analyticsDeps = { json, err, now, limited, sha256, ipOf, readJSON, currentUser };
+
 /* ---------- router ---------- */
 async function api(request, env) {
   const url = new URL(request.url);
@@ -957,6 +967,10 @@ async function api(request, env) {
     if (origin && new URL(origin).host !== url.host) return err("Cross-site request blocked.", 403);
   }
   if (p === "/api/health") return json({ ok: true, chat: true, accounts: true });
+  if (p === "/api/analytics/event" && m === "POST") return analyticsEvent(request, env, analyticsDeps);
+  if (p === "/api/analytics/summary" && m === "GET") return analyticsSummary(request, env, analyticsDeps);
+  if (p === "/api/admin/snapshots" && m === "GET") return snapshotsList(request, env, analyticsDeps);
+  if (p === "/api/admin/snapshots/restore" && m === "POST") return snapshotRestore(request, env, analyticsDeps);
   if (p === "/api/leaderboard") return leaderboard(request, env);
   if (p === "/api/calendar" && m === "GET") return calendarGet(request, env, await currentUser(request, env));
   if (p === "/api/calendar/claim" && m === "POST") return calendarClaim(request, env, await currentUser(request, env));
@@ -1018,6 +1032,7 @@ export default {
     catch (e) { console.error("bots error", e && e.stack || e); }
     try { const r = await runMarketBots(env, marketDeps); console.log("market bots", JSON.stringify(r)); }
     catch (e) { console.error("market bots error", e && e.stack || e); }
+    try { await analyticsPrune(env); } catch (e) { console.error("analytics prune", e && e.stack || e); }
   },
   async fetch(request, env) {
     const url = new URL(request.url);

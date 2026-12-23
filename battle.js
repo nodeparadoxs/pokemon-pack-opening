@@ -126,6 +126,7 @@ function renderBattleCreate(root) {
       const r = await battleApi("/api/battles", { method: "POST",
         body: JSON.stringify({ name, packCount: B.create.packCount, mode: B.create.mode, setId }) });
       rememberBattleName(name);
+      if (window.trackEvent) trackEvent("battle_create");
       saveBattleToken(r.battle.id, r.token, r.role, name);
       B.id = r.battle.id; B.data = r.battle; B.messages = []; B.lastMsg = 0; B.sig = "";
       history.replaceState(null, "", "?battle=" + B.id);
@@ -758,6 +759,7 @@ function wireBattleJoin(d) {
       const r = await battleApi(`/api/battles/${d.id}/join`, { method: "POST",
         body: JSON.stringify({ name, setId: d.mode === "same" ? d.setId : battlePickerValue("battle-join") }) });
       rememberBattleName(name);
+      if (window.trackEvent) trackEvent("battle_join");
       saveBattleToken(d.id, r.token, r.role, name);
       B.data = r.battle; B.sig = ""; B.messages = []; B.lastMsg = 0;
       renderBattle(); startBattlePoll(); loadBattleMessages(true);
@@ -842,6 +844,7 @@ function renderBattleRoom(root, d) {
         name, packCount: [1, 2, 3].includes(d.packCount) ? d.packCount : 3, mode: d.mode,
         setId: d.mode === "same" ? d.setId : (me ? me.setId : d.creator.setId),
       }) });
+      if (window.trackEvent) trackEvent("battle_create");
       saveBattleToken(r.battle.id, r.token, r.role, name);
       B.id = r.battle.id; B.data = r.battle; B.messages = []; B.lastMsg = 0; B.sig = "";
       B.replay = { who: "opponent", idx: 0, playing: false, timer: 0 };

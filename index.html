@@ -7,26 +7,26 @@
 <title>Pokémon Pack Opening — Rip Every Booster</title>
 <meta name="description" content="Rip Pokémon booster packs from Base Set 1999 through Mega Evolution — free play every set, Adventure mode with a daily wheel and pack shop, daily Arcade mini-games, Rip Battles and the Free Market trading board.">
 <meta name="theme-color" content="#0c0e11">
-<link rel="canonical" href="https://pokemon-pack-opening.stuff4rad.workers.dev/">
+<link rel="canonical" href="https://ripbooster.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pokémon Pack Opening">
 <meta property="og:title" content="Pokémon Pack Opening — Rip Every Booster">
 <meta property="og:description" content="Open Pokémon booster packs from Base Set to Mega Evolution. Free play, Adventure mode, daily Arcade mini-games, Rip Battles and the Free Market.">
-<meta property="og:url" content="https://pokemon-pack-opening.stuff4rad.workers.dev/">
-<meta property="og:image" content="https://pokemon-pack-opening.stuff4rad.workers.dev/assets/packs/base1.webp">
+<meta property="og:url" content="https://ripbooster.com/">
+<meta property="og:image" content="https://ripbooster.com/assets/packs/base1.webp">
 <meta property="og:image:alt" content="Pokémon Pack Opening — Base Set and modern booster packs">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Pokémon Pack Opening — Rip Every Booster">
 <meta name="twitter:description" content="Open Pokémon booster packs from Base Set to Mega Evolution. Free play, Adventure mode, daily Arcade mini-games, Rip Battles and the Free Market.">
-<meta name="twitter:image" content="https://pokemon-pack-opening.stuff4rad.workers.dev/assets/packs/base1.webp">
+<meta name="twitter:image" content="https://ripbooster.com/assets/packs/base1.webp">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@600;700;800&family=Press+Start+2P&display=swap">
 <link rel="stylesheet" href="styles.css?v=20261223-grading2">
 <link rel="stylesheet" href="game.css?v=20261223-playtest2">
-<link rel="stylesheet" href="cloud.css?v=20261223-offers1">
-<link rel="stylesheet" href="mystic.css?v=20261223-grading2">
+<link rel="stylesheet" href="cloud.css?v=20261223-analytics1">
+<link rel="stylesheet" href="mystic.css?v=20261223-analytics1">
 </head>
 <body>
 <header class="topbar">
@@ -403,6 +403,14 @@
       <div id="lb-list" aria-live="polite"></div>
     </section>
   </section>
+  <!-- STATS VIEW (king-only first-party analytics dashboard) -->
+  <section id="view-stats" class="view" role="tabpanel" aria-label="Site stats">
+    <div class="section-head big">
+      <h2>📊 Stats</h2>
+      <span>How ripbooster.com is doing — today, 7 days, 30 days.</span>
+    </div>
+    <div id="stats-root"><div class="empty-state">Loading stats…</div></div>
+  </section>
 </main>
 
 <footer>
@@ -412,7 +420,7 @@
   <p>Fan-made simulator for fun. Not affiliated with Nintendo, Creatures Inc., GAME FREAK inc., or The Pokémon Company.
   Card data &amp; images from <a href="https://tcgdex.dev" target="_blank" rel="noopener">TCGdex</a>; prices are TCGplayer market via TCGdex where listed.
   Adventure dollars are in-game only — nothing here can be bought, sold, or cashed out for real money.
-  Playing as a guest, your progress stays in this browser's local storage. With an account, your save syncs to our server so it follows you across devices, and your username, badge and Adventure earnings appear on the public leaderboard; Free Market listings, wants and bids and Rip Battle names are visible to other players. We don't sell your data and the site runs no analytics or ad trackers. <a href="privacy.html">Privacy</a></p>
+  Playing as a guest, your progress stays in this browser's local storage. With an account, your save syncs to our server so it follows you across devices, and your username, badge and Adventure earnings appear on the public leaderboard; Free Market listings, wants and bids and Rip Battle names are visible to other players. We don't sell your data; the site runs no third-party analytics or ad trackers — only first-party aggregate counts (see Privacy). <a href="privacy.html">Privacy</a></p>
   <p class="footer-support"><span class="buy-disclosure" id="footer-affiliate" hidden></span></p>
 </footer>
 
@@ -432,6 +440,9 @@
     <button type="button" data-more-view="showcase">Showcase</button>
     <button type="button" id="more-fast" aria-pressed="false">Fast open: Off</button>
     <button type="button" id="more-account">Account</button>
+    <button type="button" id="more-stats" hidden>📊 Stats</button>
+    <button type="button" id="more-export">Export backup</button>
+    <button type="button" id="more-import">Import backup</button>
     <button type="button" id="more-sound" aria-pressed="true">Sound: On 🔊</button>
     <a class="more-coffee" data-coffee href="https://buymeacoffee.com/knowlogic" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a>
   </div>
@@ -445,13 +456,16 @@
 <script type="module" src="shared/valuation.js?v=20261223-playtest2"></script>
 <script type="module" src="shared/fan.js?v=20261223-fan1"></script>
 <script type="module" src="shared/grading.js?v=20261223-grading2"></script>
-<script src="app.js?v=20261223-grading2"></script>
+<script type="module" src="shared/analytics.js?v=20261223-analytics1"></script>
+<script type="module" src="shared/backup.js?v=20261223-analytics1"></script>
+<script src="analytics.js?v=20261223-analytics1"></script>
+<script src="app.js?v=20261223-analytics1"></script>
 <script src="game.js?v=20261223-playtest2"></script>
-<script src="cloud.js?v=20261223-offers1"></script>
-<script src="battle.js?v=20261221-pad2"></script>
-<script src="market.js?v=20261223-grading2"></script>
+<script src="cloud.js?v=20261223-analytics1"></script>
+<script src="battle.js?v=20261223-analytics1"></script>
+<script src="market.js?v=20261223-analytics1"></script>
 <script type="module" src="shared/arcade.js?v=20261223-arcade2"></script>
-<script type="module" src="arcade.js?v=20261223-playtest1"></script>
+<script type="module" src="arcade.js?v=20261223-analytics1"></script>
 </body>
 </html>
 

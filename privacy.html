@@ -6,7 +6,7 @@
 <title>Privacy — Pokémon Pack Opening</title>
 <meta name="description" content="What Pokémon Pack Opening stores in your browser, what syncs to your account, and what other players can see.">
 <meta name="theme-color" content="#0c0e11">
-<link rel="canonical" href="https://pokemon-pack-opening.stuff4rad.workers.dev/privacy.html">
+<link rel="canonical" href="https://ripbooster.com/privacy.html">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23e3350d'/%3E%3Cpath d='M4 50h92a46 46 0 0 1-92 0z' fill='%23fff'/%3E%3Crect x='4' y='45' width='92' height='10' fill='%23111'/%3E%3Ccircle cx='50' cy='50' r='14' fill='%23fff' stroke='%23111' stroke-width='6'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -40,7 +40,7 @@
   <p class="updated">Last updated December 23, 2026</p>
 
   <div class="card">
-    <p><b>The short version:</b> as a guest, your game lives in your own browser and nothing about your progress is sent to us. If you create an account, your save syncs to our server so it follows you across devices — and a few things become visible to other players, like your username and earnings on the public leaderboard and your Free Market listings. We don't sell your data, and the site runs no analytics or advertising trackers.</p>
+    <p><b>The short version:</b> as a guest, your game lives in your own browser and nothing about your progress is sent to us. If you create an account, your save syncs to our server so it follows you across devices — and a few things become visible to other players, like your username and earnings on the public leaderboard and your Free Market listings. We don't sell your data, and the site runs no third-party analytics or advertising trackers — only our own aggregate counts of how the game is used, described below.</p>
   </div>
 
   <h2>Playing as a guest (stored in your browser)</h2>
@@ -56,7 +56,8 @@
     <li>your cloud save: the same game state listed above (binder, Adventure run, quests, badges, Arcade results and settings), so it syncs across devices;</li>
     <li>your earned set-completion badges and which one you wear as your avatar, and your daily login-calendar state;</li>
     <li>your Free Market listings, wants and bids, including cards and Adventure cash held in escrow while a trade is open;</li>
-    <li>sign-in sessions (stored as a hash of the session token, with an expiry date).</li>
+    <li>sign-in sessions (stored as a hash of the session token, with an expiry date);</li>
+    <li>the last 10 synced versions of your cloud save, kept as rollback snapshots in case a sync goes wrong (older ones are deleted automatically; only the site host can restore one, and only to fix a broken save).</li>
   </ul>
   <p>Trainer chat (the CHAT button in the header) is public: messages you post, and automatic “big hit” announcements from Adventure pulls, are visible to everyone and stored with the username that posted them. They are deleted if that account is deleted.</p>
   <p>To slow down abuse (spam sign-ups, password guessing, chat flooding), the server keeps short-lived rate-limit counters. For sign-up, sign-in and battle creation those counters are keyed by a one-way hash of your IP address, not the address itself, and they expire within minutes to an hour.</p>
@@ -70,8 +71,12 @@
   </ul>
   <p>Your email address, password hash and full save are never shown to other players.</p>
 
+  <h2>First-party analytics (aggregate counts)</h2>
+  <p>So we can see whether anyone is playing and what they use, the site counts a few actions in aggregate on our own server: page views (which tab), new sessions (and which site linked here, hostname only), sign-ups and sign-ins, packs opened (free vs Adventure, and which set), wheel spins, Arcade games played, Free Market trades, grading submissions and Rip Battles created/joined. That's it — no usernames, no card pulls, no chat content, no full URLs, and nothing is sent to any analytics company.</p>
+  <p>To count daily visitors and returning visitors without storing who you are, the server keeps a one-way hash of your IP address (the address itself is never stored) alongside the day it was seen. Those hashes are deleted after 90 days without a visit; the aggregate daily totals (which contain no identifiers) are kept. If your browser sends Do Not Track or Global Privacy Control, analytics events are not sent or recorded at all.</p>
+
   <h2>Cookies</h2>
-  <p>The site sets exactly one cookie, and only after you sign in or register: <code>ppo_sid</code>, a first-party sign-in cookie (HttpOnly, Secure, SameSite=Lax) that lasts 30 days. There are no analytics, advertising or third-party tracking cookies set by this site. If you follow a link to another site (TCGplayer, eBay, Buy Me a Coffee), that site may set its own cookies under its own policy.</p>
+  <p>The site sets exactly one cookie, and only after you sign in or register: <code>ppo_sid</code>, a first-party sign-in cookie (HttpOnly, Secure, SameSite=Lax) that lasts 30 days. Analytics uses no cookies. There are no advertising or third-party tracking cookies set by this site. If you follow a link to another site (TCGplayer, eBay, Buy Me a Coffee), that site may set its own cookies under its own policy.</p>
 
   <h2>Third parties your browser talks to</h2>
   <p>Loading the game makes requests to a few outside services, which means those services see your IP address and what was requested, as with any website:</p>
@@ -87,6 +92,7 @@
 
   <h2>Deleting your data</h2>
   <p>Signed in, open your account panel (your username in the header, or Account in the More menu) and choose <b>Delete account</b>. After you re-enter your password, we permanently delete your account, cloud save, badges, login calendar, chat messages and sessions, and this browser's local progress is cleared too. You first have to close any open Free Market listings, wants or bids, so escrowed cards and cash come home before the account goes. Records of finished trades and battles that display your username (for example a settled listing or a completed battle) may remain, since the other player can still see them.</p>
+  <p>Guests (and signed-in players) can also export their save as a backup file from the More menu and import it later — that file is yours, stays wherever you put it, and is never sent to us unless you import it while signed in, in which case it becomes your cloud save.</p>
   <p>As a guest there's nothing on our server to delete except any battles you created or joined; clearing this site's data in your browser removes your local progress, battle name and battle tokens.</p>
 
   <h2>Contact</h2>

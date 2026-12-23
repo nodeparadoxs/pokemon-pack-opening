@@ -18,6 +18,7 @@ const Cloud = (() => {
   /* Server-authoritative host test flag ("king" free packs, off leaderboard). */
   function setUser(u) {
     user = u || null;
+    try { if (window.PPOAnalytics) PPOAnalytics.refreshKingUI(); } catch { /* ignore */ }
     try { window.__ppoTestUnlimited = !!(user && user.testUnlimited); } catch { /* ignore */ }
     try {
       if (typeof updateStatsChip === "function") updateStatsChip();
@@ -159,6 +160,105 @@ const Cloud = (() => {
     setTimeout(() => location.reload(), 700);
   }
 
+
+  /* ---------- guest save prompt + backup export/import ---------- */
+  const GUEST_PROMPT_KEY = "ppo-guest-prompt-day";
+  const localDay = () => { const d = new Date(); return d.getFullYear() + "-" +
+    String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  /* After a first $50+ pull or first wheel spin, guests get ONE gentle
+     prompt per day max: their progress lives only in this browser.
+     One tap into the existing register (bring-progress) flow. */
+  function maybeGuestSavePrompt(reason) {
+    if (!enabled || user) return;
+    try { if (localStorage.getItem(GUEST_PROMPT_KEY) === localDay()) return; } catch { return; }
+    setTimeout(() => {
+      if (user) return;
+      try {
+        if (localStorage.getItem(GUEST_PROMPT_KEY) === localDay()) return;
+        localStorage.setItem(GUEST_PROMPT_KEY, localDay());
+      } catch { return; }
+      openModal((b) => {
+        const t = el("h3", "am-title", "Save your progress"); t.id = "am-title";
+        b.append(t, el("p", "am-text",
+          (reason === "spin" ? "Nice spin! " : "Big pull! ") +
+          "You're playing as a guest, so your binder, Adventure cash and cards live only in this browser — " +
+          "if its data is cleared, everything is gone. Create a free account and this exact progress comes with you."));
+        const row = el("div", "am-row");
+        const save = el("button", "btn", "Save my progress");
+        save.onclick = () => authForm("register");
+        const later = el("button", "btn secondary", "Not now");
+        later.onclick = () => closeModal();
+        row.append(save, later); b.append(row);
+        const exp = el("button", "btn ghost", "Or export a backup file instead");
+        exp.onclick = () => { closeModal(); exportBackup(); };
+        const row2 = el("div", "am-row"); row2.append(exp); b.append(row2);
+      });
+    }, 1400);
+  }
+  function backupObject() {
+    const keys = {};
+    for (const k of SAVE_KEYS) { const v = localStorage.getItem(k); if (v != null) keys[k] = v; }
+    return window.PPOBackup ? PPOBackup.makeBackup(keys) : { format: "ripbooster-backup", version: 1, exportedAt: Date.now(), keys };
+  }
+  function exportBackup() {
+    const text = JSON.stringify(backupObject());
+    try {
+      const blob = new Blob([text], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "ripbooster-backup-" + localDay() + ".json";
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    } catch { /* fall through to clipboard */ }
+    if (navigator.clipboard && navigator.clipboard.writeText)
+      navigator.clipboard.writeText(text).catch(() => {});
+    toastMsg("Backup exported — file downloaded and code copied. Keep it somewhere safe.");
+  }
+  async function applyBackup(text) {
+    const v = window.PPOBackup ? PPOBackup.validateBackup(text)
+      : { ok: false, error: "Backup tools didn't load — reload and try again." };
+    if (!v.ok) { toastMsg(v.error); return false; }
+    const when = v.exportedAt ? new Date(v.exportedAt).toLocaleString() : "an unknown date";
+    const go = await confirmBox("Import this backup?",
+      "Backup from " + when + " replaces ALL progress on this device" +
+      (user ? " and in your account's cloud save" : "") +
+      ". This can't be undone — export your current save first if you're unsure.",
+      "Import backup", "Keep my progress");
+    if (!go) return false;
+    for (const k of SAVE_KEYS) {
+      if (v.keys[k] != null) localStorage.setItem(k, v.keys[k]); else localStorage.removeItem(k);
+    }
+    try { localStorage.removeItem("ppo-pending-pack-v1"); } catch { /* ignore */ }
+    if (user) await uploadSave(true);
+    toastMsg("Backup imported — reloading…");
+    setTimeout(() => location.reload(), 600);
+    return true;
+  }
+  function importBackup() {
+    openModal((b) => {
+      const t = el("h3", "am-title", "Import a backup"); t.id = "am-title";
+      b.append(t, el("p", "am-text",
+        "Pick a backup file you exported earlier, or paste a backup code. It replaces all progress on this device" +
+        (user ? " and in your cloud save" : "") + " after you confirm."));
+      const file = el("input"); file.type = "file"; file.accept = ".json,application/json,text/plain";
+      file.setAttribute("aria-label", "Backup file");
+      file.onchange = async () => {
+        const f = file.files && file.files[0]; if (!f) return;
+        closeModal(); applyBackup(await f.text());
+      };
+      const area = el("textarea", "am-textarea");
+      area.placeholder = "…or paste backup code here"; area.rows = 4;
+      area.setAttribute("aria-label", "Backup code");
+      const row = el("div", "am-row");
+      const go = el("button", "btn", "Import pasted code");
+      go.onclick = () => { const text = area.value.trim(); if (text) { closeModal(); applyBackup(text); } };
+      const cancel = el("button", "btn secondary", "Cancel");
+      cancel.onclick = () => closeModal();
+      row.append(go, cancel);
+      b.append(file, area, row);
+    });
+  }
+
   /* ---------- small UI helpers ---------- */
   function toastMsg(t) { if (typeof toast === "function") toast(t); }
   function setStatus(t) { const el = q("#acct-status"); if (el) el.textContent = t; }
@@ -259,6 +359,7 @@ const Cloud = (() => {
         submit.disabled = false; submit.textContent = mode === "register" ? "Create account" : "Sign in";
         if (!r.ok) { msg.textContent = r.data.error || "Something went wrong — try again."; return; }
         setUser(r.data.user);
+        if (window.trackEvent) trackEvent(mode === "register" ? "signup" : "login");
         closeModal(); renderAccount(); renderChatForm();
         setTimeout(() => { if (window.PPOBadges) window.PPOBadges.sync(); if (window.PPOLogin) window.PPOLogin.sync(); }, 1500);
         if (mode === "register") {
@@ -309,6 +410,12 @@ const Cloud = (() => {
         setTimeout(() => location.reload(), 500);
       };
       row.append(seeCalendarBtn(), s, o); b.append(row);
+      const backupRow = el("div", "am-row");
+      const expB = el("button", "btn secondary", "Export backup");
+      expB.onclick = () => exportBackup();
+      const impB = el("button", "btn secondary", "Import backup");
+      impB.onclick = () => importBackup();
+      backupRow.append(expB, impB); b.append(backupRow);
       const del = el("button", "btn ghost danger", "Delete account");
       del.onclick = () => deleteAccountFlow();
       const delRow = el("div", "am-row"); delRow.append(del); b.append(delRow);
@@ -542,6 +649,8 @@ const Cloud = (() => {
     if (btn) btn.addEventListener("click", () => (user ? accountPanel() : authForm("register")));
     const ctaBtn = q("#cloud-cta-btn"); if (ctaBtn) ctaBtn.addEventListener("click", () => authForm("register"));
     const ctaIn = q("#cloud-cta-login"); if (ctaIn) ctaIn.addEventListener("click", () => authForm("login"));
+    const expBtn = q("#more-export"); if (expBtn) expBtn.addEventListener("click", () => exportBackup());
+    const impBtn = q("#more-import"); if (impBtn) impBtn.addEventListener("click", () => importBackup());
     if (CHAT_ENABLED) buildChat();
     const me = await api("/api/me");
     setUser(me.data.user || null);
@@ -612,6 +721,6 @@ const Cloud = (() => {
     } catch { return false; }
     finally { refreshing = false; }
   }
-  return { chatEnabled: CHAT_ENABLED, badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, flushSave, refreshSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
+  return { chatEnabled: CHAT_ENABLED, maybeGuestSavePrompt, exportBackup, importBackup, badgeEarned, setMainBadge, getBadges, announcePack, uploadSave, flushSave, refreshSave, authForm, calendarGet, calendarClaim, get user() { return user; }, get enabled() { return enabled; }, snapshot };
 })();
 if (typeof window !== "undefined") window.Cloud = Cloud;

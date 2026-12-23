@@ -147,3 +147,25 @@ CREATE TABLE IF NOT EXISTS market_bots (
 CREATE TABLE IF NOT EXISTS market_bot_spend (
   day TEXT PRIMARY KEY, total REAL NOT NULL DEFAULT 0
 );
+
+-- First-party analytics (also created at runtime by ensureAnalyticsTables
+-- in worker/analytics.js). Aggregate counters + hashed-IP daily uniques;
+-- raw IPs are never stored. Visitor hashes prune after 90 days unseen.
+CREATE TABLE IF NOT EXISTS analytics_daily (
+  day TEXT NOT NULL, type TEXT NOT NULL, key TEXT NOT NULL DEFAULT '',
+  count INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, type, key)
+);
+CREATE TABLE IF NOT EXISTS analytics_uniques (
+  day TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, hash)
+);
+CREATE TABLE IF NOT EXISTS analytics_visitors (
+  hash TEXT PRIMARY KEY, first_day TEXT NOT NULL, last_day TEXT NOT NULL
+);
+
+-- Server save snapshots: last 10 synced versions per account (also
+-- created at runtime by ensureSnapshotTables in worker/snapshots.js).
+-- King-only list/restore via /api/admin/snapshots.
+CREATE TABLE IF NOT EXISTS save_snapshots (
+  user_id TEXT NOT NULL, version INTEGER NOT NULL, data TEXT NOT NULL,
+  created_at INTEGER NOT NULL, PRIMARY KEY (user_id, version)
+);

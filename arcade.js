@@ -53,6 +53,7 @@ const Arcade = (() => {
   function finish(gameId, st, won, xp) {
     if (st.done) return;
     st.done = true; st.won = won;
+    if (window.trackEvent) trackEvent("arcade_play", { game: gameId });
     state.stats[gameId] = A.applyResult(stats(gameId), todayKey, won);
     const xpKey = todayKey + ":" + gameId;
     if (won && xp && !state.xp[xpKey]) {

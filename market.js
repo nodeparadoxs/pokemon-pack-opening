@@ -66,6 +66,10 @@ async function fmTrade(path, body, confirmText) {
     }
     const r = await fmApi(path, { method: "POST", body: body || {} });
     if (!r.ok) { toast(r.data.error || "Trade failed — try again."); return null; }
+    if (window.trackEvent && window.PPOAnalyticsRules) {
+      const kind = PPOAnalyticsRules.tradeKindFromPath(path);
+      if (kind) trackEvent("market_trade", { kind });
+    }
     if (window.Cloud && Cloud.refreshSave) await Cloud.refreshSave();
     return r.data;
   } catch { toast("Network hiccup — check the market before retrying."); return null; }

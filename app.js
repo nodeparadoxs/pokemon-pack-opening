@@ -1411,6 +1411,10 @@ function commitPack(set, pulls, mode, price) {
   setTimeout(refreshCollectionViews, 0);
   pendingPack.pulls = serializePulls(pulls);
   pendingPack.credited = true;
+  if (window.trackEvent) trackEvent("pack_open", { mode, set: set.id });
+  if (window.Cloud && Cloud.maybeGuestSavePrompt &&
+      pulls.some((p) => cardValue(p.price, p.card.rarity, set.serie) >= 50))
+    Cloud.maybeGuestSavePrompt("pull");
   savePendingPack();
   return { id, isNew };
 }
@@ -3319,6 +3323,8 @@ function spinWheel() {
   if (!canSpinToday()) adventure.bonusSpins = bonusSpins() - 1; // daily spin first, then bonus spins
   else adventure.lastSpin = localDateKey();
   adventure.spins = (adventure.spins || 0) + 1;
+  if (window.trackEvent) trackEvent("wheel_spin");
+  if (window.Cloud && Cloud.maybeGuestSavePrompt) Cloud.maybeGuestSavePrompt("spin");
   saveAdventure(); updateStatsChip();
   const prize = weightedPick(WHEEL_PRIZES.map((p) => [p.weight, p]));
   const seg = wheelSegments().find((s) => s.value === prize.value);
@@ -3606,6 +3612,7 @@ function sellAdventureCards(cards, single = false) {
   adventure.balance += total;
   adventure.totalSold += total;
   saveAdventure();
+  if (window.trackEvent) trackEvent("grading_submit");
   if (window.Cloud && Cloud.uploadSave) Cloud.uploadSave(true).catch(() => {}); // ordered queue: sale lands before any later sync
   if (typeof Game !== "undefined") Game.onSell(cards.length, total);
   renderAdventure(false);
@@ -3914,7 +3921,8 @@ function paidPackInFlight() {
   return !!(packState && packState.paid && ["ripping", "reveal", "summary"].includes(packState.phase));
 }
 function switchView(name, opts = {}) {
-  document.body.dataset.view = name; if (typeof closeSheets === "function") closeSheets();
+  document.body.dataset.view = name;
+  if (window.trackEvent) trackEvent("pageview", { view: name }); if (typeof closeSheets === "function") closeSheets();
   if (name === "rip" && !opts.keepMode && playMode !== "free" && !paidPackInFlight()) setPlayMode("free", false);
   document.querySelectorAll(".tab").forEach((t) => {
     const on = t.dataset.view === name;
@@ -3944,6 +3952,7 @@ function switchView(name, opts = {}) {
   document.querySelectorAll(".view").forEach((v) => { v.classList.toggle("was-active", v.id === "view-" + name); v.dataset.seen = "1"; });
   if (name === "showcase" && !showcaseShared) renderShowcase();
   if (name === "leaderboard") renderLeaderboard();
+  if (name === "stats" && window.PPOAnalytics) PPOAnalytics.renderStats();
   if (name === "rip" && packState && packState.phase === "sealed" && currentSet) {
     // Re-render so a new calendar day unlocks Promo Vault without a reload.
     showPack(currentSet);
@@ -4723,6 +4732,8 @@ function initMysticChrome() {
   if (sb) sb.addEventListener("click", () => switchView("boosters"));
   document.querySelectorAll("[data-more-view]").forEach((b) =>
     b.addEventListener("click", () => { closeSheets(); switchView(b.dataset.moreView); }));
+  const mstats = $("#more-stats");
+  if (mstats) mstats.addEventListener("click", () => { closeSheets(); switchView("stats"); });
   const ma = $("#more-account");
   if (ma) ma.addEventListener("click", () => { closeSheets(); const ab = $("#account-btn"); if (ab && !ab.hidden) ab.click(); });
   const ms = $("#more-sound");
