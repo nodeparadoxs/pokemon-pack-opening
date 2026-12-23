@@ -3,10 +3,18 @@
 
    "Buy real card" links are plain TCGplayer / eBay search links for the exact card
    until affiliate IDs are pasted in below. Once an ID is set, every link carries it
-   automatically and a short affiliate disclosure is shown next to the links. */
+   automatically and a short affiliate disclosure is shown next to the links.
+
+   buyLinksEnabled (below) turns every "Buy real card" link on the site on or off. It is
+   currently false: the links are hidden, but all the affiliate code stays in place. */
 
 export const MONETIZE = {
   buyMeACoffeeUrl: "https://buymeacoffee.com/knowlogic",
+
+  // Master switch for the "Buy real card" (TCGplayer / eBay) links everywhere on the site.
+  // false = no buy-card links and no affiliate disclosure are rendered (the URL helpers below
+  // keep working, so flipping this to true brings every link back). Buy me a coffee is unaffected.
+  buyLinksEnabled: false,
 
   // TCGplayer affiliate program (runs on Impact). Once approved, Impact gives you a
   // tracking link that looks like  https://partner.tcgplayer.com/c/1234567/987654/5678
@@ -38,6 +46,11 @@ export function cardSearchQuery(card, set, opts = {}) {
   return parts.filter(Boolean).join(" ");
 }
 
+/* Whether the "Buy real card" links should be rendered at all. */
+export function buyLinksEnabled(cfg = MONETIZE) {
+  return cfg.buyLinksEnabled === true;
+}
+
 export function affiliateActive(cfg = MONETIZE) {
   return !!(clean(cfg.tcgplayerAffiliateBase) || clean(cfg.ebayCampaignId));
 }
@@ -63,6 +76,6 @@ export function cardEbayUrl(card, set, opts = {}, cfg = MONETIZE) {
 }
 
 if (typeof window !== "undefined") {
-  window.PPOMonetize = { MONETIZE, AFFILIATE_DISCLOSURE, cardSearchQuery, affiliateActive, cardTcgplayerUrl, cardEbayUrl };
+  window.PPOMonetize = { MONETIZE, AFFILIATE_DISCLOSURE, cardSearchQuery, buyLinksEnabled, affiliateActive, cardTcgplayerUrl, cardEbayUrl };
 }
 
