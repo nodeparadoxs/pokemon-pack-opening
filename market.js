@@ -15,7 +15,6 @@ const FM = {
 const fmRoot = () => document.getElementById("market-root");
 const fmMoney = (n) => "$" + (Number(n) || 0).toFixed(2);
 const fmSignedIn = () => !!(window.Cloud && Cloud.user);
-const fmKing = () => !!(FM.me && FM.me.testAccount);
 function fmTimeLeft(ts) {
   const ms = ts - Date.now();
   if (ms <= 0) return "ended";
@@ -96,7 +95,6 @@ function renderMarket() {
       ${tabs.map(([id, label]) => `<button type="button" role="tab" aria-selected="${FM.tab === id}"
         class="fm-tab${FM.tab === id ? " active" : ""}" data-fm-tab="${id}">${label}</button>`).join("")}
     </div>
-    ${fmKing() ? `<p class="fm-note fm-king">👑 King test account: you can browse, but trading is disabled so free-pack cards stay out of the economy.</p>` : ""}
     ${!fmSignedIn() && FM.tab !== "guide" ? `<p class="fm-note">Browsing is public — <button type="button" class="fm-link" id="fm-signin">sign in</button> to buy, sell, bid and post wants. Trades use Adventure cash and cards.</p>` : ""}
     ${body}
     <div class="fm-statusbar">
@@ -135,21 +133,21 @@ function fmRowHTML(r) {
   let action = "";
   if (FM.tab === "sale") {
     action = r.mine ? `<span class="fm-yours">YOURS</span>`
-      : `<button type="button" class="fm-buy" data-fm-buy="${r.id}" ${FM.busy || fmKing() ? "disabled" : ""}>BUY NOW</button>`;
+      : `<button type="button" class="fm-buy" data-fm-buy="${r.id}" ${FM.busy ? "disabled" : ""}>BUY NOW</button>`;
   } else if (FM.tab === "auction") {
     const cur = r.currentBid != null ? r.currentBid : r.price;
     action = r.mine ? `<span class="fm-yours">YOURS</span>` : `
       <span class="fm-bidbox">
         <input type="number" min="0" step="0.01" inputmode="decimal" placeholder="${r.nextBid != null ? r.nextBid.toFixed(2) : ""}"
           value="${esc(FM.bidAmounts[r.id] || "")}" data-fm-bid-input="${r.id}" aria-label="Your bid for ${esc(c.name)}">
-        <button type="button" class="fm-buy" data-fm-bid="${r.id}" ${FM.busy || fmKing() ? "disabled" : ""}>BID</button>
+        <button type="button" class="fm-buy" data-fm-bid="${r.id}" ${FM.busy ? "disabled" : ""}>BID</button>
       </span>${r.leading ? `<span class="fm-leading">★ leading</span>` : ""}`;
     return `<div class="fm-row" data-fm-row="${r.id}">
       <button type="button" class="fm-item" data-fm-detail="${r.id}">
         <span class="fm-thumb">${thumb}</span>
         <span class="fm-item-text"><b>${esc(c.name)}</b><small>${esc(r.setName)} · ${esc(c.rarity || "")}${c.firstEdition ? " · 1st Ed" : ""}</small></span>
       </button>
-      <span class="fm-seller">${esc(r.seller)}</span>
+      <span class="fm-seller">${esc(r.seller)}${r.sellerBot ? " 🤖" : ""}</span>
       <span class="fm-price">${fmMoney(cur)}<small>${r.currentBid != null ? "current bid" : "starting bid"} · value ${fmMoney(r.value)}</small></span>
       <span class="fm-ends">${fmTimeLeft(r.expiresAt)}<small>left</small></span>
       <span class="fm-action">${action}</span>
@@ -158,7 +156,7 @@ function fmRowHTML(r) {
     const owned = fmOwnedCopies(r);
     action = r.mine ? `<span class="fm-yours">YOURS</span>`
       : owned.length
-        ? `<button type="button" class="fm-buy" data-fm-fulfill="${r.id}" ${FM.busy || fmKing() ? "disabled" : ""}>SELL YOURS</button>`
+        ? `<button type="button" class="fm-buy" data-fm-fulfill="${r.id}" ${FM.busy ? "disabled" : ""}>SELL YOURS</button>`
         : `<span class="fm-none">not owned</span>`;
   }
   return `<div class="fm-row" data-fm-row="${r.id}">
@@ -166,7 +164,7 @@ function fmRowHTML(r) {
       <span class="fm-thumb">${thumb}</span>
       <span class="fm-item-text"><b>${esc(c.name)}</b><small>${esc(r.setName)} · ${esc(c.rarity || "")}${c.firstEdition ? " · 1st Ed" : ""}${c.finish && c.finish !== "normal" ? " · " + esc(c.finish) : ""}</small></span>
     </button>
-    <span class="fm-seller">${esc(r.seller)}</span>
+    <span class="fm-seller">${esc(r.seller)}${r.sellerBot ? " 🤖" : ""}</span>
     <span class="fm-price">${fmMoney(r.price)}<small>value ${fmMoney(r.value)}</small></span>
     <span class="fm-ends">${fmTimeLeft(r.expiresAt)}<small>left</small></span>
     <span class="fm-action">${action}</span>
@@ -212,7 +210,7 @@ function fmDetailHTML(r) {
           <div><dt>RARITY</dt><dd>${esc(c.rarity || "—")}</dd></div>
           <div><dt>FINISH</dt><dd>${esc(c.finish || "normal")}</dd></div>
           <div><dt>MARKET VALUE</dt><dd>${fmMoney(r.value)}</dd></div>
-          <div><dt>${r.kind === "want" ? "BUYER" : "SELLER"}</dt><dd>${esc(r.seller)}</dd></div>
+          <div><dt>${r.kind === "want" ? "BUYER" : "SELLER"}</dt><dd>${esc(r.seller)}${r.sellerBot ? " 🤖" : ""}</dd></div>
           <div><dt>ENDS IN</dt><dd>${fmTimeLeft(r.expiresAt)}</dd></div>
         </dl>
       </div>
@@ -261,7 +259,7 @@ function fmMineHTML() {
       <label>${FM.listKind === "auction" ? "Starting bid" : "Price"} (value ${fmMoney(selected.v)} · allowed ${fmMoney(band.min)}–${fmMoney(band.max)})
         <input type="number" id="fm-list-price" min="0" step="0.01" inputmode="decimal"
           value="${esc(FM.listPrice || selected.v.toFixed(2))}"></label>
-      <button type="button" class="fm-buy fm-wide" id="fm-list-go" ${FM.busy || fmKing() ? "disabled" : ""}>
+      <button type="button" class="fm-buy fm-wide" id="fm-list-go" ${FM.busy ? "disabled" : ""}>
         ${FM.listKind === "auction" ? "START AUCTION" : "LIST FOR SALE"}</button>
       <p class="fm-hint">The card leaves your collection into escrow until it sells, expires or you cancel. 5% tax on sale.</p>
     </div>` : `<p class="fm-hint">Pick a card above to list it.</p>`}
@@ -283,7 +281,7 @@ function fmMineHTML() {
     ${FM.wantCard ? `<div class="fm-list-form">
       <label>Your offer (escrowed now, refunded if it expires or you cancel)
         <input type="number" id="fm-want-price" min="0" step="0.01" inputmode="decimal" value="${esc(FM.wantPrice)}" placeholder="0.00"></label>
-      <button type="button" class="fm-buy fm-wide" id="fm-want-go" ${FM.busy || fmKing() ? "disabled" : ""}>POST WANT</button>
+      <button type="button" class="fm-buy fm-wide" id="fm-want-go" ${FM.busy ? "disabled" : ""}>POST WANT</button>
       <p class="fm-hint">Offers must be 50–250% of market value; the server prices the card when you post.</p>
     </div>` : ""}
   </section>`;
@@ -315,7 +313,8 @@ function fmGuideHTML() {
       <li><b>Tax:</b> 5% of every completed sale is burned. Sellers receive 95%.</li>
       <li><b>Escrow:</b> listed cards and offered/bid cash leave your Adventure save until the trade settles, expires or is cancelled — so they don't count toward net worth while escrowed.</li>
       <li><b>Expiry:</b> unsold cards and unfilled offers come home automatically.</li>
-      <li>Locked ♥ cards can't be listed until unlocked. The king test account can't trade. Adventure dollars are in-game only.</li>
+      <li><b>🤖 Bot trainers</b> keep the shelves stocked — they list cards, buy deals, bid and post wants, and they're marked with a robot. They don't rank on the leaderboard.</li>
+      <li>Locked ♥ cards can't be listed until unlocked. Adventure dollars are in-game only.</li>
     </ul>
   </section>`;
 }

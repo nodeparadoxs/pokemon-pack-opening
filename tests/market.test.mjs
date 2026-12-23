@@ -129,36 +129,44 @@ test("sale: list escrows, buy transfers card + money minus tax, guards hold", as
   h.seed("u2", { balance: 500, cards: [] });
   h.seed("u4", { balance: 500, cards: [zard("ck")] });
 
-  // price cap + king blocked
+  // price cap holds; king trades like anyone (Dec 23: no account restrictions)
   let r = await h.call("alice", "POST", "/api/market/listings", { uid: "c1", kind: "sale", price: 251 });
   assert.equal(r.status, 422);
   r = await h.call("king", "POST", "/api/market/listings", { uid: "ck", kind: "sale", price: 100 });
-  assert.equal(r.status, 403);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const kingListing = r.data.listing.id;
+  assert.equal(h.advOf("u4").cards.length, 0, "king card escrowed like anyone's");
+  // ...and humans can buy king's listing
+  r = await h.call("bob", "POST", `/api/market/listings/${kingListing}/buy`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(h.advOf("u4").balance, 500 + 95);
 
   r = await h.call("alice", "POST", "/api/market/listings", { uid: "c1", kind: "sale", price: 120 });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const id = r.data.listing.id;
   assert.equal(h.advOf("u1").cards.length, 0, "card escrowed out of seller save");
 
-  // self-buy + king buy blocked; public browse works
+  // self-buy blocked; public browse works
   assert.equal((await h.call("alice", "POST", `/api/market/listings/${id}/buy`, {})).status, 409);
-  assert.equal((await h.call("king", "POST", `/api/market/listings/${id}/buy`, {})).status, 403);
   r = await h.call(null, "GET", "/api/market?kind=sale");
   assert.equal(r.data.listings.length, 1);
   assert.equal(r.data.listings[0].seller, "alice");
 
-  r = await h.call("bob", "POST", `/api/market/listings/${id}/buy`, {});
+  // king buys like anyone
+  r = await h.call("king", "POST", `/api/market/listings/${id}/buy`, {});
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.tax, 6);
   const bob = h.advOf("u2"), alice = h.advOf("u1");
-  assert.equal(bob.balance, 380);
+  assert.equal(bob.balance, 400);
   assert.equal(bob.cards.length, 1);
-  assert.equal(bob.cards[0].uid, "c1");
+  assert.equal(bob.cards[0].uid, "ck");
+  assert.equal(h.advOf("u4").balance, 595 - 120);
+  assert.deepEqual(h.advOf("u4").cards.map((c) => c.uid), ["c1"]);
   assert.equal(alice.balance, 50 + 114);
   assert.equal(alice.totalSold, 114);
   // second buy fails, no duplication
   assert.equal((await h.call("bob", "POST", `/api/market/listings/${id}/buy`, {})).status, 409);
-  assert.equal(h.advOf("u2").cards.length, 1);
+  assert.equal(h.advOf("u4").cards.length, 1);
 });
 
 test("cancel returns the card; expiry returns the card", async () => {

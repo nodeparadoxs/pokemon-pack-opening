@@ -1,5 +1,6 @@
 import { runBots, isBotName, syncBots, botEarnings } from "./bots.js";
 import { marketApi, marketSweep, marketHasObligations } from "./market.js";
+import { runMarketBots, marketBotIds, excludeMarketBots, MARKET_BOT_NAMES } from "./market-bots.js";
 import { missingMarketTxns } from "../shared/market.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
@@ -157,6 +158,8 @@ async function register(request, env) {
   if (await limited(env, "reg:" + await sha256(ipOf(request)), 6, 3600)) return err("Too many sign-ups from this network — try again later.", 429);
   const exists = await env.DB.prepare("SELECT 1 FROM users WHERE username = ?1 COLLATE NOCASE").bind(username).first();
   if (await isBotName(env, username)) return err("That username is taken.", 409);
+  if (MARKET_BOT_NAMES.some((n) => n.toLowerCase() === username.toLowerCase()))
+    return err("That username is taken.", 409);
   if (exists) return err("That username is taken.", 409);
   const salt = new Uint8Array(16); crypto.getRandomValues(salt);
   const hash = await pbkdf2(password, salt);
@@ -349,8 +352,15 @@ async function fetchCardDetail(cardId) {
   if (!r.ok) throw new Error("tcgdex " + r.status);
   return r.json();
 }
+async function fetchSetCards(setId) {
+  const r = await fetch("https://api.tcgdex.net/v2/en/sets/" + encodeURIComponent(setId));
+  if (!r.ok) throw new Error("tcgdex " + r.status);
+  const data = await r.json();
+  return data.cards || [];
+}
 const marketDeps = { json, err, now, limited, randomToken, cleanText, readJSON,
-  currentUser, isTestUnlimited, cardValue: lbCardValue, sets: SETS_DATA, fetchCardDetail };
+  currentUser, isTestUnlimited, cardValue: lbCardValue, sets: SETS_DATA, fetchCardDetail,
+  fetchSetCards, botTick: (env, deps) => runMarketBots(env, deps, { budget: 18 }) }; // browse ticks fetch less than cron
 async function botsOnLeaderboard(env) {
   try {
     const row = await env.DB.prepare("SELECT v FROM bot_state WHERE k = 'BOTS_ON_LEADERBOARD'").first();
@@ -362,7 +372,8 @@ async function botsOnLeaderboard(env) {
 async function lbStandings(env) {
   const rows = (await env.DB.prepare("SELECT u.id, u.username, u.created_at, s.data FROM users u LEFT JOIN saves s ON s.user_id = u.id").all()).results;
   const t = now();
-  const list = rows
+  const mktBotIds = await marketBotIds(env);
+  const list = excludeMarketBots(rows, mktBotIds) // market bots never rank
     .filter((r) => !isTestUnlimited(r.username, t)) // host test account never ranks while active
     .map((r) => ({ id: r.id, username: r.username, ...lbEarnings(r.data, r.created_at, t) }));
   // bot trainers: shown while BOTS_ON_LEADERBOARD is on (D1 bot_state wins over the env var; default on)
@@ -988,6 +999,8 @@ export default {
     try { await marketSweep(env, marketDeps); } catch (e) { console.error("market sweep", e && e.stack || e); }
     try { const r = await runBots(env); console.log("bots", JSON.stringify(r)); }
     catch (e) { console.error("bots error", e && e.stack || e); }
+    try { const r = await runMarketBots(env, marketDeps); console.log("market bots", JSON.stringify(r)); }
+    catch (e) { console.error("market bots error", e && e.stack || e); }
   },
   async fetch(request, env) {
     const url = new URL(request.url);

@@ -125,3 +125,13 @@ CREATE TABLE IF NOT EXISTS market_bids (
 CREATE INDEX IF NOT EXISTS market_listings_open ON market_listings(status, kind, expires_at);
 CREATE INDEX IF NOT EXISTS market_wants_open ON market_wants(status, expires_at);
 CREATE INDEX IF NOT EXISTS market_bids_listing ON market_bids(listing_id, status);
+
+-- Free Market bots (also created at runtime by ensureMarketTables /
+-- ensureBotTables, so deploying the Worker is enough).
+CREATE TABLE IF NOT EXISTS market_bots (
+  user_id TEXT PRIMARY KEY, username TEXT NOT NULL, persona TEXT NOT NULL,
+  created_at INTEGER NOT NULL, last_topup_day TEXT
+);
+CREATE TABLE IF NOT EXISTS market_bot_spend (
+  day TEXT PRIMARY KEY, total REAL NOT NULL DEFAULT 0
+);
