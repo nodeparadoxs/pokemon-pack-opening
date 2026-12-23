@@ -141,6 +141,55 @@ const PPOAnalytics = (() => {
     });
   }
 
+  /* ---------- password reset link (king only) ---------- */
+  function resetLinkHTML() {
+    return `<h3 class="stats-range">Password reset link</h3>
+      <section class="panel stats-card">
+        <p class="stats-sub">Support path for a locked-out player (email sending isn't configured yet,
+        or they never added a recovery email). Mints a one-time link that expires in 1 hour —
+        hand it to the player directly; anyone holding it can reset that account's password.</p>
+        <div class="stats-snap-row">
+          <input id="reset-username" type="text" placeholder="Username" aria-label="Username for reset link" autocomplete="off">
+          <button type="button" class="btn small" id="reset-generate">Generate reset link</button>
+        </div>
+        <div id="reset-results"></div>
+      </section>`;
+  }
+  function wireResetLink() {
+    const btn = document.getElementById("reset-generate");
+    const input = document.getElementById("reset-username");
+    const out = document.getElementById("reset-results");
+    if (!btn || !input || !out) return;
+    btn.addEventListener("click", async () => {
+      const username = input.value.trim();
+      if (!username) { out.innerHTML = `<p class="stats-empty">Type a username first.</p>`; return; }
+      btn.disabled = true; btn.textContent = "Generating…";
+      try {
+        const res = await fetch("/api/admin/password-reset-link", { method: "POST",
+          credentials: "same-origin", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username }) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Couldn't generate a link.");
+        out.innerHTML = `<p class="stats-sub">Reset link for ${escA(data.username)}` +
+          `${data.hasEmail ? " (has a recovery email on file)" : " (no recovery email on file)"}` +
+          ` — expires ${new Date(data.expiresAt).toLocaleTimeString()}, works once:</p>
+          <div class="stats-snap-row">
+            <input id="reset-link-out" type="text" readonly value="${escA(data.resetUrl)}" aria-label="Password reset link">
+            <button type="button" class="btn secondary small" id="reset-copy">Copy</button>
+          </div>`;
+        const copyBtn = document.getElementById("reset-copy");
+        const linkOut = document.getElementById("reset-link-out");
+        copyBtn.addEventListener("click", async () => {
+          linkOut.select();
+          try { await navigator.clipboard.writeText(linkOut.value); copyBtn.textContent = "Copied ✓"; }
+          catch { document.execCommand("copy"); copyBtn.textContent = "Copied ✓"; }
+        });
+      } catch (e) {
+        out.innerHTML = `<p class="stats-empty">${escA(e.message || "Couldn't generate a link.")}</p>`;
+      } finally { btn.disabled = false; btn.textContent = "Generate reset link"; }
+    });
+  }
+
   let loading = false;
   async function renderStats() {
     const root = document.getElementById("stats-root");
@@ -158,8 +207,9 @@ const PPOAnalytics = (() => {
         `Visitors are counted per day, so 7d/30d totals are visitor-days.</p>` +
         rangeHTML(data.ranges.today, "Today") +
         rangeHTML(data.ranges["7d"], "Last 7 days") +
-        rangeHTML(data.ranges["30d"], "Last 30 days") + snapshotHTML();
+        rangeHTML(data.ranges["30d"], "Last 30 days") + snapshotHTML() + resetLinkHTML();
       wireSnapshots();
+      wireResetLink();
     } catch (e) {
       root.innerHTML = `<div class="empty-state">${escA(e.message || "Couldn't load stats.")}</div>`;
     } finally { loading = false; }

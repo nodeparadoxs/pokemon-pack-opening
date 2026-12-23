@@ -390,12 +390,13 @@ const Cloud = (() => {
       tabs.append(tReg, tIn);
       const ball = el("div", "am-ball"); ball.setAttribute("aria-hidden", "true");
       const title = el("h3", "am-title", mode === "register" ? "Save your progress" : "Welcome back, trainer"); title.id = "am-title";
-      const sub = el("p", "am-text", mode === "register" ? "Pick a username and password — new accounts get $500 Adventure cash free to start. Your binder, cash, cards, quests and stats sync to every device. Email is optional." : "Sign in to load your saved binder and Adventure run.");
+      const sub = el("p", "am-text", mode === "register" ? "Pick a username and password — new accounts get $500 Adventure cash free to start. Your binder, cash, cards, quests and stats sync to every device. Add an email so you can reset your password if you forget it." : "Sign in to load your saved binder and Adventure run.");
       const form = el("form", "am-form"); form.noValidate = true;
       form.append(field("Username", "text", "username", { autocomplete: "username", maxLength: 20, minLength: 3, required: true, spellcheck: false, autocapitalize: "off" }));
       form.append(field("Password", "password", "password", { autocomplete: mode === "register" ? "new-password" : "current-password", minLength: 8, maxLength: 128, required: true }));
       if (mode === "register") {
-        form.append(field("Email (optional)", "email", "email", { autocomplete: "email", maxLength: 120 }));
+        form.append(field("Email (for password recovery)", "email", "email", { autocomplete: "email", maxLength: 120, placeholder: "you@example.com" }));
+        form.append(el("p", "am-hint", "Optional, but without it a forgotten password can't be reset by email."));
         if (hasLocalProgress()) {
           const c = el("label", "am-check"); const cb = el("input"); cb.type = "checkbox"; cb.name = "bring"; cb.checked = true;
           c.append(cb, el("span", null, "Bring this browser's progress into my new account")); form.append(c);
@@ -404,6 +405,12 @@ const Cloud = (() => {
       const msg = el("p", "am-error"); msg.setAttribute("role", "alert");
       const submit = el("button", "btn am-submit", mode === "register" ? "Create account" : "Sign in"); submit.type = "submit";
       form.append(msg, submit);
+      if (mode === "login") {
+        const forgot = el("button", "btn ghost am-forgot", "Forgot password?");
+        forgot.type = "button";
+        forgot.onclick = () => forgotForm();
+        form.append(forgot);
+      }
       form.onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(form);
@@ -472,6 +479,136 @@ const Cloud = (() => {
       b.append(ball, tabs, title, sub, form, el("p", "hint lc-guest-note", "🎁 New accounts start with $500 Adventure cash, plus a daily login calendar with free spins, cash and a Lucky Charm."));
     });
   }
+  /* ---------- password recovery ---------- */
+  function forgotForm() {
+    openModal((b) => {
+      const t = el("h3", "am-title", "Forgot password?"); t.id = "am-title";
+      b.append(el("div", "am-ball"), t,
+        el("p", "am-text", "Enter your username or the email on your account. If the account has an email on file, we'll send a one-time reset link (expires in 1 hour)."));
+      const form = el("form", "am-form"); form.noValidate = true;
+      form.append(field("Username or email", "text", "identifier",
+        { autocomplete: "username", maxLength: 120, required: true, spellcheck: false, autocapitalize: "off" }));
+      const msg = el("p", "am-error"); msg.setAttribute("role", "alert");
+      const submit = el("button", "btn am-submit", "Send reset link"); submit.type = "submit";
+      const back = el("button", "btn secondary", "Back to sign in"); back.type = "button";
+      back.onclick = () => authForm("login");
+      form.append(msg, submit, back);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const identifier = String(new FormData(form).get("identifier") || "").trim();
+        if (!identifier) { msg.textContent = "Enter your username or email."; return; }
+        submit.disabled = true; submit.textContent = "Sending…";
+        const r = await api("/api/password/forgot", { method: "POST", body: { identifier } });
+        submit.disabled = false; submit.textContent = "Send reset link";
+        // Same answer whatever the server found — never reveal whether
+        // the account exists or has an email on file.
+        msg.className = "am-text";
+        msg.textContent = r.data.delivery === "unavailable"
+          ? "Email reset isn't switched on yet. If you're locked out, ask the host (king) for a reset link — and add a recovery email once you're back in."
+          : (r.data.message || "If that matches an account with an email on file, a reset link is on its way.");
+      };
+      b.append(form);
+    });
+  }
+  /* Landing page for /#reset=TOKEN links (emailed or host-issued). */
+  function resetForm(token) {
+    openModal((b) => {
+      const t = el("h3", "am-title", "Set a new password"); t.id = "am-title";
+      const sub = el("p", "am-text", "Checking your reset link…");
+      b.append(el("div", "am-ball"), t, sub);
+      const form = el("form", "am-form"); form.noValidate = true;
+      form.append(field("New password", "password", "password",
+        { autocomplete: "new-password", minLength: 8, maxLength: 128, required: true }));
+      form.append(field("Repeat new password", "password", "password2",
+        { autocomplete: "new-password", minLength: 8, maxLength: 128, required: true }));
+      const msg = el("p", "am-error"); msg.setAttribute("role", "alert");
+      const submit = el("button", "btn am-submit", "Set new password"); submit.type = "submit";
+      form.append(msg, submit);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const password = String(fd.get("password") || "");
+        if (password.length < 8) { msg.textContent = "Passwords need at least 8 characters."; return; }
+        if (password !== String(fd.get("password2") || "")) { msg.textContent = "Those passwords don't match."; return; }
+        submit.disabled = true; submit.textContent = "Saving…";
+        const r = await api("/api/password/reset", { method: "POST", body: { token, newPassword: password } });
+        submit.disabled = false; submit.textContent = "Set new password";
+        if (!r.ok) { msg.textContent = r.data.error || "Couldn't reset — try again."; return; }
+        try { history.replaceState(null, "", location.pathname + location.search); } catch { /* ignore */ }
+        if (user) { setUser(null); renderAccount(); renderChatForm(); } // reset signs out everywhere
+        toastMsg("Password updated — sign in with your new one.");
+        authForm("login");
+      };
+      b.append(form);
+      api("/api/password/reset/validate", { method: "POST", body: { token } }).then((r) => {
+        if (r.ok) sub.textContent = "Choose a new password for " + r.data.username + ". This link works once.";
+        else { sub.textContent = r.data.error || "That reset link is invalid or has expired."; submit.disabled = true; }
+      }).catch(() => { sub.textContent = "Choose a new password. This link works once."; });
+    });
+  }
+  function changePasswordFlow() {
+    openModal((b) => {
+      const t = el("h3", "am-title", "Change password"); t.id = "am-title";
+      b.append(t, el("p", "am-text", "Other devices will be signed out. This one stays signed in."));
+      const form = el("form", "am-form"); form.noValidate = true;
+      form.append(field("Current password", "password", "current",
+        { autocomplete: "current-password", required: true }));
+      form.append(field("New password", "password", "password",
+        { autocomplete: "new-password", minLength: 8, maxLength: 128, required: true }));
+      form.append(field("Repeat new password", "password", "password2",
+        { autocomplete: "new-password", minLength: 8, maxLength: 128, required: true }));
+      const msg = el("p", "am-error"); msg.setAttribute("role", "alert");
+      const submit = el("button", "btn am-submit", "Change password"); submit.type = "submit";
+      const cancel = el("button", "btn secondary", "Cancel"); cancel.type = "button";
+      cancel.onclick = () => accountPanel();
+      form.append(msg, submit, cancel);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        const currentPassword = String(fd.get("current") || "");
+        const newPassword = String(fd.get("password") || "");
+        if (newPassword.length < 8) { msg.textContent = "Passwords need at least 8 characters."; return; }
+        if (newPassword !== String(fd.get("password2") || "")) { msg.textContent = "Those passwords don't match."; return; }
+        submit.disabled = true; submit.textContent = "Changing…";
+        const r = await api("/api/account/password", { method: "POST", body: { currentPassword, newPassword } });
+        submit.disabled = false; submit.textContent = "Change password";
+        if (!r.ok) { msg.textContent = r.data.error || "Couldn't change — try again."; return; }
+        closeModal(); toastMsg("Password changed ✓ Other devices signed out.");
+      };
+      b.append(form);
+    });
+  }
+  function emailFlow() {
+    openModal((b) => {
+      const t = el("h3", "am-title", "Recovery email"); t.id = "am-title";
+      b.append(t, el("p", "am-text", user.email
+        ? "Password reset links go to " + user.email + ". Enter a new address (or leave blank to remove it) and your password to confirm."
+        : "No email on file — if you forget your password, there's no way to email you a reset link. Add one for password recovery."));
+      const form = el("form", "am-form"); form.noValidate = true;
+      form.append(field("Email", "email", "email",
+        { autocomplete: "email", maxLength: 120, placeholder: "you@example.com", value: user.email || "" }));
+      form.append(field("Password", "password", "password",
+        { autocomplete: "current-password", required: true }));
+      const msg = el("p", "am-error"); msg.setAttribute("role", "alert");
+      const submit = el("button", "btn am-submit", "Save email"); submit.type = "submit";
+      const cancel = el("button", "btn secondary", "Cancel"); cancel.type = "button";
+      cancel.onclick = () => accountPanel();
+      form.append(msg, submit, cancel);
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(form);
+        submit.disabled = true; submit.textContent = "Saving…";
+        const r = await api("/api/account/email", { method: "POST",
+          body: { email: String(fd.get("email") || "").trim(), password: String(fd.get("password") || "") } });
+        submit.disabled = false; submit.textContent = "Save email";
+        if (!r.ok) { msg.textContent = r.data.error || "Couldn't save — try again."; return; }
+        setUser({ ...user, email: r.data.email });
+        closeModal();
+        toastMsg(r.data.email ? "Recovery email saved ✓" : "Recovery email removed.");
+      };
+      b.append(form);
+    });
+  }
   function accountPanel() {
     openModal((b) => {
       const t = el("h3", "am-title", user.username); t.id = "am-title";
@@ -497,6 +634,15 @@ const Cloud = (() => {
         setTimeout(() => location.reload(), 500);
       };
       row.append(seeCalendarBtn(), s, o); b.append(row);
+      const secRow = el("div", "am-row");
+      const emB = el("button", "btn secondary",
+        user.email ? "✉️ Recovery email: " + user.email : "✉️ Add recovery email");
+      emB.onclick = () => emailFlow();
+      const pwB = el("button", "btn secondary", "🔑 Change password");
+      pwB.onclick = () => changePasswordFlow();
+      secRow.append(emB, pwB); b.append(secRow);
+      if (!user.email) b.append(el("p", "am-hint",
+        "No recovery email on file — add one so a forgotten password can be reset."));
       const backupRow = el("div", "am-row");
       const expB = el("button", "btn secondary", "Export backup");
       expB.onclick = () => exportBackup();
@@ -742,7 +888,10 @@ const Cloud = (() => {
     const me = await api("/api/me");
     setUser(me.data.user || null);
     renderAccount(); renderChatForm();
-    if (user) {
+    const resetMatch = /[#&]reset=([a-f0-9]{64})/.exec(location.hash || "");
+    if (resetMatch) {
+      resetForm(resetMatch[1]); // emailed/host-issued link; skip reconcile reload
+    } else if (user) {
       if (handleMeBonus(me.data)) return;
       await reconcile(me.data.save, false);
       showQueuedBonusToast();

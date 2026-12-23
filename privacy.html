@@ -52,11 +52,12 @@
   <ul>
     <li>your username and the date the account was created;</li>
     <li>your password as a salted PBKDF2 hash — never the password itself, and we can't read it back;</li>
-    <li>an email address only if you choose to enter one (it's optional, and the site doesn't send mail to it);</li>
+    <li>an email address only if you choose to enter one (it's optional, and it's used only to email you a password reset link if you ask for one);</li>
     <li>your cloud save: the same game state listed above (binder, Adventure run, quests, badges, Arcade results and settings), so it syncs across devices;</li>
     <li>your earned set-completion badges and which one you wear as your avatar, and your daily login-calendar state;</li>
     <li>your Free Market listings, wants and bids, including cards and Adventure cash held in escrow while a trade is open;</li>
     <li>sign-in sessions (stored as a hash of the session token, with an expiry date);</li>
+    <li>password reset tokens, if you request one (stored as a one-way hash, expire in 1 hour, work once);</li>
     <li>the last 10 synced versions of your cloud save, kept as rollback snapshots in case a sync goes wrong (older ones are deleted automatically; only the site host can restore one, and only to fix a broken save).</li>
   </ul>
   <p>Trainer chat (the CHAT button in the header) is public: messages you post, and automatic “big hit” announcements from Adventure pulls, are visible to everyone and stored with the username that posted them. They are deleted if that account is deleted.</p>

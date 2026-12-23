@@ -177,3 +177,15 @@ CREATE TABLE IF NOT EXISTS signup_bonus (
   user_id TEXT PRIMARY KEY, amount REAL NOT NULL,
   granted_at INTEGER NOT NULL, applied_at INTEGER
 );
+
+-- Password reset tokens (also created at runtime by
+-- ensurePasswordTables in worker/passwords.js). Only the sha256 hash
+-- of the token is stored; 1-hour expiry, single use, issuing a new
+-- link invalidates earlier unused ones for that account.
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'email',
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL,
+  used_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets(user_id, expires_at);

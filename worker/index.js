@@ -5,6 +5,8 @@ import { missingMarketTxns } from "../shared/market.js";
 import { analyticsEvent, analyticsSummary, analyticsPrune } from "./analytics.js";
 import { recordSnapshot, snapshotsList, snapshotRestore, ensureSnapshotTables } from "./snapshots.js";
 import { SIGNUP_BONUS, registerBonus, prepareUploadBonus, grantBonusOnLoad, markBonusApplied, ensureBonusTables } from "./bonus.js";
+import { changePassword, updateEmail, forgotPassword, validateResetToken, resetPassword,
+  adminResetLink, passwordsPrune, ensurePasswordTables } from "./passwords.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
    Static assets (index.html, app.js, …) are served by Workers Static Assets;
@@ -15,6 +17,11 @@ import SETS_DATA from "../data/sets.json";
      POST /api/register  {username, password, email?, save?}
      POST /api/login     {username, password}
      POST /api/logout
+     POST /api/account/password {currentPassword, newPassword}
+     POST /api/account/email    {email, password}   recovery email
+     POST /api/password/forgot  {identifier}        generic answer, no enumeration
+     POST /api/password/reset   {token, newPassword} (+ /validate)
+     POST /api/admin/password-reset-link {username} king-only support link
      GET  /api/me                      -> { user, save }
      GET  /api/save | PUT /api/save    {data, baseVersion, force?}
      GET  /api/chat?after=ID           -> { messages, now }
@@ -33,7 +40,7 @@ import { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, BATTLE_HIT_MIN, validB
   validateBattleResult, battleWinner, battleHitAnnouncements } from "../shared/battle.js";
 /* Host test account ("king"): free packs client-side through 2026-12-26 ET
    and excluded from leaderboard standings while active. See progress.js. */
-const userPayload = (username) => ({ username, testUnlimited: isTestUnlimited(username) });
+const userPayload = (username, email) => ({ username, email: email || null, testUnlimited: isTestUnlimited(username) });
 
 const SESSION_DAYS = 30;
 const PBKDF2_ITERS = 100000; // Workers' WebCrypto maximum
@@ -110,7 +117,7 @@ async function currentUser(request, env) {
   const tok = cookie(request, "ppo_sid");
   if (!tok || !/^[a-f0-9]{64}$/.test(tok)) return null;
   const row = await env.DB.prepare(
-    "SELECT u.id, u.username, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1 AND s.expires_at > ?2"
+    "SELECT u.id, u.username, u.email, u.created_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?1 AND s.expires_at > ?2"
   ).bind(await sha256(tok), now()).first();
   return row || null;
 }
@@ -220,7 +227,7 @@ async function register(request, env) {
     }
   }
   const setCookie = await startSession(env, id);
-  return json({ ok: true, user: userPayload(username), save,
+  return json({ ok: true, user: userPayload(username, email || null), save,
     bonus: { amount: SIGNUP_BONUS, granted: !!(save && bonusPrep.granted) } },
     200, { "Set-Cookie": setCookie });
 }
@@ -233,12 +240,12 @@ async function login(request, env) {
   if (await limited(env, ipKey, 20, 600) || await limited(env, "login-u:" + username.toLowerCase(), 10, 600)) {
     return err("Too many sign-in attempts — wait a few minutes.", 429);
   }
-  const u = await env.DB.prepare("SELECT id, username, pass_hash, salt, iters FROM users WHERE username = ?1 COLLATE NOCASE").bind(username).first();
+  const u = await env.DB.prepare("SELECT id, username, email, pass_hash, salt, iters FROM users WHERE username = ?1 COLLATE NOCASE").bind(username).first();
   // hash anyway when the user doesn't exist, so timing doesn't reveal usernames
   const hash = await pbkdf2(password, u ? unb64(u.salt) : new Uint8Array(16), u ? u.iters : PBKDF2_ITERS);
   if (!u || !timingSafeEqual(hash, u.pass_hash)) return err("Wrong username or password.", 401);
   const setCookie = await startSession(env, u.id);
-  return json({ ok: true, user: userPayload(u.username) }, 200, { "Set-Cookie": setCookie });
+  return json({ ok: true, user: userPayload(u.username, u.email) }, 200, { "Set-Cookie": setCookie });
 }
 async function logout(request, env) {
   const tok = cookie(request, "ppo_sid");
@@ -657,10 +664,12 @@ async function deleteAccount(request, env, user) {
     return err("Close your Free Market listings, wants and bids before deleting your account — escrowed cards and cash have to come home first.", 409);
   await ensureSnapshotTables(env).catch(() => {});
   await ensureBonusTables(env).catch(() => {});
+  await ensurePasswordTables(env).catch(() => {});
   const stmts = [
     env.DB.prepare("DELETE FROM sessions WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM saves WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM signup_bonus WHERE user_id = ?1").bind(user.id),
+    env.DB.prepare("DELETE FROM password_resets WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM save_snapshots WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM badges WHERE user_id = ?1").bind(user.id),
     env.DB.prepare("DELETE FROM profiles WHERE user_id = ?1").bind(user.id),
@@ -973,6 +982,8 @@ async function battleMessagePost(request, env, id) {
 }
 
 const analyticsDeps = { json, err, now, limited, sha256, ipOf, readJSON, currentUser };
+const passwordDeps = { json, err, now, limited, sha256, ipOf, readJSON, cleanText, currentUser,
+  cookie, pbkdf2, b64, unb64, timingSafeEqual, randomToken, pbkdf2Iters: PBKDF2_ITERS };
 
 /* ---------- router ---------- */
 async function api(request, env) {
@@ -991,6 +1002,10 @@ async function api(request, env) {
   if (p === "/api/leaderboard") return leaderboard(request, env);
   if (p === "/api/calendar" && m === "GET") return calendarGet(request, env, await currentUser(request, env));
   if (p === "/api/calendar/claim" && m === "POST") return calendarClaim(request, env, await currentUser(request, env));
+  if (p === "/api/password/forgot" && m === "POST") return forgotPassword(request, env, passwordDeps);
+  if (p === "/api/password/reset/validate" && m === "POST") return validateResetToken(request, env, passwordDeps);
+  if (p === "/api/password/reset" && m === "POST") return resetPassword(request, env, passwordDeps);
+  if (p === "/api/admin/password-reset-link" && m === "POST") return adminResetLink(request, env, passwordDeps);
   if (p === "/api/register" && m === "POST") return register(request, env);
   if (p === "/api/login" && m === "POST") return login(request, env);
   if (p === "/api/logout" && m === "POST") return logout(request, env);
@@ -1017,13 +1032,15 @@ async function api(request, env) {
   if (p === "/api/badges" && m === "POST") return badgeClaim(request, env, user);
   if (p === "/api/badges/main" && (m === "PUT" || m === "POST")) return badgeMain(request, env, user);
   if (p === "/api/account" && m === "DELETE") return deleteAccount(request, env, user);
+  if (p === "/api/account/password" && m === "POST") return changePassword(request, env, passwordDeps);
+  if (p === "/api/account/email" && m === "POST") return updateEmail(request, env, passwordDeps);
   if (p === "/api/me" && m === "GET") {
     if (!user) return json({ user: null });
     /* Existing accounts: one-time $500 signup bonus lands here on
        first authenticated load after launch (idempotent D1 claim). */
     const grant = await grantBonusOnLoad(env, user.id, { now, recordSnapshot });
     const s = grant.save;
-    return json({ user: { ...userPayload(user.username), createdAt: user.created_at }, badges: await userBadges(env, user.id),
+    return json({ user: { ...userPayload(user.username, user.email), createdAt: user.created_at }, badges: await userBadges(env, user.id),
       bonusGranted: grant.granted, bonusApplied: grant.applied, bonusAmount: SIGNUP_BONUS,
       save: s ? { data: s.data, version: s.version, updatedAt: s.updated_at } : null });
   }
@@ -1061,6 +1078,7 @@ export default {
     try { const r = await runMarketBots(env, marketDeps); console.log("market bots", JSON.stringify(r)); }
     catch (e) { console.error("market bots error", e && e.stack || e); }
     try { await analyticsPrune(env); } catch (e) { console.error("analytics prune", e && e.stack || e); }
+    try { await passwordsPrune(env); } catch (e) { console.error("passwords prune", e && e.stack || e); }
   },
   async fetch(request, env) {
     const url = new URL(request.url);

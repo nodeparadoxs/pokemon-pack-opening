@@ -153,3 +153,5 @@ h2{font-weight:700}
   font-size:.72rem;font-weight:900;letter-spacing:.03em;cursor:pointer;vertical-align:middle}
 .chat-request-buy:active{transform:translateY(1px)}
 .am-textarea{width:100%;box-sizing:border-box;margin:8px 0;padding:10px 12px;border-radius:10px;border:1px solid rgba(127,140,160,.35);background:transparent;color:inherit;font:inherit;resize:vertical}
+.am-hint{margin:-.2rem 0 0;color:var(--faint);font-size:.78rem;text-align:left}
+.am-forgot{justify-self:center}
