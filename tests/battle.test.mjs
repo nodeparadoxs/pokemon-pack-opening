@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { validBattleName, battleTotal, packTotal, battleWinner,
   validateBattleResult, battleHitAnnouncements, BATTLE_PACK_COUNTS, BATTLE_LEGACY_PACK_COUNTS,
   battleSequentialReveal, battleMigrateArenaState, battlePadSplit,
-  BATTLE_PAD_GOOD_MIN } from "../shared/battle.js";
+  BATTLE_PAD_GOOD_MIN, BATTLE_BOTS, battleBotByKey, pickBattleBot,
+  battleBotQuip, battleBotReveal } from "../shared/battle.js";
 
 const card = (value, name = "Card") => ({ id: "base1-4", name, image: "https://assets.tcgdex.net/en/base/base1/4/low.webp", rarity: "Rare", value });
 const pack = (values, setId = "base1") => ({ setId, cards: values.map((v) => card(v)) });
@@ -130,4 +131,45 @@ test("pad split: $2+ or high-rarity on the pad, rest in the bulk pile", () => {
   assert.deepEqual(battlePadSplit(cards).good.map((c) => c.name), ["Chase", "Solid rare"]);
   assert.deepEqual(battlePadSplit([]), { good: [], bulk: [], goodTotal: 0, bulkTotal: 0 });
   assert.deepEqual(battlePadSplit(null).bulk, []);
+});
+
+test("vs random bots: market personas with quips for every moment", () => {
+  assert.equal(BATTLE_BOTS.length, 8);
+  assert.deepEqual(BATTLE_BOTS.map((b) => b.name),
+    ["BargainBee", "VintageVince", "ModernMia", "AuctionAndy",
+     "WhaleWanda", "WantListWes", "FlipFlopFinn", "SteadySue"]);
+  for (const bot of BATTLE_BOTS) {
+    assert.equal(battleBotByKey(bot.key), bot);
+    for (const kind of ["start", "hit", "win", "lose"])
+      assert.ok(battleBotQuip(bot, kind, 1).length > 3, bot.name + " " + kind);
+  }
+  assert.equal(battleBotByKey("nope"), null);
+  assert.equal(battleBotQuip(null, "hit"), "");
+});
+
+test("vs random pick: random persona, rematch excludes the last bot", () => {
+  assert.equal(pickBattleBot(() => 0).name, "BargainBee");
+  assert.equal(pickBattleBot(() => 0.999).name, "SteadySue");
+  for (let i = 0; i < 50; i++)
+    assert.notEqual(pickBattleBot(Math.random, "bargainbee").key, "bargainbee");
+  // degenerate rand values clamp instead of crashing
+  assert.ok(pickBattleBot(() => -5));
+  assert.ok(pickBattleBot(() => NaN));
+});
+
+test("bot reveal slice: sequential, clamped, done at the last card", () => {
+  const packs = [pack([1, 2, 3]), pack([4, 5])];
+  const zero = battleBotReveal(packs, 0);
+  assert.deepEqual(zero.packs.map((p) => p.cards.length), [0, 0]);
+  assert.equal(zero.totalCards, 5);
+  assert.equal(zero.done, false);
+  const mid = battleBotReveal(packs, 4);
+  assert.deepEqual(mid.packs.map((p) => p.cards.map((c) => c.value)), [[1, 2, 3], [4]]);
+  assert.equal(mid.done, false);
+  const full = battleBotReveal(packs, 999);
+  assert.equal(full.revealed, 5);
+  assert.equal(full.done, true);
+  assert.deepEqual(full.packs.map((p) => p.cards.length), [3, 2]);
+  assert.deepEqual(battleBotReveal(null, 3), { revealed: 0, totalCards: 0, done: false, packs: [] });
+  assert.equal(battleBotReveal(packs, -2).revealed, 0);
 });

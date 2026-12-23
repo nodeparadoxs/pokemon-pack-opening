@@ -228,7 +228,7 @@ test("client hooks, canonical domain, privacy + dashboard wiring", () => {
   assert.match(cloud, /ppo-guest-prompt-day/);
   assert.match(read("arcade.js"), /trackEvent\("arcade_play", \{ game: gameId \}\)/);
   assert.match(read("market.js"), /trackEvent\("market_trade", \{ kind \}\)/);
-  assert.equal((read("battle.js").match(/trackEvent\("battle_create"\)/g) || []).length, 2);
+  assert.equal((read("battle.js").match(/trackEvent\("battle_create"\)/g) || []).length, 3); // create + rematch + vs random
   assert.match(read("battle.js"), /trackEvent\("battle_join"\)/);
   const client = read("analytics.js");
   assert.match(client, /doNotTrack/);

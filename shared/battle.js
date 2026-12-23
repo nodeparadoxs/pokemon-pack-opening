@@ -162,9 +162,88 @@ export function battlePadSplit(cards, tierOf) {
   };
 }
 
+/* ---------- Vs Random: bot opponents ----------
+   The Free Market bot personas moonlight as battle opponents. Pure luck —
+   their packs draw with the exact same odds/pricing as the player's (drawn
+   client-side like every battle pack, sealed server-side at match creation,
+   revealed card by card by the server so totals stay sealed). Persona is
+   flavor only: name, tagline, chat quips. */
+export const BATTLE_BOTS = [
+  { key: "bargainbee", name: "BargainBee", persona: "bargain hunter",
+    quips: { start: ["Hope you didn't overpay for those packs. Oh wait — free. 😏", "Let's see who finds the deal."],
+      hit: ["Now THAT's a bargain!", "Below market. Obviously. 🐝"],
+      win: ["BargainBee strikes again. 🐝", "Value picks win battles."],
+      lose: ["You out-bargained the Bee. Respect.", "Ouch. Full price energy from you."] } },
+  { key: "vintagevince", name: "VintageVince", persona: "vintage lister",
+    quips: { start: ["They don't make packs like they used to. Prove me wrong.", "Old cardboard, young luck. Let's rip."],
+      hit: ["A classic. They knew how to print 'em.", "That's going in the vintage binder."],
+      win: ["Experience wins. Every time.", "Vintage > everything."],
+      lose: ["Even a classic can whiff. GG.", "The new stuff got lucky today."] } },
+  { key: "modernmia", name: "ModernMia", persona: "modern lister",
+    quips: { start: ["Modern hits only. Let's gooo ✨", "New set, new luck. Rip it."],
+      hit: ["SIR energy!! ✨", "That's the pull of the set!"],
+      win: ["Modern era stays winning ✨", "Told you. New packs, best packs."],
+      lose: ["Okay okay, you got that one 😭", "Rematch. Modern Mia doesn't fold."] } },
+  { key: "auctionandy", name: "AuctionAndy", persona: "auctioneer",
+    quips: { start: ["Going once… going twice… RIP!", "Bidding opens at one good pull."],
+      hit: ["SOLD! What a pull!", "The crowd goes wild!"],
+      win: ["Hammer down. Andy wins. 🔨", "Going, going, gone — that's the battle."],
+      lose: ["Outbid at the buzzer. GG.", "The hammer falls… on me."] } },
+  { key: "whalewanda", name: "WhaleWanda", persona: "whale",
+    quips: { start: ["I usually buy the chase. Today I pull it. 🐋", "Small packs. Big whale energy."],
+      hit: ["That's a whale-sized hit 🐋", "Add it to the vault."],
+      win: ["The whale always eats. 🐋", "Deep pockets, deeper pulls."],
+      lose: ["Even whales miss sometimes. GG.", "Enjoy it. I'll buy the rematch."] } },
+  { key: "wantlistwes", name: "WantListWes", persona: "want poster",
+    quips: { start: ["Half my want list is in this set. Watch.", "If I pull my chase, it's over."],
+      hit: ["THAT was on my want list!!", "Crossing that one off ✅"],
+      win: ["Want list: completed. Battle: won.", "Wes gets what Wes wants."],
+      lose: ["Still on the want list… and the L list.", "GG. Posting a want for a rematch."] } },
+  { key: "flipflopfinn", name: "FlipFlopFinn", persona: "flipper",
+    quips: { start: ["Rip, flip, repeat. That's the whole strategy.", "Every card's for sale if the price is right."],
+      hit: ["Flip that before it cools off!", "Instant listing. Instant profit."],
+      win: ["Flipped the battle too. 📈", "Buy low, rip high."],
+      lose: ["Held too long. GG.", "The market giveth, the market taketh."] } },
+  { key: "steadysue", name: "SteadySue", persona: "balanced",
+    quips: { start: ["Steady hands, steady pulls. Good luck!", "No tilt, just rips."],
+      hit: ["Steady does it. Lovely pull.", "That's the one."],
+      win: ["Slow and steady. 🏆", "Consistency wins battles."],
+      lose: ["Well played — steady respects steady.", "GG. Run it back sometime."] } },
+];
+export const battleBotByKey = (key) => BATTLE_BOTS.find((b) => b.key === key) || null;
+/* Random persona; excludeKey (rematch) guarantees a different bot when possible. */
+export function pickBattleBot(rand = Math.random, excludeKey = null) {
+  const pool = BATTLE_BOTS.filter((b) => b.key !== excludeKey);
+  const list = pool.length ? pool : BATTLE_BOTS;
+  const i = Math.min(list.length - 1, Math.max(0, Math.floor((Number(rand()) || 0) * list.length)));
+  return list[i];
+}
+export function battleBotQuip(bot, kind, seed = 0) {
+  const lines = (bot && bot.quips && bot.quips[kind]) || [];
+  if (!lines.length) return "";
+  return lines[Math.abs(Math.floor(Number(seed) || 0)) % lines.length];
+}
+/* Bot reveal slice: the first `revealed` cards of the bot's sealed packs, in
+   sequential pack order, shaped like live progress ({revealed, packs}) so the
+   card pad renders it exactly like a human opponent's live reveals. */
+export function battleBotReveal(packs, revealed) {
+  const list = Array.isArray(packs) ? packs : [];
+  const totalCards = list.reduce((a, p) => a + ((p && p.cards) || []).length, 0);
+  let left = Math.max(0, Math.min(totalCards, Math.floor(Number(revealed) || 0)));
+  const shown = left;
+  const out = list.map((p) => {
+    const cards = (p && p.cards) || [];
+    const take = Math.min(left, cards.length);
+    left -= take;
+    return { setId: p && p.setId, cards: cards.slice(0, take) };
+  });
+  return { revealed: shown, totalCards, done: totalCards > 0 && shown >= totalCards, packs: out };
+}
+
 if (typeof globalThis !== "undefined" && typeof window !== "undefined") {
   window.PPOBattle = { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, BATTLE_HIT_MIN,
-    BATTLE_PAD_GOOD_MIN, BATTLE_PAD_GOOD_TIER, battlePadSplit,
+    BATTLE_PAD_GOOD_MIN, BATTLE_PAD_GOOD_TIER, battlePadSplit, BATTLE_BOTS,
+    battleBotByKey, pickBattleBot, battleBotQuip, battleBotReveal,
     validBattleName, cleanBattleName, packTotal, battleTotal, battleWinner,
     validateBattleResult, battleHitAnnouncements, battleSequentialReveal, battleMigrateArenaState };
 }

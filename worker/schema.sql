@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS battles (
   creator_result TEXT, creator_total REAL, creator_done_at INTEGER,
   opponent_name TEXT, opponent_set_id TEXT, opponent_token_hash TEXT,
   opponent_result TEXT, opponent_total REAL, opponent_done_at INTEGER,
+  creator_progress TEXT, opponent_progress TEXT,
+  opponent_is_bot INTEGER NOT NULL DEFAULT 0, bot_key TEXT,
   status TEXT NOT NULL, announced INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, finished_at INTEGER
 );

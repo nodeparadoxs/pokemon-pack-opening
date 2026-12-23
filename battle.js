@@ -22,9 +22,9 @@ const B = {
 };
 
 const battleTokens = () => loadJSON(LS_BATTLE_TOKENS, {});
-function saveBattleToken(id, token, role, name) {
+function saveBattleToken(id, token, role, name, meta = {}) {
   const all = battleTokens();
-  all[id] = { token, role, name, at: Date.now() };
+  all[id] = { token, role, name, at: Date.now(), ...meta };
   try { localStorage.setItem(LS_BATTLE_TOKENS, JSON.stringify(all)); } catch { /* ignore */ }
 }
 const battleToken = (id) => (battleTokens()[id] || {}).token || null;
@@ -82,8 +82,9 @@ function renderBattleCreate(root) {
       <div class="bp-hero"><span>⚔️ Rip Battle</span><small>good cards on the pad · bulk in the pile</small></div>
       <h3>Create a battle</h3>
       <p class="hint">Free boosters, highest total value wins. Send the link to a friend —
-      you can open at different times. Cards are shown to both of you as they are revealed;
-      totals stay sealed until both of you are done. Battles cost nothing and pay nothing.</p>
+      you can open at different times — or hit <b>🎲 Vs Random</b> for an instant match
+      against a bot. Cards are shown as they are revealed; totals stay sealed until both
+      sides are done. Battles cost nothing and pay nothing.</p>
       <label class="battle-field"><span>Your name</span>
         <input id="battle-name" maxlength="20" autocomplete="off" placeholder="Your name" value="${esc(myBattleName())}"></label>
       <div class="battle-field"><span>Packs each (decks)</span>
@@ -96,12 +97,15 @@ function renderBattleCreate(root) {
           <button type="button" class="battle-pill${B.create.mode === "own" ? " on" : ""}" data-battle-mode="own">Pick your own</button>
         </div></div>
       ${battlePickerHTML("battle-create", B.create.setId, B.create.mode === "same" ? "Booster for both of you" : "Your booster")}
-      <button class="btn battle-cta" id="battle-create-btn" type="button" ${SETS.length ? "" : "disabled"}>Create battle link</button>
+      <div class="battle-cta-row">
+        <button class="btn battle-cta battle-random-cta" id="battle-random-btn" type="button" ${SETS.length ? "" : "disabled"}>🎲 Vs Random</button>
+        <button class="btn secondary battle-cta" id="battle-create-btn" type="button" ${SETS.length ? "" : "disabled"}>Create battle link</button>
+      </div>
       <p class="battle-error" id="battle-create-error" role="status"></p>
     </section>
     ${recent.length ? `<section class="panel battle-card"><h3>Your battles</h3>
       <div class="battle-recent">${recent.map(([id, t]) =>
-        `<button type="button" class="battle-recent-row" data-battle-open="${esc(id)}"><span>⚔️ Battle vs a friend</span><small>${esc(t.role === "creator" ? "you created it" : "you joined")} · ${new Date(t.at).toLocaleDateString()}</small></button>`).join("")}
+        `<button type="button" class="battle-recent-row" data-battle-open="${esc(id)}"><span>${t.botName ? "🎲 Battle vs " + esc(t.botName) : "⚔️ Battle vs a friend"}</span><small>${esc(t.botName ? "vs random bot" : t.role === "creator" ? "you created it" : "you joined")} · ${new Date(t.at).toLocaleDateString()}</small></button>`).join("")}
       </div></section>` : ""}
   </div>`;
   wireBattlePicker("battle-create");
@@ -134,6 +138,14 @@ function renderBattleCreate(root) {
       toast("Battle created — send your friend the link!");
     } catch (e) { errEl.textContent = e.message; }
     B.busy = false; renderBattle(); // the room was drawn while busy: redraw so "Open my packs" is enabled
+  });
+  $("#battle-random-btn").addEventListener("click", () => {
+    const name = $("#battle-name").value.trim();
+    const errEl = $("#battle-create-error");
+    errEl.textContent = "";
+    if (!name) { errEl.textContent = "Enter your name first."; return; }
+    startVsRandom({ name, packCount: B.create.packCount, mode: B.create.mode,
+      setId: battlePickerValue("battle-create") });
   });
 }
 
@@ -384,6 +396,7 @@ function battlePadHalfHTML(d, who, side) {
           a.shown + "/" + a.packs[a.pack].cards.length + " flipped"
       : esc(p.setName) + " · not started";
   } else progress = p.state === "done" ? "✅ done opening"
+    : p.isBot ? (p.persona || "bot") + " · " + cards.length + "/" + (p.totalCards || "?") + " revealed"
     : cards.length ? cards.length + " card" + (cards.length === 1 ? "" : "s") + " revealed"
     : "hasn't revealed yet";
   const total = finished || (isMe && p.total != null)
@@ -412,7 +425,9 @@ function battlePadHalfHTML(d, who, side) {
       ? (best ? 'Best hit <b>' + esc(best.name) + '</b> · ' + money(best.value) : "")
       : p.state === "done"
         ? (isMe ? "🔒 Locked in — waiting for your opponent to finish." : "Done — waiting on you.")
-        : cards.length ? "Ripping live…" : "Hasn't revealed any cards yet.";
+        : cards.length ? "Ripping live…"
+        : p.isBot ? (d.creator.state === "done" ? "Shuffling up — reveal incoming…" : "Waiting for you to finish, then it rips.")
+        : "Hasn't revealed any cards yet.";
     row = '<div class="bp-row">' + battlePileHTML(side, split, p.name) +
       (status ? '<p class="bp-status">' + status + '</p>' : "") + '</div>';
   }
@@ -446,6 +461,101 @@ function battlePadHTML(d) {
 /* ---------- opening (local packs persisted per pack — no rerolls) ---------- */
 const battleOpenKey = (id) => "ppo-battle-open-" + id;
 const battleOpened = (id) => loadJSON(battleOpenKey(id), { packs: [], submitted: false });
+
+/* Draw + price N packs of a set with the exact free-play odds (shared by
+   your packs and the Vs Random bot's packs — pure luck, same pool). */
+async function drawBattlePacks(set, count) {
+  const cards = await fetchCardsForSet(set);
+  const packs = [];
+  for (let k = 0; k < count; k++) {
+    const pulls = drawPack(set, cards);
+    await pricePulls(pulls);
+    if (set.id === "promovault") pulls.forEach((p, i) => { p.price = capVaultPrice(p.price, i, p.card); });
+    packs.push({ setId: set.id, cards: pulls.map((p) => ({
+      id: p.card.id, name: p.card.name, localId: p.card.localId || "",
+      image: imgUrl(p.card, "low"), rarity: p.card.rarity || "",
+      value: Math.round(cardValue(p.price, p.card.rarity, set.serie) * 100) / 100,
+    })) });
+  }
+  return packs;
+}
+
+/* ---------- Vs Random: instant bot match ----------
+   Bot packs draw here with the same odds, then seal server-side at creation;
+   the bot's cards/total never come back until the paced reveal after you
+   finish your packs (server slices its sealed copy card by card). */
+async function startVsRandom({ name, packCount, mode, setId, excludeBotKey = null }) {
+  if (B.busy) return;
+  const set = findSet(setId);
+  if (!set) { toast("Pick a booster first."); return; }
+  const botPool = SETS.filter((x) => x.serie !== "tcgp");
+  const botSet = mode === "same" ? set : botPool[Math.floor(Math.random() * botPool.length)];
+  B.busy = true; renderBattle();
+  try {
+    const botPacks = await drawBattlePacks(botSet, packCount);
+    const r = await battleApi("/api/battles/random", { method: "POST",
+      body: JSON.stringify({ name, packCount, mode, setId: set.id, botSetId: botSet.id, botPacks, excludeBotKey }) });
+    rememberBattleName(name);
+    if (window.trackEvent) trackEvent("battle_create");
+    saveBattleToken(r.battle.id, r.token, r.role, name, { botName: r.battle.opponent.name });
+    stopBotReveal();
+    B.id = r.battle.id; B.data = r.battle; B.messages = []; B.lastMsg = 0; B.sig = "";
+    B.pileOpen = {}; B.oppSeen = null;
+    B.replay = { who: "opponent", idx: 0, playing: false, timer: 0 };
+    history.replaceState(null, "", "?battle=" + B.id);
+    switchView("battle");
+    renderBattle(); startBattlePoll(); loadBattleMessages(true);
+    toast("🎲 Matched " + r.battle.opponent.name + " — rip your packs!");
+  } catch (e) {
+    const errEl = $("#battle-create-error");
+    if (errEl) errEl.textContent = e.message; else toast(e.message);
+  }
+  B.busy = false; renderBattle();
+}
+
+/* Paced bot reveal: one card flip at a time (hits linger), each tick asks the
+   server to reveal the next card from its sealed copy. Resumes from the
+   server-stored revealed count after a reload. */
+const botReveal = { timer: 0, running: false };
+function stopBotReveal() {
+  botReveal.running = false;
+  if (botReveal.timer) { clearTimeout(botReveal.timer); botReveal.timer = 0; }
+}
+function botRevealReady(d) {
+  return !!(d && d.vsBot && d.you === "creator" && d.status === "active" &&
+    d.creator.state === "done" && d.opponent.state !== "done");
+}
+async function botRevealTick() {
+  const d = B.data;
+  if (!botRevealReady(d) || !$("#view-battle").classList.contains("active")) { stopBotReveal(); return; }
+  const revealed = (d.opponent.revealed || 0) + 1;
+  try {
+    const r = await battleApi("/api/battles/" + d.id + "/bot-progress",
+      { method: "POST", body: JSON.stringify({ revealed }) });
+    B.data = r.battle; B.sig = JSON.stringify(r.battle);
+    renderBattle(); loadBattleMessages();
+    const live = r.battle.opponent.live;
+    const flat = live ? live.packs.flatMap((p) => p.cards) : [];
+    const last = flat[flat.length - 1];
+    if (last) battleFlipSound([last]);
+    if (r.battle.status === "finished") {
+      stopBotReveal();
+      toast(r.battle.winner === "creator" ? "🏆 You beat " + r.battle.opponent.name + "!"
+        : r.battle.winner === "draw" ? "🤝 Dead heat with " + r.battle.opponent.name + "!"
+        : r.battle.opponent.name + " takes it — rematch?");
+      return;
+    }
+    botReveal.timer = setTimeout(botRevealTick, last && battleIsHit(last) ? 1400 : 650);
+  } catch {
+    botReveal.timer = setTimeout(botRevealTick, 2000); // transient; retry
+  }
+}
+function startBotReveal() {
+  if (botReveal.running || !botRevealReady(B.data)) return;
+  botReveal.running = true;
+  botReveal.timer = setTimeout(botRevealTick, 700);
+}
+
 async function battleStart(d) {
   if (B.busy) return;
   const me = d[d.you];
@@ -456,19 +566,7 @@ async function battleStart(d) {
     const legacy = battleOpened(d.id);
     let packs = [];
     if (legacy.packs.length === d.packCount) packs = legacy.packs;
-    else {
-      const cards = await fetchCardsForSet(set);
-      for (let k = 0; k < d.packCount; k++) {
-        const pulls = drawPack(set, cards);
-        await pricePulls(pulls);
-        if (set.id === "promovault") pulls.forEach((p, i) => { p.price = capVaultPrice(p.price, i, p.card); });
-        packs.push({ setId: set.id, cards: pulls.map((p) => ({
-          id: p.card.id, name: p.card.name, localId: p.card.localId || "",
-          image: imgUrl(p.card, "low"), rarity: p.card.rarity || "",
-          value: Math.round(cardValue(p.price, p.card.rarity, set.serie) * 100) / 100,
-        })) });
-      }
-    }
+    else packs = await drawBattlePacks(set, d.packCount);
     saveBattleArena(d.id, { packs, pack: 0, shown: 0, sent: 0 });
     if (typeof crinkle === "function") crinkle(0.7, 0.12);
   } catch (e) { toast("Couldn't load that booster — try again."); console.error(e); }
@@ -779,6 +877,8 @@ function renderBattleRoom(root, d) {
   if (d.status === "expired") banner = `<div class="battle-banner">⏰ This battle expired (7 days). Start a fresh one below.</div>`;
   else if (d.status === "cancelled") banner = `<div class="battle-banner">This battle was cancelled.</div>`;
   else if (!d.opponent && d.you) banner = `<div class="battle-banner">⏳ Waiting for your opponent — send them the link. You can open your packs now; totals stay sealed.</div>`;
+  else if (d.vsBot && !finished && d.you && !iAmDone) banner = `<div class="battle-banner">🎲 Vs ${esc(d.opponent.name)} (${esc(d.opponent.persona || "bot")}) — rip your packs first, then ${esc(d.opponent.name.replace("🤖 ", ""))} reveals card by card.</div>`;
+  else if (d.vsBot && !finished && iAmDone) banner = `<div class="battle-banner">🤖 ${esc(d.opponent.name)} is ripping — watch the pad…</div>`;
 
   root.innerHTML = `
   <div class="battle-layout">
@@ -786,12 +886,12 @@ function renderBattleRoom(root, d) {
       <div class="battle-terms"><b>⚔️ Rip Battle</b><span>${esc(battleTerms(d))}</span></div>
       ${banner}
       ${showPad ? "" : `<div class="battle-players">${battlePlayerCard(d, "creator")}<span class="battle-vs">VS</span>${battlePlayerCard(d, "opponent")}</div>`}
-      ${!finished && d.status !== "cancelled" && d.status !== "expired" ? battleShareHTML(d) : ""}
+      ${!finished && !d.vsBot && d.status !== "cancelled" && d.status !== "expired" ? battleShareHTML(d) : ""}
       <div class="battle-room-actions">
-        ${d.you === "creator" && !d.opponent && d.status === "waiting"
+        ${d.you === "creator" && !finished && (!d.opponent || d.vsBot)
           ? `<button class="btn ghost small danger" id="battle-cancel" type="button">Cancel battle</button>` : ""}
         ${finished || d.status === "expired" || d.status === "cancelled"
-          ? `<button class="btn small" id="battle-rematch" type="button">Rematch — same terms, new link</button>` : ""}
+          ? `<button class="btn small" id="battle-rematch" type="button">${d.vsBot ? "🎲 Rematch — new random bot" : "Rematch — same terms, new link"}</button>` : ""}
         <button class="btn secondary small" id="battle-new" type="button">New battle</button>
       </div>
     </section>
@@ -821,6 +921,7 @@ function renderBattleRoom(root, d) {
   }));
   // resumed after a reload with everything revealed but not yet submitted
   if (d.you && !iAmDone && !finished) { const a = battleArena(d.id); if (battleAllRevealed(a) && !B.busy) setTimeout(() => battleFinishMine(d), 50); }
+  if (botRevealReady(d)) startBotReveal();
   const cancel = $("#battle-cancel");
   if (cancel) cancel.addEventListener("click", async () => {
     if (!(await appConfirm("Cancel this battle? The link will stop working.", "Cancel battle", "Keep it"))) return;
@@ -830,7 +931,7 @@ function renderBattleRoom(root, d) {
   });
   const fresh = $("#battle-new");
   if (fresh) fresh.addEventListener("click", () => {
-    stopBattlePoll(); stopBattleReplay();
+    stopBattlePoll(); stopBattleReplay(); stopBotReveal();
     B.id = null; B.data = null; B.messages = []; B.lastMsg = 0; B.sig = "";
     history.replaceState(null, "", location.pathname);
     renderBattle();
@@ -838,6 +939,13 @@ function renderBattleRoom(root, d) {
   const rematch = $("#battle-rematch");
   if (rematch) rematch.addEventListener("click", async () => {
     const name = myBattleName() || (me && me.name) || "";
+    if (d.vsBot) {
+      if (!name) { toast("Enter your name on the create form first."); $("#battle-new").click(); return; }
+      startVsRandom({ name, packCount: [1, 2, 3].includes(d.packCount) ? d.packCount : 3,
+        mode: d.mode, setId: me ? me.setId : d.creator.setId,
+        excludeBotKey: d.opponent.botKey || null });
+      return;
+    }
     if (!name) { toast("Enter your name on the create form first."); $("#battle-new").click(); return; }
     try {
       const r = await battleApi("/api/battles", { method: "POST", body: JSON.stringify({
@@ -857,6 +965,7 @@ function renderBattleRoom(root, d) {
 
 /* ---------- load / poll / boot ---------- */
 async function loadBattle(id, pushUrl = false) {
+  stopBotReveal();
   B.id = id; B.data = null; B.error = null; B.messages = []; B.lastMsg = 0; B.sig = "";
   B.pileOpen = {}; B.justKeys = null; B.oppSeen = null;
   B.replay = { who: "opponent", idx: 0, playing: false, timer: 0 };

@@ -131,6 +131,12 @@ test("rip battle replaces swipe: tab, view, share link, sealed totals", () => {
   assert.match(battle, /Flip card/); // one pack at a time, cards in order
   assert.match(battle, /Next pack/);
   assert.match(battle, /Reveal pack/);
+  assert.match(battle, /Vs Random/); // instant bot match
+  assert.match(battle, /\/api\/battles\/random/);
+  assert.match(battle, /bot-progress/); // paced server reveal
+  assert.match(battle, /new random bot/); // rematch rerolls persona
+  assert.match(worker, /battleCreateRandom/);
+  assert.match(worker, /opponent_is_bot/);
   assert.doesNotMatch(battle, /side by side|row at a time/);
   assert.match(worker, /Pick 1, 2 or 3 packs/);
   // card pad: mat background, good cards on the pad, bulk pile, gold center
@@ -418,7 +424,7 @@ test("arcade Charizard streak art is constrained in hub cards and headers", () =
   for (const f of ["game.js", "game.css"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-playtest2"), f);
   for (const f of ["mystic.css"])
-    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-analytics1"), f);
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-vsrandom1"), f);
   for (const f of ["market.js", "shared/market.js"])
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-rebrand1"), f);
   for (const f of ["shared/analytics.js", "app.js"])

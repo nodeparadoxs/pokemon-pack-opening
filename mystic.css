@@ -333,6 +333,9 @@ body.sheet-open{overflow:hidden}
   border:1px solid var(--line);color:var(--muted);font-weight:700;font-size:14px;cursor:pointer}
 .battle-pill.on{background:var(--blue-grad);color:#fff;border-color:transparent}
 .battle-cta{width:100%;margin-top:8px}
+.battle-cta-row{display:flex;gap:10px;flex-wrap:wrap}
+.battle-cta-row .battle-cta{flex:1 1 200px;width:auto}
+.battle-random-cta{background:linear-gradient(135deg,#f5b301,#ff7847);color:#1a1206;font-weight:800}
 .battle-error{color:var(--danger);font-size:13px;min-height:1em;margin:8px 0 0}
 .battle-recent{display:flex;flex-direction:column;gap:8px}
 .battle-recent-row{display:flex;justify-content:space-between;align-items:center;gap:12px;

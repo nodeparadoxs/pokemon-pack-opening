@@ -37,7 +37,8 @@ import { leaderboardEarnings, LB_CAPS } from "../shared/valuation.js";
 import { verifiedGrade, gradeMultiplier, isVintageSerie } from "../shared/grading.js";
 import { isTestUnlimited, saveDecision } from "../shared/progress.js";
 import { BATTLE_PACK_COUNTS, BATTLE_MODES, BATTLE_TTL_MS, BATTLE_HIT_MIN, validBattleName, cleanBattleName,
-  validateBattleResult, battleWinner, battleHitAnnouncements } from "../shared/battle.js";
+  validateBattleResult, battleWinner, battleHitAnnouncements,
+  pickBattleBot, battleBotByKey, battleBotQuip, battleBotReveal } from "../shared/battle.js";
 /* Host test account ("king"): free packs client-side through 2026-12-26 ET
    and excluded from leaderboard standings while active. See progress.js. */
 const userPayload = (username, email) => ({ username, email: email || null, testUnlimited: isTestUnlimited(username) });
@@ -716,8 +717,9 @@ let battleProgressReady = null;
 function ensureBattleProgress(env) {
   if (!battleProgressReady) {
     battleProgressReady = (async () => {
-      for (const col of ["creator_progress", "opponent_progress"]) {
-        try { await env.DB.prepare("ALTER TABLE battles ADD COLUMN " + col + " TEXT").run(); } catch { /* already there */ }
+      for (const [col, type] of [["creator_progress", "TEXT"], ["opponent_progress", "TEXT"],
+          ["opponent_is_bot", "INTEGER NOT NULL DEFAULT 0"], ["bot_key", "TEXT"]]) {
+        try { await env.DB.prepare("ALTER TABLE battles ADD COLUMN " + col + " " + type).run(); } catch { /* already there */ }
       }
     })().catch((e) => { battleProgressReady = null; throw e; });
   }
@@ -762,9 +764,17 @@ function battlePublic(row, role) {
     if (!name) return null;
     const done = !!row[who + "_done_at"];
     const mine = role === who;
+    const isBot = who === "opponent" && !!row.opponent_is_bot;
+    const bot = isBot ? battleBotByKey(row.bot_key) : null;
+    const botPacks = isBot && row.opponent_result ? JSON.parse(row.opponent_result) : null;
+    const botLive = isBot && row.opponent_progress ? JSON.parse(row.opponent_progress) : null;
     return {
       name, setId: row[who + "_set_id"], setName: battleSetName(row[who + "_set_id"]),
       state: done ? "done" : "opening",
+      ...(isBot ? { isBot: true, botKey: row.bot_key, persona: bot ? bot.persona : "bot",
+        // card counts only — values/packs stay sealed until the reveal finishes
+        totalCards: botPacks ? botPacks.reduce((a, p) => a + (p.cards || []).length, 0) : 0,
+        revealed: botLive ? botLive.revealed || 0 : 0 } : {}),
       // totals stay sealed until both submitted (nobody learns the score to beat);
       // the cards themselves are shared live as each player reveals them
       total: finished || mine ? row[who + "_total"] : null,
@@ -775,7 +785,8 @@ function battlePublic(row, role) {
   return {
     id: row.id, packCount: row.pack_count, mode: row.mode,
     setId: row.set_id, setName: row.set_id ? battleSetName(row.set_id) : null,
-    status: row.status, you: role, createdAt: row.created_at, expiresAt: row.expires_at,
+    status: row.status, you: role, vsBot: !!row.opponent_is_bot,
+    createdAt: row.created_at, expiresAt: row.expires_at,
     finishedAt: row.finished_at,
     creator: side("creator"), opponent: side("opponent"),
     winner: finished ? battleWinner(row.creator_total, row.opponent_total) : null,
@@ -804,6 +815,112 @@ async function battleCreate(request, env) {
     " Highest total value wins. Boosters are free.");
   const row = await battleRow(env, id);
   return json({ ok: true, token, role: "creator", battle: battlePublic(row, "creator") });
+}
+
+/* POST /api/battles/random {name, packCount, mode, setId, botSetId, botPacks, excludeBotKey?}
+   Vs Random: instant match against a random market-bot persona. The bot's
+   packs are drawn client-side with the same free-play odds as the player's
+   (existing battle trust model — values sanity-capped, total recomputed
+   here), then sealed server-side at creation: the player never receives the
+   bot's cards/total until the paced reveal (battleBotProgress) completes.
+   Persona is picked here so rematches can exclude the previous bot. */
+async function battleCreateRandom(request, env) {
+  const body = await readJSON(request);
+  if (!body) return err("Invalid request.");
+  const nameErr = battleNameError(body.name);
+  if (nameErr) return err(nameErr);
+  const packCount = Number(body.packCount);
+  if (!BATTLE_PACK_COUNTS.includes(packCount)) return err("Pick 1, 2 or 3 packs.");
+  const mode = BATTLE_MODES.includes(body.mode) ? body.mode : null;
+  if (!mode) return err("Pick same booster or pick your own.");
+  const set = battleSetOk(cleanText(body.setId, 40));
+  if (!set) return err("Pick a booster.");
+  const botSet = mode === "same" ? set : battleSetOk(cleanText(body.botSetId, 40));
+  if (!botSet) return err("Pick a booster.");
+  const check = validateBattleResult(body.botPacks, { packCount, expectedSetId: botSet.id });
+  if (check.error) return err(check.error, 422);
+  if (await limited(env, "battle-random:" + await sha256(ipOf(request)), 30, 3600))
+    return err("Too many battles from this network — try again later.", 429);
+  const bot = pickBattleBot(Math.random, cleanText(body.excludeBotKey, 40) || null);
+  const id = randomToken(9), token = randomToken(), t = now();
+  const name = cleanBattleName(body.name);
+  const botName = "\u{1F916} " + bot.name;
+  await env.DB.prepare(`INSERT INTO battles (id, pack_count, mode, set_id, creator_name, creator_set_id,
+      creator_token_hash, opponent_name, opponent_set_id, opponent_token_hash,
+      opponent_result, opponent_total, opponent_is_bot, bot_key,
+      status, created_at, expires_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1, ?13, 'active', ?14, ?15)`)
+    .bind(id, packCount, mode, mode === "same" ? set.id : null, name, set.id, await sha256(token),
+      botName, botSet.id, await sha256(randomToken()), JSON.stringify(check.packs), check.total,
+      bot.key, t, t + BATTLE_TTL_MS).run();
+  await battleSystem(env, id, `\u{1F3B2} ${name} matched ${botName} (${bot.persona}) — ` +
+    `${packCount} pack${packCount === 1 ? "" : "s"} each, ` +
+    (mode === "same" ? `both rip ${set.name}.` : `${name} rips ${set.name}, ${bot.name} rips ${botSet.name}.`) +
+    " Highest total value wins. Boosters are free.");
+  await env.DB.prepare("INSERT INTO battle_messages (battle_id, kind, sender, text, meta, created_at) VALUES (?1, 'chat', ?2, ?3, NULL, ?4)")
+    .bind(id, botName, battleBotQuip(bot, "start", t), t).run();
+  const row = await battleRow(env, id);
+  return json({ ok: true, token, role: "creator", battle: battlePublic(row, "creator") });
+}
+/* POST /api/battles/:id/bot-progress {revealed}
+   Paced bot reveal: the creator's client ticks this after finishing their own
+   packs; the server slices the bot's sealed packs to the revealed count,
+   stores it as live progress (pad renders it like a human's live reveals),
+   announces $20+ hits + a persona quip, and when the last card flips, marks
+   the bot done and finishes the battle if the player is in. Monotonic —
+   stale ticks are ignored, so reloads resume instead of rerolling. */
+async function battleBotProgress(request, env, id) {
+  const body = await readJSON(request);
+  if (!body) return err("Invalid progress.", 413);
+  const row = await battleRow(env, id);
+  if (!row) return err("Battle not found.", 404);
+  if (!row.opponent_is_bot) return err("This battle has no bot opponent.", 422);
+  const role = await battleRole(request, row);
+  if (role !== "creator") return err("Only the player can reveal the bot's packs.", 403);
+  if (["cancelled", "expired"].includes(row.status)) return err("This battle is over.", 410);
+  if (row.status === "finished") return json({ ok: true, battle: battlePublic(row, role) });
+  const packs = JSON.parse(row.opponent_result || "[]");
+  const prev = row.opponent_progress ? JSON.parse(row.opponent_progress) : null;
+  const prevRevealed = prev ? prev.revealed || 0 : 0;
+  const slice = battleBotReveal(packs, body.revealed);
+  if (slice.revealed < prevRevealed) return json({ ok: true, stale: true, battle: battlePublic(row, role) });
+  if (slice.revealed > prevRevealed) {
+    await env.DB.prepare("UPDATE battles SET opponent_progress = ?2 WHERE id = ?1")
+      .bind(id, JSON.stringify({ revealed: slice.revealed, packs: slice.packs })).run();
+    // announce newly revealed good hits, once each, with a persona quip
+    const flat = [];
+    packs.forEach((p, i) => (p.cards || []).forEach((c) => flat.push({ ...c, pack: i + 1 })));
+    const bot = battleBotByKey(row.bot_key);
+    let posted = 0;
+    for (let seq = prevRevealed; seq < slice.revealed && posted < 6; seq++) {
+      const c = flat[seq];
+      if (!c || !(Number(c.value) >= BATTLE_HIT_MIN)) continue;
+      posted++;
+      await battleSystem(env, id, "\u{1F525} " + row.opponent_name + " just pulled " + c.name +
+        (c.rarity ? " (" + c.rarity + ")" : "") + " \u2014 $" + Number(c.value).toFixed(2) + " in pack " + c.pack + "!",
+        { card: c.name, rarity: c.rarity, value: c.value, image: c.image, pack: c.pack, player: row.opponent_name, live: true });
+      if (bot) await env.DB.prepare("INSERT INTO battle_messages (battle_id, kind, sender, text, meta, created_at) VALUES (?1, 'chat', ?2, ?3, NULL, ?4)")
+        .bind(id, row.opponent_name, battleBotQuip(bot, "hit", seq), now()).run();
+    }
+  }
+  let fresh = await battleRow(env, id);
+  if (slice.done && !fresh.opponent_done_at) {
+    await env.DB.prepare("UPDATE battles SET opponent_done_at = ?2 WHERE id = ?1 AND opponent_done_at IS NULL")
+      .bind(id, now()).run();
+    fresh = await battleRow(env, id);
+    if (fresh.creator_done_at && fresh.status !== "finished") {
+      await env.DB.prepare("UPDATE battles SET status = 'finished', finished_at = ?2 WHERE id = ?1 AND status != 'finished'")
+        .bind(id, now()).run();
+      fresh = await battleRow(env, id);
+      await battleFinishAnnounce(env, fresh);
+      const bot = battleBotByKey(fresh.bot_key);
+      const w = battleWinner(fresh.creator_total, fresh.opponent_total);
+      if (bot && w !== "draw") await env.DB.prepare("INSERT INTO battle_messages (battle_id, kind, sender, text, meta, created_at) VALUES (?1, 'chat', ?2, ?3, NULL, ?4)")
+        .bind(id, fresh.opponent_name, battleBotQuip(bot, w === "opponent" ? "win" : "lose", fresh.finished_at || now()), now()).run();
+      fresh = await battleRow(env, id);
+    }
+  }
+  return json({ ok: true, battle: battlePublic(fresh, role) });
 }
 async function battleGet(request, env, id) {
   const row = await battleRow(env, id);
@@ -939,9 +1056,10 @@ async function battleCancel(request, env, id) {
   if (!row) return err("Battle not found.", 404);
   const role = await battleRole(request, row);
   if (role !== "creator") return err("Only the creator can cancel.", 403);
-  if (row.opponent_name) return err("Your opponent already joined — this battle is on.", 409);
-  if (row.status !== "waiting") return err("This battle can't be cancelled now.", 409);
-  await env.DB.prepare("UPDATE battles SET status = 'cancelled' WHERE id = ?1 AND status = 'waiting'").bind(id).run();
+  if (row.opponent_name && !row.opponent_is_bot) return err("Your opponent already joined — this battle is on.", 409);
+  if (row.status === "finished") return err("This battle is already decided.", 409);
+  if (!row.opponent_is_bot && row.status !== "waiting") return err("This battle can't be cancelled now.", 409);
+  await env.DB.prepare("UPDATE battles SET status = 'cancelled' WHERE id = ?1 AND status IN ('waiting','active')").bind(id).run();
   await battleSystem(env, id, `${row.creator_name} cancelled the battle.`);
   return json({ ok: true, battle: battlePublic(await battleRow(env, id), role) });
 }
@@ -978,6 +1096,17 @@ async function battleMessagePost(request, env, id) {
   const { text, flagged } = maskProfanity(raw);
   const r = await env.DB.prepare("INSERT INTO battle_messages (battle_id, kind, sender, text, meta, created_at) VALUES (?1, 'chat', ?2, ?3, NULL, ?4) RETURNING id")
     .bind(id, row[role + "_name"], text, now()).first();
+  if (row.opponent_is_bot && role === "creator") {
+    const prior = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM battle_messages WHERE battle_id = ?1 AND kind = 'chat' AND sender = ?2")
+      .bind(id, row.creator_name).first();
+    if (prior && prior.n <= 1) {
+      const bot = battleBotByKey(row.bot_key);
+      const reply = bot ? battleBotQuip(bot, "start", now() + 1) : "";
+      if (reply) await env.DB.prepare("INSERT INTO battle_messages (battle_id, kind, sender, text, meta, created_at) VALUES (?1, 'chat', ?2, ?3, NULL, ?4)")
+        .bind(id, row.opponent_name, reply, now()).run();
+    }
+  }
   return json({ ok: true, id: r ? r.id : null, text, filtered: flagged });
 }
 
@@ -1012,7 +1141,8 @@ async function api(request, env) {
   if (p === "/api/chat" && m === "GET") return chatList(request, env);
   if (p.startsWith("/api/market")) return marketApi(request, env, marketDeps);
   if (p === "/api/battles" && m === "POST") { await ensureBattleTables(env); await ensureBattleProgress(env); return battleCreate(request, env); }
-  const bm = p.match(/^\/api\/battles\/([a-f0-9]{18})(\/(join|result|cancel|messages|progress))?$/);
+  if (p === "/api/battles/random" && m === "POST") { await ensureBattleTables(env); await ensureBattleProgress(env); return battleCreateRandom(request, env); }
+  const bm = p.match(/^\/api\/battles\/([a-f0-9]{18})(\/(join|result|cancel|messages|progress|bot-progress))?$/);
   if (bm) {
     await ensureBattleTables(env); await ensureBattleProgress(env);
     const [, bid, , action] = bm;
@@ -1020,6 +1150,7 @@ async function api(request, env) {
     if (action === "join" && m === "POST") return battleJoin(request, env, bid);
     if (action === "result" && m === "POST") return battleResult(request, env, bid);
     if (action === "progress" && m === "POST") return battleProgress(request, env, bid);
+    if (action === "bot-progress" && m === "POST") return battleBotProgress(request, env, bid);
     if (action === "cancel" && m === "POST") return battleCancel(request, env, bid);
     if (action === "messages" && m === "GET") return battleMessages(request, env, bid);
     if (action === "messages" && m === "POST") return battleMessagePost(request, env, bid);
