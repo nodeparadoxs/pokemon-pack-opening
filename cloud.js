@@ -372,7 +372,17 @@ const Cloud = (() => {
         const img = el("img", "chat-thumb"); img.src = m.meta.image; img.alt = ""; img.loading = "lazy"; img.onerror = () => img.remove(); li.append(img);
       }
       const b = el("div", "chat-body"); if (m.badge && window.PPOBadges) { const bh = window.PPOBadges.html(m.badge, "mini"); if (bh) b.insertAdjacentHTML("beforeend", bh); }
-      b.append(el("span", "chat-hit-tag", "BIG HIT"), el("span", "chat-text", m.text)); li.append(b);
+      b.append(el("span", "chat-hit-tag", "BIG HIT"), el("span", "chat-text", m.text));
+      if (m.requestable && !(user && m.user === user.username)) {
+        const req = el("button", "chat-request-buy", "Request to buy");
+        req.type = "button";
+        req.onclick = () => {
+          if (!user) { authForm("register"); return; }
+          if (window.fmRequestToBuy) window.fmRequestToBuy(m);
+        };
+        b.append(req);
+      }
+      li.append(b);
     } else if (m.kind === "badge") {
       const b = el("div", "chat-body");
       const sid = m.meta && m.meta.setId;
@@ -490,16 +500,15 @@ const Cloud = (() => {
     announced.add(key);
     let best = null;
     for (const p of pulls) {
-      const t = tier(p.card.rarity);
       const v = cardValue(p.price, p.card.rarity, set.serie);
-      if (!(t >= 92 || v >= 20)) continue;
-      const score = v + t;
-      if (!best || score > best.score) best = { p, v, score };
+      if (!(v >= 50)) continue; // chat announces $50+ hits only, rarity alone doesn't post
+      if (!best || v > best.v) best = { p, v };
     }
     if (!best) return;
     const p = best.p;
     const setName = set.id === "promovault" ? (PROMO_SET_NAMES[p.card.setId] || "Promo Vault") : set.name;
-    annQueue.push({ card: p.card.name, set: setName, rarity: p.card.rarity || "", price: Math.round(best.v * 100) / 100, image: imgUrl(p.card, "low") || "", mode: "adventure" });
+    annQueue.push({ card: p.card.name, set: setName, rarity: p.card.rarity || "", price: Math.round(best.v * 100) / 100, image: imgUrl(p.card, "low") || "", mode: "adventure",
+      cardId: p.card.id || null, uid: p.uid || null, finish: p.finish || "normal", firstEdition: !!p.firstEdition });
     if (annQueue.length > 25) annQueue.shift();
     drainAnnouncements();
   }

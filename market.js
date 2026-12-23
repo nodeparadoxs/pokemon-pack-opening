@@ -10,7 +10,7 @@ const FM = {
   detail: null, busy: false,
   listQ: "", listUid: "", listKind: "sale", listPrice: "",
   wantQ: "", wantResults: [], wantCard: null, wantPrice: "", wantSearching: false,
-  bidAmounts: {},
+  bidAmounts: {}, offerAmounts: {},
 };
 const fmRoot = () => document.getElementById("market-root");
 const fmMoney = (n) => "$" + (Number(n) || 0).toFixed(2);
@@ -134,8 +134,11 @@ function fmRowHTML(r) {
     ? cardFrontHTML({ ...c }, "low") : "";
   let action = "";
   if (FM.tab === "sale") {
-    action = r.mine ? `<span class="fm-yours">YOURS</span>`
-      : `<button type="button" class="fm-buy" data-fm-buy="${r.id}" ${FM.busy ? "disabled" : ""}>BUY NOW</button>`;
+    action = r.mine ? `<span class="fm-yours">YOURS${r.offerCount ? `<br>${r.offerCount} offer${r.offerCount === 1 ? "" : "s"}` : ""}</span>`
+      : `<button type="button" class="fm-buy" data-fm-buy="${r.id}" ${FM.busy ? "disabled" : ""}>BUY NOW</button>
+         ${r.myOffer != null
+           ? `<span class="fm-leading">your offer ${fmMoney(r.myOffer)}</span>`
+           : `<button type="button" class="fm-offer-btn" data-fm-offer-open="${r.id}" ${FM.busy ? "disabled" : ""}>MAKE OFFER</button>`}`;
   } else if (FM.tab === "auction") {
     const cur = r.currentBid != null ? r.currentBid : r.price;
     action = r.mine ? `<span class="fm-yours">YOURS</span>` : `
@@ -217,6 +220,18 @@ function fmDetailHTML(r) {
         </dl>
       </div>
       <p class="fm-tip-price">${priceLabel}</p>
+      ${r.kind === "sale" && !r.mine ? (r.myOffer != null
+        ? `<p class="fm-hint">Your offer of <b>${fmMoney(r.myOffer)}</b> is escrowed — the seller has 24h to accept. Cancel it from MY PAGE.</p>`
+        : `<div class="fm-offer-form">
+            <label>Request to buy — your offer (escrowed, 24h for the seller to accept)
+              <input type="number" id="fm-offer-amount" min="0" step="0.01" inputmode="decimal"
+                value="${esc(FM.offerAmounts[r.id] || "")}" placeholder="${(r.price * 0.9).toFixed(2)}"
+                aria-label="Your offer for ${esc(c.name)}"></label>
+            <button type="button" class="fm-buy fm-wide" data-fm-offer="${r.id}" ${FM.busy ? "disabled" : ""}>MAKE OFFER</button>
+            <p class="fm-hint">Offers run 50–100% of the ask${r.offerCount ? ` · ${r.offerCount} offer${r.offerCount === 1 ? "" : "s"} already in` : ""}. Declined/expired offers refund automatically.</p>
+          </div>`) : ""}
+      ${r.kind === "sale" && r.mine && r.offerCount
+        ? `<p class="fm-hint">${r.offerCount} open offer${r.offerCount === 1 ? "" : "s"} on this listing — accept or decline in MY PAGE.</p>` : ""}
     </div>
   </div>`;
 }
@@ -297,7 +312,21 @@ function fmMineHTML() {
       ${kind !== "bid" ? `<button type="button" class="fm-cancel" data-fm-cancel-${kind}="${r.id}" ${FM.busy ? "disabled" : ""}>CANCEL</button>` : ""}
     </div>`).join("") : `<p class="fm-empty">Nothing here yet.</p>`}
   </section>`;
+  const offerRows = (title, rows, received) => `<section class="fm-panel"><h3>${title}</h3>
+    ${rows && rows.length ? rows.map((o) => `<div class="fm-myrow">
+      <span class="fm-thumb">${cardFrontHTML({ ...o.card }, "low")}</span>
+      <span class="fm-pick-text"><b>${esc(o.card.name)}</b>
+        <small>${received ? `${esc(o.buyer)}${o.buyerBot ? " 🤖" : ""} offers` : `you offer ${esc(o.seller)}${o.sellerBot ? " 🤖" : ""}`}
+          <b>${fmMoney(o.amount)}</b> · ask ${fmMoney(o.ask)} · value ${fmMoney(o.value)} · ${fmTimeLeft(o.expiresAt)} left</small></span>
+      ${received
+        ? `<button type="button" class="fm-buy" data-fm-offer-accept="${o.id}" ${FM.busy ? "disabled" : ""}>ACCEPT</button>
+           <button type="button" class="fm-cancel" data-fm-offer-decline="${o.id}" ${FM.busy ? "disabled" : ""}>DECLINE</button>`
+        : `<button type="button" class="fm-cancel" data-fm-offer-cancel="${o.id}" ${FM.busy ? "disabled" : ""}>CANCEL</button>`}
+    </div>`).join("") : `<p class="fm-empty">Nothing here yet.</p>`}
+  </section>`;
   return `<div class="fm-mine">${listForm}${wantForm}
+    ${offerRows("Offers received", m.offersReceived, true)}
+    ${offerRows("Offers sent", m.offersSent, false)}
     ${myRows("My listings", m.listings, "listing")}
     ${myRows("My wants", m.wants, "want")}
     ${myRows("My bids", m.bids, "bid")}
@@ -308,6 +337,8 @@ function fmGuideHTML() {
     <h3>Free Market guide</h3>
     <ul>
       <li><b>FOR SALE</b> — list an Adventure card at your price for 7 days. Buyers pay instantly; the card is escrowed while listed.</li>
+      <li><b>REQUEST TO BUY (chat)</b> — big-hit announcements ($50+) in trainer chat have a Request to buy button: name your price, escrow it, and the owner gets a pop-up to accept or decline within 24 hours. Same escrow/tax/refund rules as market offers.</li>
+      <li><b>MAKE OFFER</b> — request to buy a FOR SALE card below its ask (50–100% of the ask). Your cash is escrowed for 24 hours; if the seller accepts you get the card at your offer price, and declined/expired offers refund automatically. Accept or decline offers in MY PAGE.</li>
       <li><b>WANTED</b> — post the card you want and escrow your offer for 7 days. Anyone holding that exact card (same finish/print) can sell it to you on the spot.</li>
       <li><b>AUCTION</b> — 24-hour auctions. Bids are escrowed; outbid cash is refunded automatically. Highest bid at the end wins the card.</li>
       <li><b>MY PAGE</b> — list cards, post wants, cancel open listings/wants (auctions with bids must run out).</li>
@@ -371,6 +402,45 @@ function fmWire(root) {
       `Buy ${r.card.name} from ${r.seller} for ${fmMoney(r.price)}?`);
     if (out) { toast(out.pending ? out.message : `Bought ${r.card.name} for ${fmMoney(r.price)} 🎉`); fmLoad(); }
     else renderMarket();
+  }));
+  root.querySelectorAll("[data-fm-offer-open]").forEach((b) => b.addEventListener("click", () => {
+    if (!fmSignedIn()) { if (window.Cloud) Cloud.authForm("register"); return; }
+    FM.detail = FM.rows.find((r) => r.id === b.dataset.fmOfferOpen) || null;
+    renderMarket();
+    const input = fmRoot().querySelector("#fm-offer-amount");
+    if (input) input.focus();
+  }));
+  const offerAmount = root.querySelector("#fm-offer-amount");
+  if (offerAmount && FM.detail) offerAmount.addEventListener("input", () => {
+    FM.offerAmounts[FM.detail.id] = offerAmount.value;
+  });
+  root.querySelectorAll("[data-fm-offer]").forEach((b) => b.addEventListener("click", async () => {
+    const r = FM.rows.find((x) => x.id === b.dataset.fmOffer) || FM.detail;
+    if (!r) return;
+    const amount = Number((root.querySelector("#fm-offer-amount") || {}).value);
+    if (!amount) { toast("Enter an offer amount."); return; }
+    const out = await fmTrade(`/api/market/listings/${r.id}/offer`, { amount },
+      `Offer ${fmMoney(amount)} for ${r.card.name} (ask ${fmMoney(r.price)})? The cash is escrowed for 24h and refunded if ${r.seller} declines or it expires.`);
+    if (out) { toast(`Offer sent — ${r.seller} has 24h to accept 🤝`); FM.detail = null; fmLoad(); }
+    else renderMarket();
+  }));
+  root.querySelectorAll("[data-fm-offer-accept]").forEach((b) => b.addEventListener("click", async () => {
+    const o = (FM.mine.offersReceived || []).find((x) => x.id === b.dataset.fmOfferAccept);
+    if (!o) return;
+    const out = await fmTrade(`/api/market/offers/${o.id}/accept`, {},
+      `Accept ${o.buyer}'s ${fmMoney(o.amount)} offer for ${o.card.name}? You receive ${fmMoney(o.amount * 0.95)} after 5% tax.`);
+    if (out) { toast(out.pending ? out.message : `Sold ${o.card.name} — ${fmMoney(out.received)} landed 🎉`); fmLoad(); }
+    else renderMarket();
+  }));
+  root.querySelectorAll("[data-fm-offer-decline]").forEach((b) => b.addEventListener("click", async () => {
+    const out = await fmTrade(`/api/market/offers/${b.dataset.fmOfferDecline}/decline`, {},
+      "Decline this offer? The buyer's escrow is refunded.");
+    if (out) { toast("Offer declined — escrow refunded."); fmLoad(); } else renderMarket();
+  }));
+  root.querySelectorAll("[data-fm-offer-cancel]").forEach((b) => b.addEventListener("click", async () => {
+    const out = await fmTrade(`/api/market/offers/${b.dataset.fmOfferCancel}/cancel`, {},
+      "Cancel your offer? Your escrowed cash comes back.");
+    if (out) { toast("Offer cancelled — escrow refunded."); fmLoad(); } else renderMarket();
   }));
   root.querySelectorAll("[data-fm-bid-input]").forEach((i) => i.addEventListener("input", () => {
     FM.bidAmounts[i.dataset.fmBidInput] = i.value;
@@ -487,6 +557,126 @@ function fmPostWant(entry) {
   FM.wantPrice = entry.price != null && entry.price > 0 ? Number(entry.price).toFixed(2) : "";
 }
 function fmEnterMarket() { FM.detail = null; fmLoad(); }
+
+/* ---------- request to buy from a chat big-hit announcement ----------
+   Buyer names their price; cash escrows server-side and the owner gets
+   the offer pop-up below (plus MY PAGE). */
+function fmCloseModal() {
+  const old = document.getElementById("fm-offer-modal");
+  if (old) old.remove();
+}
+function fmShowModal(html) {
+  fmCloseModal();
+  const wrap = document.createElement("div");
+  wrap.id = "fm-offer-modal";
+  wrap.className = "fm-tip-backdrop";
+  wrap.innerHTML = html;
+  wrap.addEventListener("click", (e) => { if (e.target === wrap) fmCloseModal(); });
+  document.body.append(wrap);
+  return wrap;
+}
+function fmRequestToBuy(m) {
+  if (!fmSignedIn()) { if (window.Cloud) Cloud.authForm("register"); return; }
+  const meta = m.meta || {};
+  const price = Number(meta.price) || 0;
+  const wrap = fmShowModal(`<div class="fm-tip" role="dialog" aria-label="Request to buy ${esc(meta.card || "card")}">
+    <button type="button" class="fm-tip-x" data-fm-modal-x aria-label="Close">×</button>
+    <h3>💰 Request to buy</h3>
+    <div class="fm-tip-main">
+      ${meta.image ? `<div class="fm-tip-img"><img src="${esc(meta.image)}" alt=""></div>` : ""}
+      <dl>
+        <div><dt>CARD</dt><dd>${esc(meta.card || "")}${meta.firstEdition ? " (1st Edition)" : ""}</dd></div>
+        <div><dt>SET</dt><dd>${esc(meta.set || "")}</dd></div>
+        <div><dt>OWNER</dt><dd>${esc(m.user || "")}</dd></div>
+        <div><dt>VALUE</dt><dd>${fmMoney(price)}</dd></div>
+      </dl>
+    </div>
+    <div class="fm-offer-form">
+      <label>Your price (escrowed now, refunded if declined or it expires in 24h)
+        <input type="number" id="fm-chat-offer-amount" min="0" step="0.01" inputmode="decimal"
+          value="${price ? price.toFixed(2) : ""}" aria-label="Your offer price"></label>
+      <button type="button" class="fm-buy fm-wide" id="fm-chat-offer-go">SEND REQUEST</button>
+      <p class="fm-hint">${esc(m.user || "The owner")} gets a pop-up to accept or decline at your price. Offers run 50–250% of market value; 5% tax on a completed sale.</p>
+    </div>
+  </div>`);
+  wrap.querySelector("[data-fm-modal-x]").addEventListener("click", fmCloseModal);
+  const input = wrap.querySelector("#fm-chat-offer-amount");
+  if (input) { input.focus(); input.select(); }
+  wrap.querySelector("#fm-chat-offer-go").addEventListener("click", async () => {
+    const amount = Number(input && input.value);
+    if (!amount) { toast("Enter your price."); return; }
+    const out = await fmTrade("/api/market/chat-offers", { chatId: m.id, amount },
+      `Offer ${fmMoney(amount)} to ${m.user} for ${meta.card}? The cash is escrowed for 24h and refunded if they decline or it expires.`);
+    if (out) {
+      fmCloseModal();
+      toast(`Request sent — ${m.user} gets a pop-up to accept or decline 🤝`);
+      if (FM.tab === "mine") fmLoad();
+    }
+  });
+}
+
+/* ---------- owner offer pop-up ----------
+   Poll pending received offers while signed in; each new one pops a
+   modal with Accept / Decline. "Later" snoozes it for this session —
+   it stays in MY PAGE either way. */
+FM.offerDismissed = new Set();
+FM.offerShowing = null;
+async function fmPollOffers() {
+  if (!fmSignedIn() || FM.offerShowing || document.visibilityState === "hidden") return;
+  let data = null;
+  try {
+    const r = await fmApi("/api/market/offers/pending");
+    if (!r.ok) return;
+    data = r.data;
+  } catch { return; }
+  const next = (data.offers || []).find((o) => !FM.offerDismissed.has(o.id));
+  if (next) fmShowOfferPopup(next);
+}
+function fmShowOfferPopup(o) {
+  FM.offerShowing = o.id;
+  const wrap = fmShowModal(`<div class="fm-tip" role="dialog" aria-label="Offer received for ${esc(o.card.name)}">
+    <button type="button" class="fm-tip-x" data-fm-modal-x aria-label="Later">×</button>
+    <h3>💰 Offer received!</h3>
+    <div class="fm-tip-main">
+      <div class="fm-tip-img">${cardFrontHTML({ ...o.card }, "high", true)}</div>
+      <dl>
+        <div><dt>CARD</dt><dd>${esc(o.card.name)}${o.card.firstEdition ? " (1st Edition)" : ""}</dd></div>
+        <div><dt>SET</dt><dd>${esc(o.setName)}</dd></div>
+        <div><dt>BUYER</dt><dd>${esc(o.buyer)}${o.buyerBot ? " 🤖" : ""}</dd></div>
+        <div><dt>VALUE</dt><dd>${fmMoney(o.value)}</dd></div>
+        ${o.ask != null ? `<div><dt>YOUR ASK</dt><dd>${fmMoney(o.ask)}</dd></div>` : ""}
+        <div><dt>EXPIRES</dt><dd>${fmTimeLeft(o.expiresAt)}</dd></div>
+      </dl>
+    </div>
+    <p class="fm-tip-price">${esc(o.buyer)} offers ${fmMoney(o.amount)} — you receive ${fmMoney(o.amount * 0.95)} after 5% tax</p>
+    <div class="fm-offer-form">
+      <button type="button" class="fm-buy fm-wide" id="fm-popup-accept">ACCEPT ${fmMoney(o.amount)}</button>
+      <button type="button" class="fm-cancel fm-wide" id="fm-popup-decline">DECLINE</button>
+      <button type="button" class="fm-offer-btn fm-wide" id="fm-popup-later">LATER — decide in MY PAGE</button>
+    </div>
+  </div>`);
+  const done = () => { FM.offerShowing = null; fmCloseModal(); fmPollOffers(); };
+  const later = () => { FM.offerDismissed.add(o.id); done(); };
+  wrap.querySelector("[data-fm-modal-x]").addEventListener("click", later);
+  wrap.querySelector("#fm-popup-later").addEventListener("click", later);
+  wrap.querySelector("#fm-popup-accept").addEventListener("click", async () => {
+    const out = await fmTrade(`/api/market/offers/${o.id}/accept`, {},
+      `Accept ${o.buyer}'s ${fmMoney(o.amount)} for ${o.card.name}? You receive ${fmMoney(o.amount * 0.95)} after 5% tax.`);
+    if (out) toast(out.pending ? out.message : `Sold ${o.card.name} — ${fmMoney(out.received)} landed 🎉`);
+    FM.offerDismissed.add(o.id); done(); if (FM.tab === "mine") fmLoad();
+  });
+  wrap.querySelector("#fm-popup-decline").addEventListener("click", async () => {
+    const out = await fmTrade(`/api/market/offers/${o.id}/decline`, {},
+      "Decline this offer? The buyer's escrow is refunded.");
+    if (out) toast("Offer declined — escrow refunded.");
+    FM.offerDismissed.add(o.id); done();
+    if (FM.tab === "mine") fmLoad();
+  });
+}
+if (typeof window !== "undefined") {
+  setTimeout(fmPollOffers, 4000);
+  setInterval(fmPollOffers, 15000);
+}
 /* Central balance path (app.js renderBalance): local mutations — wheel,
    calendar, quests — repaint the market cash bar in place without a
    full renderMarket() that would wipe search/bid inputs. fmLoad()
@@ -497,4 +687,4 @@ function fmSyncBalance(balance) {
   const el = document.querySelector(".fm-cash b");
   if (el) el.textContent = fmMoney(balance);
 }
-if (typeof window !== "undefined") { window.renderMarket = renderMarket; window.initMarket = initMarket; window.fmEnterMarket = fmEnterMarket; window.fmSyncBalance = fmSyncBalance; window.fmPostWant = fmPostWant; }
+if (typeof window !== "undefined") { window.renderMarket = renderMarket; window.initMarket = initMarket; window.fmEnterMarket = fmEnterMarket; window.fmSyncBalance = fmSyncBalance; window.fmPostWant = fmPostWant; window.fmRequestToBuy = fmRequestToBuy; window.fmPollOffers = fmPollOffers; }

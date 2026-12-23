@@ -605,6 +605,13 @@ body.sheet-open{overflow:hidden}
 .fm-buy:active{transform:translateY(2px);box-shadow:0 1px 0 #8a6400}
 .fm-buy:disabled{opacity:.55;cursor:default}
 .fm-wide{width:100%}
+.fm-offer-btn{background:#0f2c52;color:#ffe9a8;border:1px solid #7fa8d9;border-radius:7px;
+  min-height:34px;font-weight:900;letter-spacing:.04em;font-size:12px;cursor:pointer;padding:4px 8px}
+.fm-offer-btn:active{transform:translateY(1px)}
+.fm-offer-btn:disabled{opacity:.55;cursor:default}
+.fm-offer-form{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+.fm-offer-form label{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:#d7e7ff}
+.fm-offer-form input{min-height:42px;font-size:16px}
 .fm-yours,.fm-none{font-size:12px;font-weight:800;color:#bcd6f7;text-align:center}
 .fm-leading{font-size:12px;font-weight:800;color:#ffe9a8;text-align:center}
 .fm-bidbox{display:flex;gap:6px}

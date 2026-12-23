@@ -122,7 +122,19 @@ CREATE TABLE IF NOT EXISTS market_bids (
   amount REAL NOT NULL, status TEXT NOT NULL,
   created_at INTEGER NOT NULL, settled_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS market_offers (
+  id TEXT PRIMARY KEY, listing_id TEXT,
+  source TEXT NOT NULL DEFAULT 'listing', chat_id INTEGER,
+  card TEXT, card_id TEXT, set_id TEXT, ask REAL, value REAL,
+  buyer_id TEXT NOT NULL, buyer_name TEXT NOT NULL,
+  seller_id TEXT NOT NULL, seller_name TEXT NOT NULL,
+  amount REAL NOT NULL, status TEXT NOT NULL, close_status TEXT,
+  created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, settled_at INTEGER
+);
 CREATE INDEX IF NOT EXISTS market_listings_open ON market_listings(status, kind, expires_at);
+CREATE INDEX IF NOT EXISTS market_offers_listing ON market_offers(listing_id, status);
+CREATE INDEX IF NOT EXISTS market_offers_buyer ON market_offers(buyer_id, status);
+CREATE INDEX IF NOT EXISTS market_offers_seller ON market_offers(seller_id, status);
 CREATE INDEX IF NOT EXISTS market_wants_open ON market_wants(status, expires_at);
 CREATE INDEX IF NOT EXISTS market_bids_listing ON market_bids(listing_id, status);
 

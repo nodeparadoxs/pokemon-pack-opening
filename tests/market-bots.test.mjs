@@ -212,3 +212,94 @@ test("wiring: cron + browse tick + leaderboard exclusion + reserved names", () =
   assert.match(schema, /CREATE TABLE IF NOT EXISTS market_bots/);
   assert.match(schema, /CREATE TABLE IF NOT EXISTS market_bot_spend/);
 });
+
+/* ---------- quality floor + offers (Dec 23) ---------- */
+test("quality floor: bot binders/listings/wants hold no cheap cards", async () => {
+  const { BOT_CARD_FLOOR, BOT_GOOD_FLOOR, botQualityOk } =
+    await import("../worker/market-bots.js");
+  assert.equal(BOT_CARD_FLOOR, 8);
+  assert.equal(BOT_GOOD_FLOOR, 15);
+  assert.equal(botQualityOk(7.99, () => 0), false, "under $8 never");
+  assert.equal(botQualityOk(15, () => 0.99), true, "$15+ always");
+  assert.equal(botQualityOk(10, () => 0.99), false, "$8-15 only occasionally");
+  assert.equal(botQualityOk(10, () => 0.01), true);
+  const h = harness();
+  const bots = await seedMarketBots(h.env, h.deps, { rng: rngHalf });
+  for (const b of bots) {
+    const adv = await readAdv(h.env, b.id);
+    assert.ok(adv.cards.every((c) => c.price >= BOT_CARD_FLOOR),
+      b.username + " binder has a cheap card: " + adv.cards.map((c) => c.price));
+  }
+  await runMarketBots(h.env, h.deps, { rng: rngHalf, force: true });
+  const cheap = h.env.DB._db.prepare(
+    `SELECT COUNT(*) AS c FROM market_listings l JOIN market_bots mb ON mb.user_id = l.seller_id
+     WHERE l.status = 'open' AND l.value < 8`).get().c;
+  assert.equal(cheap, 0, "no cheap bot listings");
+  const cheapWants = h.env.DB._db.prepare(
+    `SELECT COUNT(*) AS c FROM market_wants w JOIN market_bots mb ON mb.user_id = w.wanter_id
+     WHERE w.status = 'open' AND w.value < 15`).get().c;
+  assert.equal(cheapWants, 0, "bot wants target good cards only");
+});
+
+test("prune: legacy cheap bot listing + want are delisted/cancelled on tick", async () => {
+  const h = harness();
+  await seedMarketBots(h.env, h.deps, { rng: rngHalf });
+  const t = h.deps.now();
+  // a pre-floor $3 bot listing (card escrowed in the row) + $3 bot want
+  h.env.DB._db.prepare(
+    `INSERT INTO market_listings (id, kind, seller_id, seller_name, card, card_id, set_id,
+     price, value, status, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?,'open',?,?)`)
+    .run("cheaplist1", "sale", "mktbot1", "BargainBee",
+      JSON.stringify(h.card("cheap1", 3)), "base1-4", "base1", 3, 3, t, t + 86400000);
+  const { createWantFor } = await import("../worker/market.js");
+  // seed a cheap want row directly (createWantFor would price it $8 in harness)
+  h.env.DB._db.prepare(
+    `INSERT INTO market_wants (id, wanter_id, wanter_name, card, card_id, set_id,
+     price, value, status, created_at, expires_at) VALUES (?,?,?,?,?,?,?,?, 'open',?,?)`)
+    .run("cheapwant1", "mktbot1", "BargainBee",
+      JSON.stringify(h.card("cheapw", 3)), "base1-4", "base1", 3, 3, t, t + 86400000);
+  await runMarketBots(h.env, h.deps, { rng: rngHalf, force: true });
+  assert.equal(h.env.DB._db.prepare(
+    "SELECT status FROM market_listings WHERE id = 'cheaplist1'").get().status, "cancelled");
+  assert.equal(h.env.DB._db.prepare(
+    "SELECT status FROM market_wants WHERE id = 'cheapwant1'").get().status, "cancelled");
+  const adv = await readAdv(h.env, "mktbot1");
+  assert.ok(adv.cards.some((c) => c.uid === "cheap1"), "pruned card returned to bot binder");
+});
+
+test("bot offers: accepts >= persona ratio, declines lowball, makes offers on good human listings", async () => {
+  const h = harness();
+  await fillShelves(h);
+  h.seedUser("u1", "alice", { balance: 500, cards: [h.card("h1", 20)] });
+  const { createOfferFor } = await import("../worker/market.js");
+  // bot listing from fillShelves: ask $140 on $100 value (BargainBee, accept 92%)
+  let r = await createOfferFor(h.env, h.deps, { id: "u1", username: "alice" },
+    "fill0", { amount: 84 }); // 60% of ask: lowball
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const lowId = r.data.offer.id;
+  r = await createOfferFor(h.env, h.deps, { id: "u1", username: "alice" },
+    "fill1", { amount: 133 }); // 95% of ask: accept
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const goodId = r.data.offer.id;
+  // human good listing priced above deal range: bots should offer, not buy
+  r = await createListingFor(h.env, h.deps, { id: "u1", username: "alice" },
+    { uid: "h1", kind: "sale", price: 24 });
+  assert.equal(r.status, 200);
+  const humanListing = r.data.listing.id;
+  const tick = await runMarketBots(h.env, h.deps, { rng: rngHalf, force: true });
+  const offerStatus = (id) => h.env.DB._db.prepare(
+    "SELECT status FROM market_offers WHERE id = ?").get(id).status;
+  assert.equal(offerStatus(lowId), "declined", tick.actions.join("; "));
+  assert.equal(offerStatus(goodId), "accepted", tick.actions.join("; "));
+  const alice = await readAdv(h.env, "u1");
+  assert.ok(alice.cards.some((c) => c.uid === "fill1"), "accepted offer delivered the card");
+  const botOffer = h.env.DB._db.prepare(
+    `SELECT * FROM market_offers WHERE listing_id = ? AND buyer_id LIKE 'mktbot%'`)
+    .get(humanListing);
+  assert.ok(botOffer, "a bot offered on the human listing: " + tick.actions.join("; "));
+  assert.ok(botOffer.amount <= BOT_HUMAN_TRADE_CAP, "bot offer inside human cap");
+  assert.ok(botOffer.amount >= 12 && botOffer.amount < 24, "sane offer " + botOffer.amount);
+  const spend = h.env.DB._db.prepare("SELECT total FROM market_bot_spend").get();
+  assert.ok(spend && spend.total >= botOffer.amount && spend.total <= BOT_HUMAN_DAY_CAP,
+    "bot offer ledgered against day cap");
+});

@@ -5,6 +5,10 @@
    core ops as HTTP players (worker/market.js *For functions), so escrow,
    the 50–250% price band and the 5% tax all apply to them identically.
 
+   Quality floor: bots only list/want/buy/bid/offer on good cards
+   ($15+ market value, occasional $8-15, never under $8); cheap legacy
+   bot listings/wants are pruned on tick. Bots also answer request-to-buy
+   offers on their listings and make offers on good human listings.
    Economy guard (Christmas leaderboard locks Dec 25): bot money paying a
    leaderboard human would distort the race, so bot->human spend is capped
    at $25 per trade and $75/day across all bots (ledger: market_bot_spend).
@@ -18,12 +22,22 @@
    the accounts/saves; binder cards are fetched progressively under a
    per-tick fetch budget so no single request hammers TCGdex. */
 import { ensureMarketTables, readAdv, mutateAdv, createListingFor, buyListingFor,
-  bidListingFor, createWantFor, fulfillWantFor } from "./market.js";
+  bidListingFor, createWantFor, fulfillWantFor, cancelListingFor, cancelWantFor,
+  createOfferFor, acceptOfferFor, declineOfferFor } from "./market.js";
 import { round2, priceFromCardDetail, cleanMarketCard } from "../shared/market.js";
 
 export const BOT_HUMAN_TRADE_CAP = 25;   // max bot->human $ per trade
 export const BOT_HUMAN_DAY_CAP = 75;     // max bot->human $ per UTC day, all bots
 export const BOT_LISTING_TARGET = 32;    // keep ~25-40 open bot listings
+/* Quality floor (Michael, Dec 23: "mostly only post and want to buy good
+   cards. None of cheap stuff it floods the market"): bots never list,
+   want, buy, bid on or offer on cards under $8 market value, and the
+   $8-15 tier is only an occasional sprinkle — the shelves are $15+. */
+export const BOT_CARD_FLOOR = 8;         // nothing under this, ever
+export const BOT_GOOD_FLOOR = 15;        // "good card" tier
+export const BOT_MID_TIER_CHANCE = 0.15; // how often an $8-15 card is used
+export const botQualityOk = (value, rng = Math.random) =>
+  value >= BOT_GOOD_FLOOR || (value >= BOT_CARD_FLOOR && rng() < BOT_MID_TIER_CHANCE);
 const BOT_TICK_GAP_MS = 4 * 60000;       // browse ticks throttled to this
 const FETCH_BUDGET = 36;                 // TCGdex detail fetches per tick
 const TOPUP_AMOUNT = 20, TOPUP_FLOOR = 60, BALANCE_CAP = 450;
@@ -31,21 +45,21 @@ const TOPUP_AMOUNT = 20, TOPUP_FLOOR = 60, BALANCE_CAP = 450;
 const MODERN = ["sv03.5", "sv08.5", "sv08", "sv04.5", "sv06", "swsh12.5", "swsh11", "swsh7"];
 const VINTAGE = ["base1", "base2", "base3", "base4"];
 export const MARKET_BOT_DEFS = [
-  { name: "BargainBee", persona: "bargain hunter", balance: 220, sets: MODERN,
+  { name: "BargainBee", persona: "bargain hunter", acceptRatio: 0.92, balance: 220, sets: MODERN,
     buyRatio: 0.85, listRatio: [0.95, 1.15], activity: 0.9, maxCard: 60 },
-  { name: "VintageVince", persona: "vintage lister", balance: 300, sets: VINTAGE,
+  { name: "VintageVince", persona: "vintage lister", acceptRatio: 0.94, balance: 300, sets: VINTAGE,
     buyRatio: 0.9, listRatio: [0.95, 1.3], activity: 0.7, maxCard: 120 },
-  { name: "ModernMia", persona: "modern lister", balance: 200, sets: MODERN,
+  { name: "ModernMia", persona: "modern lister", acceptRatio: 0.92, balance: 200, sets: MODERN,
     buyRatio: 0.9, listRatio: [0.9, 1.2], activity: 0.8, maxCard: 80 },
-  { name: "AuctionAndy", persona: "auctioneer", balance: 250, sets: [...MODERN, ...VINTAGE],
+  { name: "AuctionAndy", persona: "auctioneer", acceptRatio: 0.9, balance: 250, sets: [...MODERN, ...VINTAGE],
     buyRatio: 0.9, listRatio: [0.85, 1.0], activity: 0.8, maxCard: 80, auctionBias: 0.8 },
-  { name: "WhaleWanda", persona: "whale", balance: 400, sets: [...VINTAGE, "sv03.5", "swsh7"],
+  { name: "WhaleWanda", persona: "whale", acceptRatio: 0.95, balance: 400, sets: [...VINTAGE, "sv03.5", "swsh7"],
     buyRatio: 0.95, listRatio: [1.0, 1.4], activity: 0.55, maxCard: 200 },
-  { name: "WantListWes", persona: "want poster", balance: 180, sets: MODERN,
+  { name: "WantListWes", persona: "want poster", acceptRatio: 0.93, balance: 180, sets: MODERN,
     buyRatio: 0.9, listRatio: [0.95, 1.2], activity: 0.75, maxCard: 60, wantBias: 0.7 },
-  { name: "FlipFlopFinn", persona: "flipper", balance: 260, sets: [...MODERN, ...VINTAGE],
+  { name: "FlipFlopFinn", persona: "flipper", acceptRatio: 0.95, balance: 260, sets: [...MODERN, ...VINTAGE],
     buyRatio: 0.88, listRatio: [1.1, 1.4], activity: 0.85, maxCard: 90 },
-  { name: "SteadySue", persona: "balanced", balance: 170, sets: [...MODERN, ...VINTAGE],
+  { name: "SteadySue", persona: "balanced", acceptRatio: 0.91, balance: 170, sets: [...MODERN, ...VINTAGE],
     buyRatio: 0.9, listRatio: [0.9, 1.15], activity: 0.65, maxCard: 70 },
 ];
 export const MARKET_BOT_NAMES = MARKET_BOT_DEFS.map((b) => b.name);
@@ -110,14 +124,14 @@ async function setCards(env, deps, setId) {
 async function drawCards(env, deps, def, count, budget, rng) {
   const out = [];
   let attempts = 0;
-  while (out.length < count && budget.left > 0 && attempts < count * 4) {
+  while (out.length < count && budget.left > 0 && attempts < count * 8) {
     attempts++;
     const setId = def.sets[Math.floor(rng() * def.sets.length)];
     let list;
     try { list = await setCards(env, deps, setId); } catch { continue; }
     if (!list.length) continue;
     // bias toward the back of the set list, where rares/hits sit
-    const pool = list.slice(Math.floor(list.length * (rng() < 0.7 ? 0.45 : 0)));
+    const pool = list.slice(Math.floor(list.length * (rng() < 0.85 ? 0.55 : 0.3)));
     const pickCard = pool[Math.floor(rng() * pool.length)];
     if (!pickCard || out.some((c) => c.id === pickCard.id)) continue;
     budget.left--;
@@ -133,7 +147,7 @@ async function drawCards(env, deps, def, count, budget, rng) {
     });
     if (!card) continue;
     const value = round2(deps.cardValue(card));
-    if (value < 0.5 || value > def.maxCard) continue;
+    if (!botQualityOk(value, rng) || value > def.maxCard) continue;
     out.push(card);
   }
   return out;
@@ -246,6 +260,59 @@ export async function runMarketBots(env, deps, opts = {}) {
     if (c.capped) { spentToday = round2(spentToday + amount); await recordHumanSpend(env, t, amount); }
   };
 
+  /* Prune cheap bot stock left from before the quality floor: delist
+     bot listings under $8 (card returns to the bot binder) and cancel
+     cheap bot wants (escrow refunds). Auctions with bids run out. */
+  const cheapListings = (await env.DB.prepare(
+    `SELECT l.id, l.seller_id, l.seller_name FROM market_listings l
+     JOIN market_bots mb ON mb.user_id = l.seller_id
+     WHERE l.status = 'open' AND l.value < ?1 AND l.current_bid IS NULL LIMIT 20`)
+    .bind(BOT_CARD_FLOOR).all()).results;
+  for (const l of cheapListings) {
+    const r = await cancelListingFor(env, deps,
+      { id: l.seller_id, username: l.seller_name }, l.id);
+    if (r.status === 200) actions.push(`${l.seller_name} delisted a cheap card (quality floor)`);
+  }
+  const cheapWants = (await env.DB.prepare(
+    `SELECT w.id, w.wanter_id, w.wanter_name FROM market_wants w
+     JOIN market_bots mb ON mb.user_id = w.wanter_id
+     WHERE w.status = 'open' AND w.value < ?1 LIMIT 20`)
+    .bind(BOT_CARD_FLOOR).all()).results;
+  for (const w of cheapWants) {
+    const r = await cancelWantFor(env, deps,
+      { id: w.wanter_id, username: w.wanter_name }, w.id);
+    if (r.status === 200) actions.push(`${w.wanter_name} cancelled a cheap want (quality floor)`);
+  }
+
+  /* Answer request-to-buy offers on bot listings: accept at/above the
+     persona's share of ask (90-95%), decline lowballs under 80% of ask,
+     hold the middle (a near-expiry 85%+ offer gets accepted rather than
+     dying). Accepting pays the bot, so no bot->human spend is ledgered. */
+  const botOffers = (await env.DB.prepare(
+    `SELECT o.*, COALESCE(o.ask, o.value) AS ask, COALESCE(o.card, l.card) AS lcard
+     FROM market_offers o LEFT JOIN market_listings l ON l.id = o.listing_id
+     JOIN market_bots mb ON mb.user_id = o.seller_id
+     WHERE o.status = 'open' AND o.expires_at > ?1 ORDER BY o.created_at ASC LIMIT 20`)
+    .bind(t).all()).results;
+  for (const o of botOffers) {
+    const bot = bots.find((b) => b.id === o.seller_id);
+    if (!bot) continue;
+    const user = { id: bot.id, username: bot.username };
+    const ratio = o.amount / Math.max(0.01, o.ask);
+    const nearExpiry = o.expires_at - t < 3 * 3600000;
+    try {
+      if (ratio >= (bot.def.acceptRatio || 0.92) || (nearExpiry && ratio >= 0.85)) {
+        const r = await acceptOfferFor(env, deps, user, o.id);
+        if (r.status === 200) actions.push(
+          `${bot.username} accepted ${o.buyer_name}'s $${o.amount} offer on ${JSON.parse(o.lcard).name}`);
+      } else if (ratio < 0.8) {
+        const r = await declineOfferFor(env, deps, user, o.id);
+        if (r.status === 200) actions.push(
+          `${bot.username} declined a lowball $${o.amount} offer (ask $${o.ask})`);
+      }
+    } catch (e) { console.error("market bot offer", bot.username, e && e.message); }
+  }
+
   const openBotListings = async () => {
     const r = await env.DB.prepare(
       `SELECT COUNT(*) AS c FROM market_listings l JOIN market_bots mb ON mb.user_id = l.seller_id
@@ -265,8 +332,8 @@ export async function runMarketBots(env, deps, opts = {}) {
         const adv = await readAdv(env, bot.id);
         const listable = adv.cards
           .map((c) => ({ c, v: round2(deps.cardValue(c)) }))
-          .filter((x) => x.v >= 0.5)
-          .sort(() => rng() - 0.5);
+          .filter((x) => botQualityOk(x.v, rng))
+          .sort((a, b) => (b.v >= BOT_GOOD_FLOOR) - (a.v >= BOT_GOOD_FLOOR) || rng() - 0.5);
         const n = Math.min(listable.length, 1 + Math.floor(rng() * 3));
         for (let i = 0; i < n; i++) {
           const { c, v } = listable[i];
@@ -289,7 +356,7 @@ export async function runMarketBots(env, deps, opts = {}) {
         const owned = adv2.cards.find((c) => c.id === w.card_id &&
           (c.finish || "normal") === (wantCard.finish || "normal") &&
           !!c.firstEdition === !!wantCard.firstEdition);
-        if (!owned || w.price < round2(w.value * 0.85)) continue;
+        if (!owned || w.value < BOT_CARD_FLOOR || w.price < round2(w.value * 0.85)) continue;
         if (!payCheck(w.price, w.wanter_id, w.wanter_name).ok) continue;
         const r = await fulfillWantFor(env, deps, user, w.id, { uid: owned.uid });
         if (r.status === 200) {
@@ -305,7 +372,9 @@ export async function runMarketBots(env, deps, opts = {}) {
         `SELECT * FROM market_listings WHERE status = 'open' AND kind = 'sale'
          AND expires_at > ?1 AND seller_id != ?2 ORDER BY price / value ASC LIMIT 40`)
         .bind(t, bot.id).all()).results;
-      const deal = sales.find((l) => l.price <= round2(l.value * def.buyRatio) &&
+      const deal = sales.find((l) => l.value >= BOT_CARD_FLOOR &&
+        (l.value >= BOT_GOOD_FLOOR || rng() < BOT_MID_TIER_CHANCE) &&
+        l.price <= round2(l.value * def.buyRatio) &&
         payCheck(l.price, l.seller_id, l.seller_name).ok);
       if (deal && rng() < 0.8) {
         const r = await buyListingFor(env, deps, user, deal.id);
@@ -321,6 +390,7 @@ export async function runMarketBots(env, deps, opts = {}) {
          AND expires_at > ?1 AND seller_id != ?2 AND (high_bidder_id IS NULL OR high_bidder_id != ?2)
          ORDER BY created_at DESC LIMIT 40`).bind(t, bot.id).all()).results;
       const target = auctions.find((l) => {
+        if (l.value < BOT_CARD_FLOOR) return false;
         const next = l.current_bid == null ? l.price
           : round2(l.current_bid + Math.max(0.05, Math.ceil(l.current_bid * 0.02 * 100) / 100));
         return next <= round2(l.value * def.buyRatio) &&
@@ -336,14 +406,46 @@ export async function runMarketBots(env, deps, opts = {}) {
           continue;
         }
       }
-      /* 5. post a want for a chase card (capped $25, ledger-counted) */
+      /* 5. make an offer on a good card priced above deal range
+         (request-to-buy; escrowed, capped vs humans, ledger-counted at
+         offer time like wants since acceptance isn't known yet) */
+      if (rng() < 0.55) {
+        const myOffers = await env.DB.prepare(
+          `SELECT COUNT(*) AS c FROM market_offers WHERE buyer_id = ?1
+           AND status IN ('pending','open')`).bind(bot.id).first();
+        if ((myOffers ? myOffers.c : 0) < 2) {
+          const offerable = sales.filter((l) => l.value >= BOT_GOOD_FLOOR &&
+            !botIds.has(l.seller_id));
+          for (const l of offerable) {
+            const amount = round2(Math.min(l.price * 0.95,
+              Math.max(l.price * 0.8, l.value * def.buyRatio)));
+            if (amount >= l.price || amount < round2(l.price * 0.5) ||
+                amount < round2(l.value * 0.5)) continue;
+            if (!payCheck(amount, l.seller_id, l.seller_name).ok) continue;
+            const dupe = await env.DB.prepare(
+              `SELECT id FROM market_offers WHERE listing_id = ?1 AND buyer_id = ?2
+               AND status IN ('pending','open','accepting')`).bind(l.id, bot.id).first();
+            if (dupe) continue;
+            const r = await createOfferFor(env, deps, user, l.id, { amount });
+            if (r.status === 200) {
+              await recordPay(amount, l.seller_id, l.seller_name);
+              actions.push(`${bot.username} offered $${amount} on ${JSON.parse(l.card).name} (ask $${l.price})`);
+              acted = true;
+            }
+            break;
+          }
+          if (acted) continue;
+        }
+      }
+      /* 6. post a want for a chase card (good cards only; capped $25,
+         ledger-counted) */
       const myWants = await env.DB.prepare(
         "SELECT COUNT(*) AS c FROM market_wants WHERE wanter_id = ?1 AND status IN ('pending','open')")
         .bind(bot.id).first();
       if ((myWants ? myWants.c : 0) < 2 && rng() < (def.wantBias || 0.3) && budget.left > 0) {
         const cards = await drawCards(env, deps, def, 1, budget, rng);
         const chase = cards[0];
-        if (chase) {
+        if (chase && round2(deps.cardValue(chase)) >= BOT_GOOD_FLOOR) {
           const value = round2(deps.cardValue(chase));
           const offer = Math.min(BOT_HUMAN_TRADE_CAP, round2(value * (0.9 + rng() * 0.2)));
           if (offer >= round2(value * 0.5) &&

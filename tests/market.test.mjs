@@ -299,3 +299,181 @@ test("stale snapshot missing market txn markers is a trade rollback", async () =
   assert.deepEqual(missingMarketTxns(snap({ a: 1 }), snap({ a: 1, b: 2 })), []);
   assert.deepEqual(missingMarketTxns(null, snap({})), []);
 });
+
+/* ---------- request-to-buy offers ---------- */
+test("offer band: 50-100% of ask, inside 50-250% of value", async () => {
+  const { validateOffer, offerBand } = await import("../shared/market.js");
+  assert.deepEqual(offerBand(120, 100), { ask: 120, value: 100, min: 60, max: 120 });
+  assert.ok(validateOffer(59.99, 120, 100).error, "under 50% of ask");
+  assert.ok(validateOffer(120.01, 120, 100).error, "over ask = BUY NOW");
+  assert.equal(validateOffer(90, 120, 100).amount, 90);
+  // ask at the 50%-of-value floor leaves no offer room below ask
+  assert.equal(offerBand(50, 100).min, 50);
+  assert.ok(validateOffer(49, 50, 100).error);
+  assert.ok(validateOffer(10.005, 120, 100).error, "cents only");
+});
+
+test("offers: escrow, accept settles at offer price minus tax, rivals refunded", async () => {
+  const h = harness();
+  h.seed("u1", { balance: 0, cards: [zard("c1")] });
+  h.seed("u2", { balance: 500, cards: [] });
+  h.seed("u3", { balance: 500, cards: [] });
+  let r = await h.call("alice", "POST", "/api/market/listings", { uid: "c1", kind: "sale", price: 120 });
+  const id = r.data.listing.id;
+  // guards: own listing, lowball, over-ask
+  assert.equal((await h.call("alice", "POST", `/api/market/listings/${id}/offer`, { amount: 90 })).status, 409);
+  assert.equal((await h.call("bob", "POST", `/api/market/listings/${id}/offer`, { amount: 59 })).status, 422);
+  assert.equal((await h.call("bob", "POST", `/api/market/listings/${id}/offer`, { amount: 121 })).status, 422);
+  r = await h.call("bob", "POST", `/api/market/listings/${id}/offer`, { amount: 90 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const offerId = r.data.offer.id;
+  assert.equal(h.advOf("u2").balance, 410, "offer escrowed");
+  assert.equal((await h.call("bob", "POST", `/api/market/listings/${id}/offer`, { amount: 95 })).status, 409, "one open offer per buyer");
+  r = await h.call("carol", "POST", `/api/market/listings/${id}/offer`, { amount: 100 });
+  assert.equal(r.status, 200);
+  assert.equal(h.advOf("u3").balance, 400);
+  // browse + mine surface offers
+  r = await h.call("bob", "GET", "/api/market?kind=sale");
+  assert.equal(r.data.listings[0].offerCount, 2);
+  assert.equal(r.data.listings[0].myOffer, 90);
+  r = await h.call("alice", "GET", "/api/market/mine");
+  assert.equal(r.data.offersReceived.length, 2);
+  r = await h.call("bob", "GET", "/api/market/mine");
+  assert.equal(r.data.offersSent.length, 1);
+  // only seller accepts; accept settles at $90, tax $4.50, carol refunded
+  assert.equal((await h.call("bob", "POST", `/api/market/offers/${offerId}/accept`, {})).status, 403);
+  r = await h.call("alice", "POST", `/api/market/offers/${offerId}/accept`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.received, 85.5);
+  assert.equal(r.data.tax, 4.5);
+  assert.deepEqual(h.advOf("u2").cards.map((c) => c.uid), ["c1"], "buyer got the card");
+  assert.equal(h.advOf("u2").balance, 410, "escrow was the payment, no double debit");
+  assert.equal(h.advOf("u1").balance, 85.5);
+  assert.equal(h.advOf("u3").balance, 500, "rival offer refunded");
+  assert.equal(h.env.DB._db.prepare("SELECT status FROM market_listings WHERE id = ?").get(id).status, "sold");
+  assert.equal(h.env.DB._db.prepare("SELECT status FROM market_offers WHERE id = ?").get(offerId).status, "accepted");
+  // replaying accept is a no-op conflict, no duplication
+  assert.equal((await h.call("alice", "POST", `/api/market/offers/${offerId}/accept`, {})).status, 409);
+  assert.equal(h.advOf("u2").cards.length, 1);
+  assert.equal(h.advOf("u1").balance, 85.5);
+});
+
+test("offers: decline, cancel, expiry and buy-now all refund escrow", async () => {
+  const h = harness();
+  h.seed("u1", { balance: 0, cards: [zard("c1"), zard("c2"), zard("c3"), zard("c4")] });
+  h.seed("u2", { balance: 500, cards: [] });
+  h.seed("u3", { balance: 500, cards: [] });
+  const list = async (uid) =>
+    (await h.call("alice", "POST", "/api/market/listings", { uid, kind: "sale", price: 120 })).data.listing.id;
+  const offer = async (listing, amount = 90) =>
+    (await h.call("bob", "POST", `/api/market/listings/${listing}/offer`, { amount })).data.offer.id;
+  // decline
+  let lid = await list("c1"); let oid = await offer(lid);
+  assert.equal(h.advOf("u2").balance, 410);
+  assert.equal((await h.call("alice", "POST", `/api/market/offers/${oid}/decline`, {})).status, 200);
+  assert.equal(h.advOf("u2").balance, 500, "decline refunds");
+  // cancel by buyer
+  lid = await list("c2"); oid = await offer(lid);
+  assert.equal((await h.call("alice", "POST", `/api/market/offers/${oid}/cancel`, {})).status, 403);
+  assert.equal((await h.call("bob", "POST", `/api/market/offers/${oid}/cancel`, {})).status, 200);
+  assert.equal(h.advOf("u2").balance, 500, "cancel refunds");
+  // 24h expiry via sweep
+  lid = await list("c3"); oid = await offer(lid);
+  h.advance(25 * 3600000);
+  await marketSweep(h.env, h.deps);
+  assert.equal(h.advOf("u2").balance, 500, "expiry refunds");
+  assert.equal(h.env.DB._db.prepare("SELECT status FROM market_offers WHERE id = ?").get(oid).status, "expired");
+  // buy-now voids open offers
+  lid = await list("c4"); oid = await offer(lid);
+  assert.equal(h.advOf("u2").balance, 410);
+  const buy = await h.call("carol", "POST", `/api/market/listings/${lid}/buy`, {});
+  assert.equal(buy.status, 200, JSON.stringify(buy.data));
+  assert.equal(h.advOf("u2").balance, 500, "buy-now voids + refunds offers");
+  assert.equal(h.env.DB._db.prepare("SELECT status FROM market_offers WHERE id = ?").get(oid).status, "void");
+});
+
+test("chat announces $50+ hits only (client, worker, chat bots)", () => {
+  const cloud = readFileSync(new URL("../cloud.js", import.meta.url), "utf8");
+  assert.match(cloud, /v >= 50/);
+  assert.doesNotMatch(cloud, /t >= 92 \|\| v >= 20/);
+  const idx = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
+  assert.match(idx, /HIT_MIN_VALUE = 50/);
+  assert.match(idx, /price >= HIT_MIN_VALUE/);
+  assert.doesNotMatch(idx, /price >= 20 \|\| HIT_RARITY/);
+  const bots = readFileSync(new URL("../worker/bots.js", import.meta.url), "utf8");
+  assert.match(bots, /pull\.price \|\| 0\) >= 50/);
+  const client = readFileSync(new URL("../market.js", import.meta.url), "utf8");
+  for (const label of ["MAKE OFFER", "Offers received", "Offers sent", "ACCEPT", "DECLINE"])
+    assert.ok(client.includes(label), label + " present");
+});
+
+test("chat request-to-buy: escrow, owner pop-up feed, accept from binder, decline/gone refund", async () => {
+  const h = harness();
+  h.env.DB._db.exec(`CREATE TABLE chat (id INTEGER PRIMARY KEY, kind TEXT, user_id TEXT,
+    username TEXT, text TEXT, meta TEXT, created_at INTEGER)`);
+  h.seed("u1", { balance: 0, cards: [zard("c1"), zard("c2"), zard("c3")] });
+  h.seed("u2", { balance: 500, cards: [] });
+  const hit = (id, userId, username, uid) => h.env.DB._db.prepare(
+    "INSERT INTO chat VALUES (?,?,?,?,?,?,?)").run(id, "hit", userId, username,
+      `${username} pulled Charizard — $100.00!`,
+      JSON.stringify({ card: "Charizard", set: "Base Set", rarity: "Rare Holo",
+        price: 100, cardId: "base1-4", uid, finish: "holo", firstEdition: false }),
+      h.deps.now());
+  hit(1, "u1", "alice", "c1");
+  hit(2, null, "BotTrainer", "cx"); // chat-bot announcement: no owner account
+  hit(3, "u1", "alice", "c2");
+  hit(4, "u1", "alice", "c3");
+  // guards: bot pull, own pull, lowball under 50% of value
+  assert.equal((await h.call("bob", "POST", "/api/market/chat-offers", { chatId: 2, amount: 90 })).status, 422);
+  assert.equal((await h.call("alice", "POST", "/api/market/chat-offers", { chatId: 1, amount: 90 })).status, 409);
+  assert.equal((await h.call("bob", "POST", "/api/market/chat-offers", { chatId: 1, amount: 49 })).status, 422);
+  let r = await h.call("bob", "POST", "/api/market/chat-offers", { chatId: 1, amount: 90 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.offer.source, "chat");
+  assert.equal(h.advOf("u2").balance, 410, "buyer escrowed");
+  assert.equal(h.advOf("u1").cards.length, 3, "card stays in owner binder until accept");
+  const offerId = r.data.offer.id;
+  // owner pop-up feed + MY PAGE both carry it
+  r = await h.call("alice", "GET", "/api/market/offers/pending");
+  assert.equal(r.data.offers.length, 1);
+  assert.equal(r.data.offers[0].amount, 90);
+  assert.equal(r.data.offers[0].buyer, "bob");
+  r = await h.call("alice", "GET", "/api/market/mine");
+  assert.equal(r.data.offersReceived.length, 1);
+  // accept: card leaves binder, seller paid 95%, buyer charged escrow only
+  r = await h.call("alice", "POST", `/api/market/offers/${offerId}/accept`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.received, 85.5);
+  assert.deepEqual(h.advOf("u1").cards.map((c) => c.uid), ["c2", "c3"]);
+  assert.equal(h.advOf("u1").balance, 85.5);
+  assert.deepEqual(h.advOf("u2").cards.map((c) => c.uid), ["c1"]);
+  assert.equal(h.advOf("u2").balance, 410);
+  // decline refunds
+  r = await h.call("bob", "POST", "/api/market/chat-offers", { chatId: 3, amount: 80 });
+  const declineId = r.data.offer.id;
+  assert.equal(h.advOf("u2").balance, 330);
+  assert.equal((await h.call("alice", "POST", `/api/market/offers/${declineId}/decline`, {})).status, 200);
+  assert.equal(h.advOf("u2").balance, 410, "decline refunds escrow");
+  // card gone before accept (owner sold it elsewhere): void + refund
+  r = await h.call("bob", "POST", "/api/market/chat-offers", { chatId: 4, amount: 80 });
+  const goneId = r.data.offer.id;
+  const row = h.env.DB._db.prepare("SELECT data FROM saves WHERE user_id = 'u1'").get();
+  const snap = JSON.parse(row.data);
+  const adv = JSON.parse(snap.keys["ppo-adventure-v1"]);
+  adv.cards = adv.cards.filter((c) => c.uid !== "c3");
+  snap.keys["ppo-adventure-v1"] = JSON.stringify(adv);
+  h.env.DB._db.prepare("UPDATE saves SET data = ? WHERE user_id = 'u1'").run(JSON.stringify(snap));
+  r = await h.call("alice", "POST", `/api/market/offers/${goneId}/accept`, {});
+  assert.equal(r.status, 409);
+  assert.equal(h.advOf("u2").balance, 410, "gone card voids + refunds");
+  // UI wiring: chat button + pop-up poll
+  const cloud = readFileSync(new URL("../cloud.js", import.meta.url), "utf8");
+  assert.match(cloud, /Request to buy/);
+  assert.match(cloud, /fmRequestToBuy/);
+  const client = readFileSync(new URL("../market.js", import.meta.url), "utf8");
+  assert.match(client, /fmShowOfferPopup/);
+  assert.match(client, /\/api\/market\/offers\/pending/);
+  assert.match(client, /\/api\/market\/chat-offers/);
+  const idx = readFileSync(new URL("../worker/index.js", import.meta.url), "utf8");
+  assert.match(idx, /requestable: r\.kind === "hit" && !!r\.user_id/);
+});

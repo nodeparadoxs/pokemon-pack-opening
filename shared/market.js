@@ -18,6 +18,8 @@ export const MARKET_WANT_TTL_MS = 7 * 86400000;
 export const MARKET_AUCTION_TTL_MS = 24 * 3600000;
 export const MARKET_MAX_ACTIVE = 30;      // open listings+wants per player
 export const MARKET_MIN_BID_STEP = 0.05;  // auctions must move by at least this
+export const MARKET_OFFER_TTL_MS = 24 * 3600000; // request-to-buy offers live 24h
+export const MARKET_OFFER_MIN_ASK_RATIO = 0.5;   // offers start at 50% of the ask
 export const MARKET_KINDS = ["sale", "auction"];
 
 export const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -74,7 +76,37 @@ export function validateBid(amount, currentBid, value) {
 }
 
 export const marketExpiry = (kind, t) =>
-  t + (kind === "auction" ? MARKET_AUCTION_TTL_MS : kind === "want" ? MARKET_WANT_TTL_MS : MARKET_SALE_TTL_MS);
+  t + (kind === "auction" ? MARKET_AUCTION_TTL_MS : kind === "want" ? MARKET_WANT_TTL_MS
+    : kind === "offer" ? MARKET_OFFER_TTL_MS : MARKET_SALE_TTL_MS);
+
+/* Request-to-buy offer on a FOR SALE listing: at least 50% of the ask,
+   never above the ask (that's what BUY NOW is for), and still inside the
+   global 50-250% of market-value band so offers can't gift value. */
+export function offerBand(ask, value) {
+  const band = priceBand(value);
+  if (ask == null) // chat request-to-buy: no ask, global value band only
+    return { ask: null, value: band.value, min: Math.max(band.min, 0.01), max: band.max };
+  return { ask: round2(ask), value: band.value,
+    min: Math.max(band.min, round2(ask * MARKET_OFFER_MIN_ASK_RATIO), 0.01),
+    max: Math.min(round2(ask), band.max) };
+}
+export function validateOffer(amount, ask, value) {
+  const a = Number(amount);
+  if (!Number.isFinite(a) || a <= 0) return { error: "Enter an offer above $0." };
+  if (Math.abs(a - round2(a)) > 0.0001) return { error: "Offers go to the cent — two decimals max." };
+  const band = offerBand(ask, value);
+  if (band.min > band.max)
+    return { error: "This listing's price leaves no room for an offer — BUY NOW or pass." };
+  if (round2(a) < band.min)
+    return { error: band.ask != null
+      ? `Too low — offers start at $${band.min.toFixed(2)} (50% of the $${band.ask.toFixed(2)} ask, and at least 50% of market value).`
+      : `Too low — offers start at $${band.min.toFixed(2)} (50% of its $${band.value.toFixed(2)} market value).` };
+  if (round2(a) > band.max)
+    return { error: band.ask != null
+      ? `Offers cap at the $${band.max.toFixed(2)} ask — use BUY NOW to take it instantly.`
+      : `Offers cap at $${band.max.toFixed(2)} (250% of market value).` };
+  return { amount: round2(a), ...band };
+}
 
 /* Browse filtering/sorting, shared so client and server agree. Rows carry
    {cardName, setId, era, price, createdAt, expiresAt, value}. */
@@ -165,9 +197,9 @@ export function priceFromCardDetail(detail, finish = "normal", firstEdition = fa
 
 if (typeof globalThis !== "undefined" && typeof window !== "undefined") {
   window.PPOMarket = { MARKET_TAX_RATE, MARKET_MIN_RATIO, MARKET_MAX_RATIO, MARKET_SALE_TTL_MS,
-    MARKET_WANT_TTL_MS, MARKET_AUCTION_TTL_MS, MARKET_MAX_ACTIVE, round2, marketProceeds,
-    priceBand, validateMarketPrice, minNextBid, validateBid, marketExpiry, filterListings,
-    cleanMarketCard, priceFromCardDetail };
+    MARKET_WANT_TTL_MS, MARKET_AUCTION_TTL_MS, MARKET_OFFER_TTL_MS, MARKET_MAX_ACTIVE, round2,
+    marketProceeds, priceBand, validateMarketPrice, minNextBid, validateBid, offerBand,
+    validateOffer, marketExpiry, filterListings, cleanMarketCard, priceFromCardDetail };
 }
 
 /* A stale device must never overwrite a save that contains market trades

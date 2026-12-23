@@ -7,7 +7,7 @@
    on market requests and from the 5-minute cron.
    Deps are injected from worker/index.js (auth, rate limits, card values)
    so this module is unit-testable with a mock D1. */
-import { MARKET_MAX_ACTIVE, marketProceeds, validateMarketPrice, validateBid,
+import { MARKET_MAX_ACTIVE, marketProceeds, validateMarketPrice, validateBid, validateOffer,
   minNextBid, marketExpiry, filterListings, cleanMarketCard, priceFromCardDetail,
   round2 } from "../shared/market.js";
 
@@ -35,7 +35,23 @@ export function ensureMarketTables(env) {
         bidder_id TEXT NOT NULL, bidder_name TEXT NOT NULL,
         amount REAL NOT NULL, status TEXT NOT NULL,
         created_at INTEGER NOT NULL, settled_at INTEGER)`).run();
+      await env.DB.prepare(`CREATE TABLE IF NOT EXISTS market_offers (
+        id TEXT PRIMARY KEY, listing_id TEXT,
+        source TEXT NOT NULL DEFAULT 'listing', chat_id INTEGER,
+        card TEXT, card_id TEXT, set_id TEXT, ask REAL, value REAL,
+        buyer_id TEXT NOT NULL, buyer_name TEXT NOT NULL,
+        seller_id TEXT NOT NULL, seller_name TEXT NOT NULL,
+        amount REAL NOT NULL, status TEXT NOT NULL, close_status TEXT,
+        created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, settled_at INTEGER)`).run();
+      for (const col of ["source TEXT NOT NULL DEFAULT 'listing'", "chat_id INTEGER",
+        "card TEXT", "card_id TEXT", "set_id TEXT", "ask REAL", "value REAL"]) {
+        try { await env.DB.prepare(`ALTER TABLE market_offers ADD COLUMN ${col}`).run(); }
+        catch { /* column already there */ }
+      }
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS market_listings_open ON market_listings(status, kind, expires_at)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS market_offers_listing ON market_offers(listing_id, status)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS market_offers_buyer ON market_offers(buyer_id, status)").run();
+      await env.DB.prepare("CREATE INDEX IF NOT EXISTS market_offers_seller ON market_offers(seller_id, status)").run();
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS market_wants_open ON market_wants(status, expires_at)").run();
       await env.DB.prepare("CREATE INDEX IF NOT EXISTS market_bids_listing ON market_bids(listing_id, status)").run();
       await env.DB.prepare(`CREATE TABLE IF NOT EXISTS market_bots (
@@ -243,6 +259,144 @@ async function processBid(env, deps, bid) {
   }
 }
 
+/* ---------- request-to-buy offers ----------
+   Buyer cash escrows at offer time (like a want). Accept claims the
+   listing into 'offer-settling' so BUY NOW / cancel / expiry can't race
+   it; settlement then hands the card to the buyer (cash already held)
+   and credits the seller amount-minus-5%-tax. Decline / cancel / expiry
+   / listing-gone all funnel into 'refunding' with a close_status, so
+   escrow always comes home exactly once (txn markers). */
+async function voidOpenOffers(env, deps, listingId, exceptId = null) {
+  const rows = (await env.DB.prepare(
+    "SELECT * FROM market_offers WHERE listing_id = ?1 AND status = 'open'").bind(listingId).all()).results;
+  for (const o of rows) {
+    if (exceptId && o.id === exceptId) continue;
+    await env.DB.prepare(
+      "UPDATE market_offers SET status = 'refunding', close_status = 'void' WHERE id = ?1 AND status = 'open'")
+      .bind(o.id).run();
+    await processOffer(env, deps, { ...o, status: "refunding", close_status: "void" });
+  }
+}
+/* The binder copy a chat offer targets: exact uid when the announcement
+   carried one, else same card id + finish/print. */
+function findOfferCard(adv, row) {
+  let snap = null;
+  try { snap = row.card ? JSON.parse(row.card) : null; } catch { snap = null; }
+  if (!snap) return null;
+  if (snap.uid) // exact copy or nothing — never substitute another copy
+    return adv.cards.find((c) => c.uid === snap.uid) || null;
+  return adv.cards.find((c) => c.id === snap.id &&
+    (c.finish || "normal") === (snap.finish || "normal") &&
+    !!c.firstEdition === !!snap.firstEdition) || null;
+}
+async function processOffer(env, deps, row) {
+  if (row.status === "pending") {
+    const esc = await mutateAdv(env, row.buyer_id, `mkt:offer:${row.id}:escrow`, (adv) => {
+      if (!debit(adv, row.amount)) return { error: "funds" };
+    });
+    if (!esc.ok) {
+      await env.DB.prepare("UPDATE market_offers SET status = 'rejected', settled_at = ?2 WHERE id = ?1")
+        .bind(row.id, deps.now()).run();
+      return;
+    }
+    let gone = false;
+    if (row.listing_id) {
+      const listing = await env.DB.prepare("SELECT status, expires_at FROM market_listings WHERE id = ?1")
+        .bind(row.listing_id).first();
+      gone = !listing || listing.status !== "open" || listing.expires_at <= deps.now();
+    } else {
+      // chat request-to-buy: card must still sit in the owner's binder
+      const adv = await readAdv(env, row.seller_id);
+      gone = !findOfferCard(adv, row);
+    }
+    if (gone) {
+      await env.DB.prepare("UPDATE market_offers SET status = 'refunding', close_status = 'void' WHERE id = ?1")
+        .bind(row.id).run();
+      await processOffer(env, deps, { ...row, status: "refunding", close_status: "void" });
+      return;
+    }
+    await env.DB.prepare("UPDATE market_offers SET status = 'open' WHERE id = ?1 AND status = 'pending'")
+      .bind(row.id).run();
+    return;
+  }
+  if (row.status === "refunding") {
+    const r = await mutateAdv(env, row.buyer_id, `mkt:offer:${row.id}:refund`,
+      (adv) => refundDebit(adv, row.amount));
+    if (r.ok) await env.DB.prepare("UPDATE market_offers SET status = ?2, settled_at = ?3 WHERE id = ?1")
+      .bind(row.id, row.close_status || "declined", deps.now()).run();
+    return;
+  }
+  if (row.status === "accepting" && !row.listing_id) {
+    // chat request-to-buy: card leaves the owner's binder on accept
+    const { proceeds } = marketProceeds(row.amount);
+    let delivered = null;
+    const sell = await mutateAdv(env, row.seller_id, `mkt:offer:${row.id}:seller`, (adv) => {
+      const held = findOfferCard(adv, row);
+      if (!held) return { error: "gone" };
+      if (adv.favs && adv.favs[held.id]) return { error: "locked" };
+      delivered = cleanMarketCard(held);
+      adv.cards.splice(adv.cards.indexOf(held), 1);
+      creditSale(adv, proceeds);
+    });
+    if (!sell.ok) {
+      if (sell.error === "locked") { // owner unlocks, then can still accept
+        await env.DB.prepare("UPDATE market_offers SET status = 'open' WHERE id = ?1 AND status = 'accepting'")
+          .bind(row.id).run();
+        return;
+      }
+      await env.DB.prepare(
+        "UPDATE market_offers SET status = 'refunding', close_status = 'void' WHERE id = ?1 AND status = 'accepting'")
+        .bind(row.id).run();
+      await processOffer(env, deps, { ...row, status: "refunding", close_status: "void" });
+      return;
+    }
+    const card = delivered || JSON.parse(row.card);
+    const get = await mutateAdv(env, row.buyer_id, `mkt:offer:${row.id}:buyer`,
+      (adv) => addCard(adv, card));
+    if (!get.ok) return;
+    await env.DB.prepare("UPDATE market_offers SET status = 'accepted', settled_at = ?2 WHERE id = ?1")
+      .bind(row.id, deps.now()).run();
+    return;
+  }
+  if (row.status === "accepting") {
+    const listing = await env.DB.prepare("SELECT * FROM market_listings WHERE id = ?1")
+      .bind(row.listing_id).first();
+    if (!listing) return;
+    if (listing.status === "open") {
+      const claim = await env.DB.prepare(
+        `UPDATE market_listings SET status = 'offer-settling', buyer_id = ?2, buyer_name = ?3
+         WHERE id = ?1 AND status = 'open'`).bind(listing.id, row.buyer_id, row.buyer_name).run();
+      if (!claim.meta || !claim.meta.changes) return; // raced; next sweep re-reads
+      listing.status = "offer-settling"; listing.buyer_id = row.buyer_id;
+    }
+    if (listing.status === "sold" && listing.buyer_id === row.buyer_id) {
+      await env.DB.prepare("UPDATE market_offers SET status = 'accepted', settled_at = ?2 WHERE id = ?1")
+        .bind(row.id, deps.now()).run();
+      return;
+    }
+    if (listing.status !== "offer-settling" || listing.buyer_id !== row.buyer_id) {
+      // listing sold/cancelled/expired to someone else first: refund
+      await env.DB.prepare(
+        "UPDATE market_offers SET status = 'refunding', close_status = 'void' WHERE id = ?1 AND status = 'accepting'")
+        .bind(row.id).run();
+      await processOffer(env, deps, { ...row, status: "refunding", close_status: "void" });
+      return;
+    }
+    const card = JSON.parse(listing.card);
+    const { proceeds } = marketProceeds(row.amount);
+    const get = await mutateAdv(env, row.buyer_id, `mkt:offer:${row.id}:buyer`,
+      (adv) => addCard(adv, card));
+    if (!get.ok) return;
+    const sell = await mutateAdv(env, row.seller_id, `mkt:offer:${row.id}:seller`,
+      (adv) => creditSale(adv, proceeds));
+    if (!sell.ok) return;
+    await setListing(env, listing.id, "sold", ", settled_at = " + deps.now());
+    await env.DB.prepare("UPDATE market_offers SET status = 'accepted', settled_at = ?2 WHERE id = ?1")
+      .bind(row.id, deps.now()).run();
+    await voidOpenOffers(env, deps, listing.id, row.id);
+  }
+}
+
 /* Expire open rows, then drive every transitional row one step. Bounded
    and best-effort per row; the next sweep picks up anything left. */
 export async function marketSweep(env, deps) {
@@ -261,6 +415,17 @@ export async function marketSweep(env, deps) {
   const bids = (await env.DB.prepare(
     "SELECT * FROM market_bids WHERE status IN ('pending','refunding') ORDER BY created_at ASC LIMIT 25").all()).results;
   for (const bid of bids) { try { await processBid(env, deps, bid); } catch (e) { console.error("market bid sweep", bid.id, e && e.message); } }
+  // offers: 24h expiry, and void any whose listing left the board
+  await env.DB.prepare(
+    "UPDATE market_offers SET status = 'refunding', close_status = 'expired' WHERE status = 'open' AND expires_at <= ?1")
+    .bind(t).run();
+  await env.DB.prepare(
+    `UPDATE market_offers SET status = 'refunding', close_status = 'void'
+     WHERE status = 'open' AND listing_id IS NOT NULL AND listing_id IN
+       (SELECT id FROM market_listings WHERE status != 'open')`).run();
+  const offers = (await env.DB.prepare(
+    "SELECT * FROM market_offers WHERE status IN ('pending','accepting','refunding') ORDER BY created_at ASC LIMIT 25").all()).results;
+  for (const o of offers) { try { await processOffer(env, deps, o); } catch (e) { console.error("market offer sweep", o.id, e && e.message); } }
 }
 export async function marketHasObligations(env, userId) {
   try {
@@ -268,7 +433,8 @@ export async function marketHasObligations(env, userId) {
     const r = await env.DB.prepare(
       `SELECT (SELECT COUNT(*) FROM market_listings WHERE seller_id = ?1 AND status IN ('pending','open','settling','cancelling','expiring'))
             + (SELECT COUNT(*) FROM market_wants WHERE wanter_id = ?1 AND status IN ('pending','open','settling','cancelling','expiring'))
-            + (SELECT COUNT(*) FROM market_bids WHERE bidder_id = ?1 AND status IN ('pending','active','refunding')) AS c`)
+            + (SELECT COUNT(*) FROM market_bids WHERE bidder_id = ?1 AND status IN ('pending','active','refunding'))
+            + (SELECT COUNT(*) FROM market_offers WHERE (buyer_id = ?1 OR seller_id = ?1) AND status IN ('pending','open','accepting','refunding')) AS c`)
       .bind(userId).first();
     return !!(r && r.c > 0);
   } catch { return false; }
@@ -302,6 +468,28 @@ function publicWant(deps, row, user) {
     mine: !!(user && user.id === row.wanter_id),
   };
 }
+function publicOffer(deps, row, user) {
+  const card = JSON.parse(row.card || row.lcard);
+  const setId = row.set_id || row.lset;
+  const set = setOf(deps, setId);
+  return {
+    id: row.id, listingId: row.listing_id, source: row.source || "listing",
+    chatId: row.chat_id || null, card, cardName: card.name,
+    setId, setName: set ? set.name : setId,
+    amount: row.amount, ask: row.ask != null ? row.ask : row.lprice,
+    value: row.value != null ? row.value : row.lvalue,
+    buyer: row.buyer_name, seller: row.seller_name,
+    buyerBot: !!row.buyer_is_bot, sellerBot: !!row.seller_is_bot,
+    status: row.status, createdAt: row.created_at, expiresAt: row.expires_at,
+    mine: !!(user && user.id === row.buyer_id),
+    forMe: !!(user && user.id === row.seller_id),
+  };
+}
+const OFFER_JOIN = `SELECT o.*, l.card AS lcard, l.set_id AS lset, l.price AS lprice,
+  l.value AS lvalue, bb.user_id AS buyer_is_bot, sb.user_id AS seller_is_bot
+  FROM market_offers o LEFT JOIN market_listings l ON l.id = o.listing_id
+  LEFT JOIN market_bots bb ON bb.user_id = o.buyer_id
+  LEFT JOIN market_bots sb ON sb.user_id = o.seller_id`;
 async function trader(request, env, deps) {
   const user = await deps.currentUser(request, env);
   if (!user) return { error: deps.err("Sign in to trade on the Free Market.", 401) };
@@ -317,7 +505,8 @@ const wrap = (deps, r) => r.status === 200 ? deps.json(r.data) : deps.err(r.data
 async function activeCount(env, userId) {
   const r = await env.DB.prepare(
     `SELECT (SELECT COUNT(*) FROM market_listings WHERE seller_id = ?1 AND status IN ('pending','open'))
-          + (SELECT COUNT(*) FROM market_wants WHERE wanter_id = ?1 AND status IN ('pending','open')) AS c`)
+          + (SELECT COUNT(*) FROM market_wants WHERE wanter_id = ?1 AND status IN ('pending','open'))
+          + (SELECT COUNT(*) FROM market_offers WHERE buyer_id = ?1 AND status IN ('pending','open')) AS c`)
     .bind(userId).first();
   return r ? r.c : 0;
 }
@@ -347,6 +536,18 @@ async function browse(request, env, deps, url) {
       .bind(kind, deps.now()).all()).results.map((r) => publicListing(deps, r, user));
   }
   rows = filterListings(rows, { q, setId, era, sort }).slice(0, 120);
+  if (kind === "sale" && rows.length) {
+    const offs = (await env.DB.prepare(
+      `SELECT listing_id, buyer_id, amount FROM market_offers
+       WHERE status = 'open' AND listing_id IN (${rows.map((_, i) => "?" + (i + 1)).join(",")})`)
+      .bind(...rows.map((r) => r.id)).all()).results;
+    for (const r of rows) {
+      const mine = offs.filter((o) => o.listing_id === r.id);
+      r.offerCount = mine.length;
+      const my = user ? mine.find((o) => o.buyer_id === user.id) : null;
+      r.myOffer = my ? my.amount : null;
+    }
+  }
   const me = user ? { username: user.username, balance: round2((await readAdv(env, user.id)).balance),
     testAccount: deps.isTestUnlimited(user.username) } : null;
   return deps.json({ ok: true, kind, listings: rows, me, now: deps.now() });
@@ -369,8 +570,14 @@ async function mine(request, env, deps) {
       card: JSON.parse(b.lcard), seller: b.seller_name, currentBid: b.current_bid,
       expiresAt: b.lexpires, leading: b.status === "active",
     }));
+  const offersReceived = (await env.DB.prepare(
+    OFFER_JOIN + " WHERE o.seller_id = ?1 AND o.status IN ('pending','open','accepting') ORDER BY o.created_at DESC LIMIT 60")
+    .bind(user.id).all()).results.map((r) => publicOffer(deps, r, user));
+  const offersSent = (await env.DB.prepare(
+    OFFER_JOIN + " WHERE o.buyer_id = ?1 AND o.status IN ('pending','open','accepting') ORDER BY o.created_at DESC LIMIT 60")
+    .bind(user.id).all()).results.map((r) => publicOffer(deps, r, user));
   const adv = await readAdv(env, user.id);
-  return deps.json({ ok: true, listings, wants, bids,
+  return deps.json({ ok: true, listings, wants, bids, offersReceived, offersSent,
     me: { username: user.username, balance: round2(adv.balance),
       testAccount: deps.isTestUnlimited(user.username) }, now: deps.now() });
 }
@@ -417,6 +624,7 @@ export async function cancelListingFor(env, deps, user, id) {
     .bind(id).run();
   if (!claim.meta || !claim.meta.changes) return fail("This listing can't be cancelled now.", 409);
   await processListing(env, deps, { ...row, status: "cancelling" });
+  await voidOpenOffers(env, deps, id);
   return ok({});
 }
 export async function buyListingFor(env, deps, user, id) {
@@ -438,6 +646,7 @@ export async function buyListingFor(env, deps, user, id) {
   if (fresh.status === "open") return fail("Your balance changed — the purchase didn't go through.", 402);
   if (fresh.status !== "sold") return ok({pending: true,
     message: "Purchase is settling — your card will land in a moment." });
+  await voidOpenOffers(env, deps, id);
   return ok({listing: publicListing(deps, fresh, user),
     paid: row.price, tax: marketProceeds(row.price).tax });
 }
@@ -558,6 +767,149 @@ export async function fulfillWantFor(env, deps, user, id, body) {
 }
 
 
+export async function createOfferFor(env, deps, user, listingId, body) {
+  if (!body) return fail("Invalid request.");
+  if (await deps.limited(env, "mkt-offer:" + user.id, 60, 3600))
+    return fail("Too many offers this hour — slow down.", 429);
+  const row = await env.DB.prepare("SELECT * FROM market_listings WHERE id = ?1").bind(listingId).first();
+  if (!row || row.kind !== "sale") return fail("Listing not found.", 404);
+  if (row.seller_id === user.id) return fail("You can't make an offer on your own listing.", 409);
+  if (row.status !== "open" || row.expires_at <= deps.now())
+    return fail("That listing is no longer available.", 409);
+  const check = validateOffer(body.amount, row.price, row.value);
+  if (check.error) return fail(check.error, 422);
+  const dupe = await env.DB.prepare(
+    `SELECT id FROM market_offers WHERE listing_id = ?1 AND buyer_id = ?2
+     AND status IN ('pending','open','accepting')`).bind(listingId, user.id).first();
+  if (dupe) return fail("You already have an open offer on this listing — cancel it first to change it.", 409);
+  if ((await activeCount(env, user.id)) >= MARKET_MAX_ACTIVE)
+    return fail(`You already have ${MARKET_MAX_ACTIVE} open listings/wants/offers. Close some first.`, 409);
+  const adv = await readAdv(env, user.id);
+  if (round2(adv.balance) < check.amount)
+    return fail(`Not enough Adventure cash to escrow that offer — you have $${round2(adv.balance).toFixed(2)}.`, 402);
+  const id = deps.randomToken(9), t = deps.now();
+  await env.DB.prepare(`INSERT INTO market_offers (id, listing_id, source, card, card_id,
+      set_id, ask, value, buyer_id, buyer_name, seller_id, seller_name, amount, status,
+      created_at, expires_at)
+      VALUES (?1, ?2, 'listing', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'pending', ?13, ?14)`)
+    .bind(id, listingId, row.card, row.card_id, row.set_id, row.price, row.value,
+      user.id, user.username, row.seller_id, row.seller_name,
+      check.amount, t, marketExpiry("offer", t)).run();
+  const offer = await env.DB.prepare("SELECT * FROM market_offers WHERE id = ?1").bind(id).first();
+  await processOffer(env, deps, offer);
+  const fresh = await env.DB.prepare(OFFER_JOIN + " WHERE o.id = ?1").bind(id).first();
+  if (fresh.status === "rejected")
+    return fail("Your balance changed — the offer didn't go through.", 402);
+  if (fresh.status === "void")
+    return fail("That listing just left the board — your escrow was refunded.", 409);
+  return ok({ offer: publicOffer(deps, fresh, user) });
+}
+/* Request to buy straight from a chat big-hit announcement: the card is
+   still in the owner's binder (not listed). Buyer escrows their price;
+   owner gets a pop-up (client polls /offers/pending) + MY PAGE entry to
+   accept/decline within 24h. Chat-bot announcements have no owner
+   account (user_id NULL) and can't be bought. */
+export async function createChatOfferFor(env, deps, user, body) {
+  if (!body) return fail("Invalid request.");
+  if (await deps.limited(env, "mkt-offer:" + user.id, 60, 3600))
+    return fail("Too many offers this hour — slow down.", 429);
+  const chatId = Number(body.chatId);
+  if (!Number.isInteger(chatId) || chatId <= 0) return fail("Pick a big-hit announcement.");
+  let msg = null;
+  try {
+    msg = await env.DB.prepare(
+      "SELECT id, kind, user_id, username, meta FROM chat WHERE id = ?1").bind(chatId).first();
+  } catch { msg = null; }
+  if (!msg || msg.kind !== "hit") return fail("That announcement is gone.", 404);
+  if (!msg.user_id) return fail("That pull isn't from a registered trainer — nothing to buy.", 422);
+  if (msg.user_id === user.id) return fail("That's your own pull.", 409);
+  let meta = {};
+  try { meta = JSON.parse(msg.meta || "{}"); } catch { meta = {}; }
+  const adv = await readAdv(env, msg.user_id);
+  const held = adv.cards.find((c) => meta.uid && c.uid === meta.uid) ||
+    adv.cards.find((c) => meta.cardId && c.id === meta.cardId &&
+      (c.finish || "normal") === (meta.finish || "normal") &&
+      !!c.firstEdition === !!meta.firstEdition) ||
+    adv.cards.find((c) => c.name === meta.card);
+  if (!held) return fail(`${msg.username} no longer holds that card — it may have been sold or listed.`, 409);
+  const card = cleanMarketCard(held);
+  if (!card) return fail("That card can't be traded on the market.", 422);
+  const set = setOf(deps, card.setId);
+  if (!set || set.serie === "tcgp") return fail("That card can't be traded on the market.", 422);
+  const value = round2(deps.cardValue(card));
+  const check = validateOffer(body.amount, null, value);
+  if (check.error) return fail(check.error, 422);
+  const dupe = await env.DB.prepare(
+    `SELECT id FROM market_offers WHERE buyer_id = ?1 AND seller_id = ?2 AND card_id = ?3
+     AND status IN ('pending','open','accepting')`).bind(user.id, msg.user_id, card.id).first();
+  if (dupe) return fail("You already have an open offer on that card — cancel it first to change it.", 409);
+  if ((await activeCount(env, user.id)) >= MARKET_MAX_ACTIVE)
+    return fail(`You already have ${MARKET_MAX_ACTIVE} open listings/wants/offers. Close some first.`, 409);
+  const buyerAdv = await readAdv(env, user.id);
+  if (round2(buyerAdv.balance) < check.amount)
+    return fail(`Not enough Adventure cash to escrow that offer — you have $${round2(buyerAdv.balance).toFixed(2)}.`, 402);
+  const id = deps.randomToken(9), t = deps.now();
+  await env.DB.prepare(`INSERT INTO market_offers (id, listing_id, source, chat_id, card,
+      card_id, set_id, ask, value, buyer_id, buyer_name, seller_id, seller_name, amount,
+      status, created_at, expires_at)
+      VALUES (?1, NULL, 'chat', ?2, ?3, ?4, ?5, NULL, ?6, ?7, ?8, ?9, ?10, ?11, 'pending', ?12, ?13)`)
+    .bind(id, chatId, JSON.stringify(card), card.id, card.setId, value,
+      user.id, user.username, msg.user_id, msg.username,
+      check.amount, t, marketExpiry("offer", t)).run();
+  const offer = await env.DB.prepare("SELECT * FROM market_offers WHERE id = ?1").bind(id).first();
+  await processOffer(env, deps, offer);
+  const fresh = await env.DB.prepare(OFFER_JOIN + " WHERE o.id = ?1").bind(id).first();
+  if (fresh.status === "rejected")
+    return fail("Your balance changed — the offer didn't go through.", 402);
+  if (fresh.status === "void")
+    return fail("That card just left their binder — your escrow was refunded.", 409);
+  return ok({ offer: publicOffer(deps, fresh, user) });
+}
+export async function acceptOfferFor(env, deps, user, id) {
+  const row = await env.DB.prepare("SELECT * FROM market_offers WHERE id = ?1").bind(id).first();
+  if (!row) return fail("Offer not found.", 404);
+  if (row.seller_id !== user.id) return fail("Only the seller can accept this offer.", 403);
+  if (row.status !== "open" || row.expires_at <= deps.now())
+    return fail("That offer is no longer open.", 409);
+  if (!row.listing_id) {
+    const adv = await readAdv(env, row.seller_id);
+    const held = findOfferCard(adv, row);
+    if (held && adv.favs && adv.favs[held.id])
+      return fail("That card is locked ♥ — unlock it in the Binder, then accept.", 409);
+  }
+  const claim = await env.DB.prepare(
+    "UPDATE market_offers SET status = 'accepting' WHERE id = ?1 AND status = 'open' AND expires_at > ?2")
+    .bind(id, deps.now()).run();
+  if (!claim.meta || !claim.meta.changes) return fail("That offer is no longer open.", 409);
+  await processOffer(env, deps, { ...row, status: "accepting" });
+  const fresh = await env.DB.prepare(OFFER_JOIN + " WHERE o.id = ?1").bind(id).first();
+  if (fresh.status === "void")
+    return fail("The card was no longer available — the buyer's escrow was refunded.", 409);
+  if (fresh.status !== "accepted") return ok({ pending: true,
+    message: "Offer is settling — payment lands in a moment." });
+  return ok({ offer: publicOffer(deps, fresh, user),
+    received: marketProceeds(row.amount).proceeds, tax: marketProceeds(row.amount).tax });
+}
+async function closeOfferFor(env, deps, user, id, who, closeStatus) {
+  const row = await env.DB.prepare("SELECT * FROM market_offers WHERE id = ?1").bind(id).first();
+  if (!row) return fail("Offer not found.", 404);
+  if (who === "seller" && row.seller_id !== user.id)
+    return fail("Only the seller can decline this offer.", 403);
+  if (who === "buyer" && row.buyer_id !== user.id)
+    return fail("Only the buyer can cancel this offer.", 403);
+  if (row.status !== "open") return fail("That offer is no longer open.", 409);
+  const claim = await env.DB.prepare(
+    "UPDATE market_offers SET status = 'refunding', close_status = ?2 WHERE id = ?1 AND status = 'open'")
+    .bind(id, closeStatus).run();
+  if (!claim.meta || !claim.meta.changes) return fail("That offer is no longer open.", 409);
+  await processOffer(env, deps, { ...row, status: "refunding", close_status: closeStatus });
+  return ok({});
+}
+export const declineOfferFor = (env, deps, user, id) =>
+  closeOfferFor(env, deps, user, id, "seller", "declined");
+export const cancelOfferFor = (env, deps, user, id) =>
+  closeOfferFor(env, deps, user, id, "buyer", "cancelled");
+
 /* HTTP wrappers: auth + body parsing, then the core op. */
 async function createListing(request, env, deps) {
   const { user, error } = await trader(request, env, deps);
@@ -595,6 +947,32 @@ async function fulfillWant(request, env, deps, id) {
   return wrap(deps, await fulfillWantFor(env, deps, user, id, await deps.readJSON(request)));
 }
 
+async function pendingOffers(request, env, deps) {
+  const { user, error } = await trader(request, env, deps);
+  if (error) return error;
+  const offers = (await env.DB.prepare(
+    OFFER_JOIN + " WHERE o.seller_id = ?1 AND o.status = 'open' AND o.expires_at > ?2 ORDER BY o.created_at ASC LIMIT 20")
+    .bind(user.id, deps.now()).all()).results.map((r) => publicOffer(deps, r, user));
+  return deps.json({ ok: true, offers, now: deps.now() });
+}
+async function createChatOffer(request, env, deps) {
+  const { user, error } = await trader(request, env, deps);
+  if (error) return error;
+  return wrap(deps, await createChatOfferFor(env, deps, user, await deps.readJSON(request)));
+}
+async function createOffer(request, env, deps, id) {
+  const { user, error } = await trader(request, env, deps);
+  if (error) return error;
+  return wrap(deps, await createOfferFor(env, deps, user, id, await deps.readJSON(request)));
+}
+async function offerAction(request, env, deps, id, action) {
+  const { user, error } = await trader(request, env, deps);
+  if (error) return error;
+  const fn = action === "accept" ? acceptOfferFor
+    : action === "decline" ? declineOfferFor : cancelOfferFor;
+  return wrap(deps, await fn(env, deps, user, id));
+}
+
 export async function marketApi(request, env, deps) {
   await ensureMarketTables(env);
   try { await marketSweep(env, deps); } catch (e) { console.error("market sweep", e && e.message); }
@@ -607,14 +985,19 @@ export async function marketApi(request, env, deps) {
     return browse(request, env, deps, url);
   }
   if (p === "/api/market/mine" && m === "GET") return mine(request, env, deps);
+  if (p === "/api/market/offers/pending" && m === "GET") return pendingOffers(request, env, deps);
+  if (p === "/api/market/chat-offers" && m === "POST") return createChatOffer(request, env, deps);
   if (p === "/api/market/listings" && m === "POST") return createListing(request, env, deps);
   if (p === "/api/market/wants" && m === "POST") return createWant(request, env, deps);
-  const lm = p.match(/^\/api\/market\/listings\/([a-f0-9]{18})\/(cancel|buy|bid)$/);
+  const lm = p.match(/^\/api\/market\/listings\/([a-f0-9]{18})\/(cancel|buy|bid|offer)$/);
   if (lm && m === "POST") {
     if (lm[2] === "cancel") return cancelListing(request, env, deps, lm[1]);
     if (lm[2] === "buy") return buyListing(request, env, deps, lm[1]);
+    if (lm[2] === "offer") return createOffer(request, env, deps, lm[1]);
     return bidListing(request, env, deps, lm[1]);
   }
+  const om = p.match(/^\/api\/market\/offers\/([a-f0-9]{18})\/(accept|decline|cancel)$/);
+  if (om && m === "POST") return offerAction(request, env, deps, om[1], om[2]);
   const wm = p.match(/^\/api\/market\/wants\/([a-f0-9]{18})\/(cancel|fulfill)$/);
   if (wm && m === "POST") {
     if (wm[2] === "cancel") return cancelWant(request, env, deps, wm[1]);

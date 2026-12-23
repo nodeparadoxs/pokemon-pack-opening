@@ -166,8 +166,7 @@ async function openPack() {
 
 function qualifies(pull) {
   if (!pull) return false;
-  const v = pull.price || 0;
-  return v >= 20 || HIT_RARITY_TIER.test(pull.rarity);
+  return (pull.price || 0) >= 50; // same $50+ bar as player hit announcements
 }
 
 async function postChat(env, kind, bot, text, meta) {
@@ -190,7 +189,8 @@ export async function runBots(env, opts = {}) {
   if (!opts.force && Math.random() > runChance) return { posted: false, reason: "quiet" };
   const bots = (await env.DB.prepare("SELECT id, username, main_badge FROM bots").all()).results;
   if (!bots.length) return { posted: false, reason: "nobots" };
-  const packs = 1 + (Math.random() < 0.5 ? 1 : 0) + (Math.random() < 0.2 ? 1 : 0);
+  // $50+ hits are rarer, so sample a few more packs per post attempt
+  const packs = 3 + Math.floor(Math.random() * 4);
   for (let i = 0; i < packs; i++) {
     let pull = null;
     try { pull = await openPack(); } catch { pull = null; }

@@ -147,3 +147,8 @@ h2{font-weight:700}
 .acct-name{max-width:none}
 @media (max-width:420px){.account-btn{font-size:.8rem;height:40px;padding:0 .65rem 0 .3rem;gap:.35rem}.account-btn .acct-avatar{width:28px;height:28px}.brand h1{font-size:1rem}}
 @media (max-width:350px){.account-btn .acct-avatar.guest{display:none}}
+
+.chat-request-buy{display:inline-block;margin-left:.5rem;padding:.18rem .6rem;border-radius:999px;
+  border:1px solid #8a6400;background:linear-gradient(180deg,#ffe9a8,#f5b301);color:#3a2a00;
+  font-size:.72rem;font-weight:900;letter-spacing:.03em;cursor:pointer;vertical-align:middle}
+.chat-request-buy:active{transform:translateY(1px)}

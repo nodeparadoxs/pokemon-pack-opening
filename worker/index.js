@@ -231,9 +231,12 @@ async function chatList(request, env) {
   const url = new URL(request.url);
   const after = Math.max(0, parseInt(url.searchParams.get("after") || "0", 10) || 0);
   const rows = after
-    ? (await env.DB.prepare("SELECT id, kind, username, text, meta, created_at, (SELECT p.main_badge FROM profiles p WHERE p.user_id = chat.user_id) AS badge FROM chat WHERE id > ?1 ORDER BY id ASC LIMIT 60").bind(after).all()).results
-    : (await env.DB.prepare("SELECT id, kind, username, text, meta, created_at, (SELECT p.main_badge FROM profiles p WHERE p.user_id = chat.user_id) AS badge FROM chat ORDER BY id DESC LIMIT 40").all()).results.reverse();
-  return json({ messages: rows.map((r) => ({ id: r.id, kind: r.kind, user: r.username, text: r.text, meta: r.meta ? JSON.parse(r.meta) : null, at: r.created_at, badge: r.badge || botBadge(r) })), now: now() });
+    ? (await env.DB.prepare("SELECT id, kind, user_id, username, text, meta, created_at, (SELECT p.main_badge FROM profiles p WHERE p.user_id = chat.user_id) AS badge FROM chat WHERE id > ?1 ORDER BY id ASC LIMIT 60").bind(after).all()).results
+    : (await env.DB.prepare("SELECT id, kind, user_id, username, text, meta, created_at, (SELECT p.main_badge FROM profiles p WHERE p.user_id = chat.user_id) AS badge FROM chat ORDER BY id DESC LIMIT 40").all()).results.reverse();
+  return json({ messages: rows.map((r) => ({ id: r.id, kind: r.kind, user: r.username, text: r.text,
+    meta: r.meta ? JSON.parse(r.meta) : null, at: r.created_at, badge: r.badge || botBadge(r),
+    // request-to-buy only on a registered trainer's pull (chat bots have no binder)
+    requestable: r.kind === "hit" && !!r.user_id })), now: now() });
 }
 async function insertChat(env, kind, user, text, meta) {
   const row = await env.DB.prepare("INSERT INTO chat (kind, user_id, username, text, meta, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id")
@@ -259,7 +262,7 @@ async function chatPost(request, env, user) {
   const id = await insertChat(env, "chat", user, text, null);
   return json({ ok: true, id, text, filtered: flagged });
 }
-const HIT_RARITY = /illustration|hyper|secret|special|crown|star|rainbow|gold|shiny|ultra|full art|black white|mega attack|amazing|radiant|lv\.x|prime|legend/i;
+const HIT_MIN_VALUE = 50; // global chat announces $50+ Adventure pulls only
 const IMG_OK = /^https:\/\/(assets\.tcgdex\.net|tcgplayer-cdn\.tcgplayer\.com|images\.pokemontcg\.io)\//;
 async function hitPost(request, env, user) {
   const body = await readJSON(request);
@@ -269,14 +272,19 @@ async function hitPost(request, env, user) {
   if (!card || !set) return err("Missing card.");
   if (!user) return err("Only registered players post hit announcements.", 401);
   if (body.mode !== "adventure") return err("Only Adventure pulls are announced in chat.");
-  if (!(price >= 20 || HIT_RARITY.test(rarity))) return err("Only big hits are announced.");
+  if (!(price >= HIT_MIN_VALUE)) return err("Only $50+ hits are announced in chat.");
   const who = user ? "u:" + user.id : "ip:" + await sha256(ipOf(request));
   if (await limited(env, "hit-burst:" + who, 1, 4) || await limited(env, "hit-hour:" + who, 60, 3600)) return err("Too many announcements.", 429);
   const name = user ? user.username : "A guest trainer";
   const c = maskProfanity(card).text, s = maskProfanity(set).text;
   const text = name + " pulled " + c + (rarity ? " (" + rarity + ")" : "") + " from " + s + (price > 0 ? " — $" + price.toFixed(2) : "") + "!";
   const image = typeof body.image === "string" && IMG_OK.test(body.image) && body.image.length < 300 ? body.image : null;
-  const id = await insertChat(env, "hit", user, text, { card: c, set: s, rarity, price, image, guest: !user });
+  // card identity so chat viewers can request to buy this exact pull
+  const cardId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/.test(body.cardId || "") ? body.cardId : null;
+  const uid = typeof body.uid === "string" && body.uid.length <= 80 ? body.uid : null;
+  const finish = ["normal", "holo", "reverse"].includes(body.finish) ? body.finish : "normal";
+  const id = await insertChat(env, "hit", user, text, { card: c, set: s, rarity, price, image,
+    guest: !user, cardId, uid, finish, firstEdition: !!body.firstEdition });
   return json({ ok: true, id });
 }
 
