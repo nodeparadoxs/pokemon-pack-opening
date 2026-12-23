@@ -147,13 +147,14 @@ test("menu toggles show state and flip real state (sound + fast open)", () => {
   assert.match(app, /localStorage\.setItem\(LS_SOUND/);
 });
 
-test("main badge is visible in header and equip claims before setting main", () => {
-  assert.match(html, /id="main-badge-chip"/);
-  assert.match(app, /getElementById\("main-badge-chip"\)/);
-  assert.match(app, /chip\.innerHTML = id \? badgeHTML\(id, "mini"\)/);
-  assert.match(app, /mbc\.addEventListener\("click", \(\) => switchView\("binder"\)\)/);
+test("main badge is the header avatar and equip claims before setting main", () => {
+  assert.match(html, /id="avatar-btn"/);
+  assert.doesNotMatch(html, /main-badge-chip/);
+  assert.match(app, /function renderAvatar/);
+  assert.match(app, /badgeArt\(set\)/);
+  assert.match(app, /avatar-btn.*switchView\("binder"\)/s);
   // equip: re-claim (server badge row) before setMainBadge, real result toasted
   const equip = app.slice(app.indexOf("[data-main-badge]"));
   assert.ok(equip.indexOf("await Cloud.badgeEarned") < equip.indexOf("await Cloud.setMainBadge"));
-  assert.match(equip, /Main badge: /);
+  assert.match(equip, /Avatar badge: /);
 });

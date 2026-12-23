@@ -14,7 +14,7 @@
 <link rel="stylesheet" href="styles.css?v=20261219-mystic2">
 <link rel="stylesheet" href="game.css?v=20261223-realpacks">
 <link rel="stylesheet" href="cloud.css?v=20261219-mystic2">
-<link rel="stylesheet" href="mystic.css?v=20261223-monetize">
+<link rel="stylesheet" href="mystic.css?v=20261223-arcade-monetize">
 </head>
 <body>
 <header class="topbar">
@@ -31,11 +31,14 @@
     <button class="tab" data-view="adventure" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13 13l-4.5 2.5L11 11l4.5-2.5z"/></svg><span>Adventure</span><span class="tab-dot" id="spin-dot" hidden></span></button>
     <button class="tab" data-view="binder" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h13a1 1 0 0 1 1 1v17H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1z"/><path d="M4 19a2 2 0 0 1 2-2h13"/></svg><span>Binder</span></button>
     <button class="tab" data-view="leaderboard" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 5H4a3 3 0 0 0 3 4M17 5h3a3 3 0 0 1-3 4M12 14v3M8.5 20h7M12 17l-1.8 3h3.6L12 17z"/></svg><span class="tl-full">Leaderboard</span><span class="tl-short">Ranks</span></button>
+    <button class="tab" data-view="arcade" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h4M8 10v4M15 13h.01M18 11h.01M17.3 5H6.7a4.7 4.7 0 0 0-4.6 5.6l1.2 6A2.5 2.5 0 0 0 5.8 18.6c.7 0 1.3-.3 1.8-.8L9 16h6l1.4 1.8c.5.5 1.1.8 1.8.8a2.5 2.5 0 0 0 2.5-2l1.2-6A4.7 4.7 0 0 0 17.3 5z"/></svg><span>Arcade</span></button>
     <button class="tab" data-view="market" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16l-1.5 12h-13L4 7z"/><path d="M8 7a4 4 0 0 1 8 0"/></svg><span>Market</span></button>
     <button class="tab" data-view="boosters" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 8h16M4 16h16"/></svg><span>Boosters</span></button>
     <button class="tab" data-view="showcase" role="tab"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8L12 3z"/></svg><span>Showcase</span></button>
   </nav>
-  <button class="main-badge-chip" id="main-badge-chip" type="button" hidden></button>
+  <button class="header-icon-btn" id="header-arcade" type="button" aria-label="Arcade — daily mini-games" title="Arcade">🕹️</button>
+  <button class="header-icon-btn" id="header-market" type="button" aria-label="Free Market" title="Free Market">$</button>
+  <button class="avatar-btn" id="avatar-btn" type="button" aria-label="Your badge avatar — tap to change in Binder" title="Badge avatar"><span class="avatar-fallback" aria-hidden="true">●</span></button>
   <div class="stats-chip" id="stats-chip" title="Your free-play collection">0 packs · $0</div>
   <button class="account-btn" id="account-btn" type="button" hidden aria-label="Sign in or create an account"><span class="acct-avatar guest" aria-hidden="true">👤</span><span class="acct-name">Sign in / Register</span></button>
   <button class="sound-toggle" id="sound-toggle" type="button" aria-pressed="true" aria-label="Sound on — tap to mute" title="Sound &amp; haptics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12"/><path class="slash" d="M17 9l4 6M21 9l-4 6"/></svg></button>
@@ -246,6 +249,15 @@
     <div id="battle-root"><div class="empty-state">Loading battle…</div></div>
   </section>
 
+  <!-- ARCADE VIEW (daily mini-games, reset midnight ET) -->
+  <section id="view-arcade" class="view">
+    <div class="section-head big">
+      <h2>🕹️ Arcade</h2>
+      <span>Daily Pokémon mini-games — fresh puzzles every midnight ET.</span>
+    </div>
+    <div id="arcade-root"><div class="empty-state">Loading the Arcade…</div></div>
+  </section>
+
   <!-- FREE MARKET VIEW (player trading: for sale / wanted / auction) -->
   <section id="view-market" class="view">
     <div class="section-head big">
@@ -383,6 +395,7 @@
   <div class="sheet-handle" aria-hidden="true"></div>
   <div class="sheet-head"><h3>More</h3><button class="sheet-x" id="more-sheet-x" type="button" aria-label="Close menu">✕</button></div>
   <div class="sheet-body more-list">
+    <button type="button" data-more-view="arcade">🕹️ Arcade</button>
     <button type="button" data-more-view="market">Free Market</button>
     <button type="button" data-more-view="boosters">All Boosters</button>
     <button type="button" data-more-view="showcase">Showcase</button>
@@ -398,11 +411,13 @@
 <script type="module" src="shared/battle.js?v=20261221-pad2"></script>
 <script type="module" src="shared/market.js?v=20261223-pricing"></script>
 <script type="module" src="shared/monetize.js?v=20261223-monetize"></script>
-<script src="app.js?v=20261223-monetize"></script>
+<script src="app.js?v=20261223-arcade-monetize"></script>
 <script src="game.js?v=20261219-mystic2"></script>
 <script src="cloud.js?v=20261223-market1"></script>
 <script src="battle.js?v=20261221-pad2"></script>
 <script src="market.js?v=20261223-market2"></script>
+<script type="module" src="shared/arcade.js?v=20261223-arcade"></script>
+<script type="module" src="arcade.js?v=20261223-arcade"></script>
 </body>
 </html>
 

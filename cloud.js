@@ -6,7 +6,7 @@
    input can't inject markup. */
 "use strict";
 const Cloud = (() => {
-  const SAVE_KEYS = ["ppo-collection-v1", "ppo-adventure-v1", "ppo-player-v1", "ppo-ui-v1", "ppo-base-variant", "ppo-sound-v1", "ppo-badges-v1"];
+  const SAVE_KEYS = ["ppo-collection-v1", "ppo-adventure-v1", "ppo-player-v1", "ppo-ui-v1", "ppo-base-variant", "ppo-sound-v1", "ppo-badges-v1", "ppo-arcade-v1"];
   const META_KEY = "ppo-cloud-v1";
   const CHAT_UI_KEY = "ppo-chat-ui-v1";
   /* Chat disabled Dec 19 (Michael: declutter, match Mystic). Backend
@@ -287,8 +287,7 @@ const Cloud = (() => {
       b.append(el("div", "am-avatar", user.username.slice(0, 1).toUpperCase()), t,
         el("p", "am-text", "Signed in. Your binder, Adventure run, quests and settings sync automatically."),
         el("p", "am-sub", m.syncedAt ? "Last cloud save: " + new Date(m.syncedAt).toLocaleString() : "Not saved yet"));
-      b.append(badgeProfileBox());
-      if (window.PPOBadges) window.PPOBadges.render();
+      // Badge shelf lives on the Binder page only (equipped badge = avatar).
       const row = el("div", "am-row");
       const s = el("button", "btn", "Save now"); s.onclick = async () => { await uploadSave(true); closeModal(); toastMsg("Saved to the cloud ✓"); };
       const o = el("button", "btn secondary", "Sign out");
@@ -354,6 +353,7 @@ const Cloud = (() => {
     }
     const cta = q("#cloud-cta");
     if (cta) cta.hidden = !enabled || !!user;
+    if (window.PPOAvatar) window.PPOAvatar.render();
   }
 
   /* ---------- chat ---------- */
@@ -577,8 +577,6 @@ const Cloud = (() => {
     b.onclick = () => { closeModal(); if (window.PPOLogin) window.PPOLogin.open(); };
     return b;
   }
-  // profile: full badge collection + main badge picker (rendered by app.js)
-  function badgeProfileBox() { const d = el("div", "badge-shelf profile-badges"); d.id = "profile-badges"; return d; }
 
   /* After a Free Market trade the server save is newer than this device:
      pull it down and rehydrate app state so a later autosave can't

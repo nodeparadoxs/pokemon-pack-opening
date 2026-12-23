@@ -2227,17 +2227,31 @@ function badgeHTML(setId, cls = "") {
 }
 function mainBadgeId() { return badges.main && badges.earned[badges.main] ? badges.main : (Object.keys(badges.earned)[0] || null); }
 function renderBadgeShelf() {
-  for (const box of [document.getElementById("badge-shelf"), document.getElementById("profile-badges")]) renderBadgeBox(box);
-  const chip = document.getElementById("main-badge-chip");
-  if (chip) {
-    const id = mainBadgeId();
-    chip.hidden = !id;
-    chip.innerHTML = id ? badgeHTML(id, "mini") : "";
-    const set = id && SETS.find((s) => s.id === id);
-    chip.title = set ? `Main badge: ${set.name} set complete — tap to change` : "";
-    chip.setAttribute("aria-label", chip.title);
-  }
+  // Badge shelf lives on the Binder page only; the equipped badge is the
+  // header avatar (plus leaderboard identity).
+  renderBadgeBox(document.getElementById("badge-shelf"));
+  renderAvatar();
 }
+function renderAvatar() {
+  const btn = document.getElementById("avatar-btn");
+  if (!btn) return;
+  const id = mainBadgeId();
+  const set = id && SETS.find((s) => s.id === id);
+  const art = set ? badgeArt(set) : null;
+  const user = (typeof Cloud !== "undefined" && Cloud.user) || null;
+  if (art) {
+    btn.innerHTML = `<img src="${esc(art)}" alt="" onerror="this.remove()">`;
+    btn.title = `Avatar: ${set.name} badge — tap to change in Binder`;
+  } else if (user) {
+    btn.innerHTML = `<span class="avatar-fallback" aria-hidden="true">${esc(user.username.slice(0, 1).toUpperCase())}</span>`;
+    btn.title = "Complete a set to earn a badge avatar — tap for Binder";
+  } else {
+    btn.innerHTML = `<span class="avatar-fallback ball-fallback" aria-hidden="true"></span>`;
+    btn.title = "Complete a set to earn a badge avatar — tap for Binder";
+  }
+  btn.setAttribute("aria-label", btn.title);
+}
+window.PPOAvatar = { render: renderAvatar };
 window.PPOBadges = { html: badgeHTML, render: renderBadgeShelf,
   // merge server badges for a registered player (server is the source of truth for earned badges + main choice)
   merge(srv) {
@@ -2261,7 +2275,7 @@ function renderBadgeBox(box) {
   const main = mainBadgeId();
   box.innerHTML = `<div class="section-head"><h3>Set badges</h3><span>${ids.length} earned · pull every card in a set to earn its badge</span></div>` +
     (ids.length ? `<div class="badge-grid">${ids.map((id) => `<button type="button" class="badge-pick${id === main ? " main" : ""}" data-main-badge="${esc(id)}" aria-pressed="${id === main}" title="${id === main ? "Your main badge" : "Make this your main badge"}">${badgeHTML(id)}${id === main ? '<span class="badge-main-tag">MAIN</span>' : ""}</button>`).join("")}</div>
-      <p class="hint">Tap a badge to make it your main badge — it shows next to your name on the leaderboard.</p>`
+      <p class="hint">Tap a badge to wear it as your avatar — it shows in the header and next to your name on the leaderboard.</p>`
     : `<p class="muted">No badges yet. Complete a set in the Binder to earn one.</p>`);
   box.querySelectorAll("[data-main-badge]").forEach((b) => b.addEventListener("click", async () => {
     const id = b.dataset.mainBadge;
@@ -2274,7 +2288,7 @@ function renderBadgeBox(box) {
       const r = await Cloud.setMainBadge(id).catch(() => null);
       if (!r || r.ok === false) { toast("Badge saved on this device — sign-in sync didn't confirm, try again."); return; }
     }
-    toast(`🏅 Main badge: ${set ? set.name : id} — shows in the header and next to your name.`);
+    toast(`🏅 Avatar badge: ${set ? set.name : id} — now your header avatar.`);
   }));
 }
 
@@ -3440,6 +3454,7 @@ function switchView(name, opts = {}) {
   if (name === "boosters") renderBoosters();
   if (name === "battle" && typeof renderBattle === "function") renderBattle();
   if (name === "market" && typeof fmEnterMarket === "function") fmEnterMarket();
+  if (name === "arcade" && typeof renderArcade === "function") renderArcade();
   if (name === "binder") renderBinder();
   if (name === "adventure") {
     // arriving at the shop starts fresh — an old search from last time hid most packs
@@ -3926,6 +3941,13 @@ function initMysticChrome() {
   if (bd) bd.addEventListener("click", closeSheets);
   const px = $("#pack-sheet-x"); if (px) px.addEventListener("click", closeSheets);
   const mx = $("#more-sheet-x"); if (mx) mx.addEventListener("click", closeSheets);
+  const ha = $("#header-arcade"); if (ha) ha.addEventListener("click", () => switchView("arcade"));
+  const hm = $("#header-market"); if (hm) hm.addEventListener("click", () => switchView("market"));
+  const av = $("#avatar-btn"); if (av) av.addEventListener("click", () => {
+    switchView("binder");
+    const shelf = document.getElementById("badge-shelf");
+    if (shelf) setTimeout(() => shelf.scrollIntoView({ behavior: REDUCED_MOTION ? "auto" : "smooth", block: "start" }), 60);
+  });
   const more = $("#tab-more");
   if (more) more.addEventListener("click", () => openSheet("#more-sheet"));
   const sm = $("#stage-more");

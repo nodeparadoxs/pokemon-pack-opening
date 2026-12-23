@@ -597,6 +597,7 @@ const Game = (() => {
   }
 
   return { render, renderAchievementsTop, achSnapshot, onPack, onSell, onSpin, renderSummary, afterShowPack, charmArmed, betterPack, titleLine, levelInfo,
+           addXP: (n, why) => { gainXP(n, null, why); if (typeof saveAdventure === "function") saveAdventure(); render(); },
            addCharm: (n = 1) => { const s = S(); s.charms = Math.min(CHARM_CAP, (s.charms || 0) + n); render(); }, state: S, ensureQuests, evaluate, achievements: A, encounters: ENCOUNTERS, showEncounter, QUEST_TYPES };
 })();
 if (typeof window !== "undefined") window.Game = Game;
