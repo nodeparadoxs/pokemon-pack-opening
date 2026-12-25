@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { MONETIZE, cardSearchQuery, cardTcgplayerUrl, cardEbayUrl, affiliateActive } from "../shared/monetize.js";
+import { readFileSync } from "node:fs";
+import { MONETIZE, cardSearchQuery, cardTcgplayerUrl, cardEbayUrl, affiliateActive, buyLinksEnabled } from "../shared/monetize.js";
 
 const plain = { ...MONETIZE, tcgplayerAffiliateBase: "", ebayCampaignId: "" };
 
@@ -64,4 +65,47 @@ test("affiliate params are injected only when IDs are set", () => {
 test("missing card fields still produce a valid search", () => {
   assert.equal(cardSearchQuery({}, null), "");
   assert.doesNotThrow(() => new URL(cardTcgplayerUrl({ name: "Pikachu" }, null, {}, plain)));
+});
+
+test("Buy real card links are switched off by default; coffee is unaffected", () => {
+  assert.equal(MONETIZE.buyLinksEnabled, false);
+  assert.equal(buyLinksEnabled(), false);
+  assert.equal(buyLinksEnabled({ ...MONETIZE, buyLinksEnabled: true }), true);
+  // only a literal true turns them on
+  assert.equal(buyLinksEnabled({ ...MONETIZE, buyLinksEnabled: "true" }), false);
+  assert.equal(buyLinksEnabled({ ...MONETIZE, buyLinksEnabled: undefined }), false);
+  assert.equal(MONETIZE.buyMeACoffeeUrl, "https://buymeacoffee.com/knowlogic");
+});
+
+test("URL helpers still build card links while the links are hidden (ready to re-enable)", () => {
+  const card = { name: "Charizard", localId: "4" };
+  assert.equal(buyLinksEnabled(), false);
+  assert.equal(cardTcgplayerUrl(card, { name: "Base Set" }, {}, plain),
+    "https://www.tcgplayer.com/search/pokemon/product?q=Charizard%20Base%20Set%204&view=grid");
+  assert.equal(cardEbayUrl(card, { name: "Base Set" }, {}, plain),
+    "https://www.ebay.com/sch/i.html?_nkw=Charizard%20Base%20Set%204%20pokemon%20card");
+  const src = readFileSync(new URL("../shared/monetize.js", import.meta.url), "utf8");
+  assert.match(src, /buyLinksEnabled, affiliateActive/); // exposed to the browser as window.PPOMonetize.buyLinksEnabled
+});
+
+test("every Buy real card entry point goes through the flag, and coffee stays in the page", () => {
+  const app = readFileSync(new URL("../app.js", import.meta.url), "utf8");
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  // the single renderer bails out when the flag is off, before any markup is built
+  const fn = app.slice(app.indexOf("function buyLinksHTML("), app.indexOf("function initMonetize("));
+  assert.match(fn, /if \(!M\.buyLinksEnabled \|\| !M\.buyLinksEnabled\(\)\) return "";/);
+  assert.ok(fn.indexOf("buyLinksEnabled()") < fn.indexOf("buy-lbl"));
+  // every place that shows buy links uses that renderer (reveal, summary, best pulls, best hits, binder, showcase)
+  const calls = app.match(/\$\{buyLinksHTML\(/g) || [];
+  assert.equal(calls.length, 6);
+  assert.doesNotMatch(html, /buy-lbl|class="buy-link"/);
+  // footer affiliate disclosure only shows while buy links are enabled, and its empty wrapper is hidden otherwise
+  assert.match(app, /showDisclosure = M\.affiliateActive\(\) && !!\(M\.buyLinksEnabled && M\.buyLinksEnabled\(\)\)/);
+  assert.match(app, /wrap\.hidden = true/);
+  // Buy me a coffee: footer bubble above the disclaimer + More menu link, untouched
+  assert.match(html, /<a class="coffee-bubble" data-coffee href="https:\/\/buymeacoffee\.com\/knowlogic"[^>]*><span class="coffee-heart" aria-hidden="true">❤️<\/span> Buy me a coffee<\/a>/);
+  assert.match(html, /<a class="more-coffee" data-coffee href="https:\/\/buymeacoffee\.com\/knowlogic"[^>]*>☕ Buy me a coffee<\/a>/);
+  // main moved the coffee bubble above the SEO/FAQ block (176578a); it must still sit in the page, before that block
+  assert.ok(html.indexOf('class="coffee-bubble"') > 0);
+  assert.ok(html.indexOf('class="coffee-bubble"') < html.indexOf('<section class="seo-faq"'));
 });

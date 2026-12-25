@@ -1113,6 +1113,9 @@ async function pricePulls(pulls) {
 let audioCtx = null;
 const LS_SOUND = "ppo-sound-v1";
 let soundOn = (() => { try { return localStorage.getItem(LS_SOUND) !== "off"; } catch { return true; } })();
+// shared/sfx.js (realistic foil rip + card flip) reads the mute setting through this.
+window.ppoSoundOn = () => soundOn;
+const sfx = () => (typeof window !== "undefined" && window.PPOSfx) || null;
 function setSound(on) {
   soundOn = !!on;
   try { localStorage.setItem(LS_SOUND, soundOn ? "on" : "off"); } catch { /* ignore */ }
@@ -1596,6 +1599,7 @@ function showPack(set) {
         <div class="pack-body">${packHTML(set)}</div>
         <div class="pack-flap">${packHTML(set)}</div>
         <div class="tear-guide" id="tear-guide"></div>
+        <div class="tear-seam" id="tear-seam" aria-hidden="true"></div>
       </div>
     </div>`;
   const dailyLocked = promoVaultDailyLocked(set);
@@ -1690,57 +1694,125 @@ function updateStageBackdrop(set) {
   if (stage && art.image) stage.style.setProperty("--stage-art", `url("${sizedImage(art.image, "high")}")`);
 }
 let tearPending = null, tearFrame = 0;
+/* Finger travel -> visible tear. Early on the foil resists (the strip lags the
+   finger a little, like a real crimp holding), then it gives and catches up. */
+function tearEase(p) {
+  const x = Math.max(0, Math.min(1, p));
+  return x < 0.55 ? x * (0.62 + 0.5 * x) : 0.492 + (x - 0.55) * (1 - 0.492) / 0.45;
+}
 function applyTearFrame() {
   tearFrame = 0;
   const t = tearPending; if (!t) return;
   tearPending = null;
-  const e = 1 - Math.pow(1 - t.progress, 1.6); // eased: quick start, gentle pull
-  if (t.flap) t.flap.style.transform = `translate3d(${(t.dirX * e * 46).toFixed(1)}px, ${(-e * 34 + t.dirY * e * 20).toFixed(1)}px, 0) rotate(${(t.dirX * e * 14).toFixed(2)}deg)`;
+  const e = tearEase(t.progress);
+  const side = t.dirX < 0 ? -1 : 1;
+  if (t.flap) {
+    // the torn end of the strip lifts and curls away; the untorn end stays hinged
+    t.flap.style.transformOrigin = side > 0 ? "100% 13%" : "0% 13%";
+    t.flap.style.transform = `translate3d(${(side * e * 30).toFixed(1)}px, ${(-e * 26 + t.dirY * e * 14).toFixed(1)}px, 0) rotate(${(side * e * 11).toFixed(2)}deg) skewX(${(-side * e * 3).toFixed(2)}deg)`;
+  }
+  if (t.pack) {
+    // subtle flex of the wrapper as it's pulled
+    t.pack.style.setProperty("--tear-flex", (side * e * 2.2).toFixed(2) + "deg");
+    t.pack.style.setProperty("--tear-pull", (e * 3).toFixed(2) + "px");
+  }
+  if (t.seam) {
+    t.seam.style.transformOrigin = side > 0 ? "0% 50%" : "100% 50%";
+    t.seam.style.transform = `scaleX(${e.toFixed(3)})`;
+    t.seam.style.opacity = String(Math.min(1, e * 3));
+  }
   if (t.guide) {
     t.guide.style.transform = `rotate(${Math.max(-0.6, Math.min(0.6, t.angle)).toFixed(3)}rad)`;
     t.guide.style.opacity = String(0.85 - t.progress * 0.5);
   }
 }
 function attachTear(packEl) {
-  let dragging = false, last = null, dist = 0, dirX = 1, dirY = 0, lastTick = 0;
+  let dragging = false, last = null, dist = 0, dirX = 1, dirY = 0, lastTick = 0, moved = false;
+  let lastT = 0, speed = 0, startX = 0, startY = 0, pointerId = null;
   const flap = packEl.querySelector(".pack-flap");
   const guide = packEl.querySelector("#tear-guide");
-  const scene = $("#pack-scene");
+  const seam = packEl.querySelector("#tear-seam");
+  const resetStrip = () => {
+    flap.style.transition = "transform .38s cubic-bezier(.2,.9,.25,1.15)";
+    flap.style.transform = ""; flap.style.transformOrigin = "";
+    if (guide) { guide.style.transform = ""; guide.style.opacity = ""; }
+    if (seam) { seam.style.transition = "transform .3s ease, opacity .3s ease"; seam.style.transform = "scaleX(0)"; seam.style.opacity = "0"; }
+    packEl.style.setProperty("--tear-flex", "0deg");
+    packEl.style.setProperty("--tear-pull", "0px");
+    packEl.classList.remove("tearing");
+    setTimeout(() => { flap.style.transition = ""; if (seam) seam.style.transition = ""; }, 400);
+  };
   packEl.addEventListener("pointerdown", (e) => {
     if (!packState || packState.phase !== "sealed") return;
-    dragging = true; last = { x: e.clientX, y: e.clientY }; dist = 0; lastTick = 0;
-    packEl.setPointerCapture(e.pointerId);
-    packEl.classList.remove("untouched");
-    crinkle(0.3, 0.06); buzz(6);
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    dragging = true; moved = false; pointerId = e.pointerId;
+    last = { x: e.clientX, y: e.clientY }; startX = e.clientX; startY = e.clientY;
+    dist = 0; lastTick = 0; speed = 0; lastT = e.timeStamp || performance.now();
+    try { packEl.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    // keep the sealed wrapper intact until the finger actually moves, so a
+    // press or tap doesn't flash the split seam before the tear starts
+    packEl.classList.add("tearing");
+    flap.style.transition = "";
+    const S = sfx(); if (S) S.grab(); else crinkle(0.3, 0.06);
+    buzz(6);
   });
   packEl.addEventListener("pointermove", (e) => {
-    if (!dragging || !last) return;
+    if (!dragging || !last || (pointerId != null && e.pointerId !== pointerId)) return;
     const dx = e.clientX - last.x, dy = e.clientY - last.y;
     const step = Math.hypot(dx, dy);
-    if (step > 0) { dirX = dx / step; dirY = dy / step; }
+    // ignore tiny jitter so a tap stays a tap
+    if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 6) return;
+    moved = true;
+    packEl.classList.remove("untouched");
+    if (step > 0 && Math.abs(dx) > 0.5) { dirX = dx / step; dirY = dy / step; }
     dist += step; last = { x: e.clientX, y: e.clientY };
-    const width = packEl.getBoundingClientRect().width;
+    const now = e.timeStamp || performance.now();
+    const dt = Math.max(8, now - lastT); lastT = now;
+    const width = packEl.getBoundingClientRect().width || 300;
+    const inst = (step / dt) * 100 / width;          // pack-widths per 100 ms
+    speed += (Math.min(1.2, inst) - speed) * 0.35;     // smoothed, so the sound doesn't chatter
     const progress = Math.min(1, dist / (width * 0.95));
     const angle = Math.atan2(dirY, Math.abs(dirX) < 0.15 ? 0.15 * Math.sign(dirX || 1) : dirX);
+    const S = sfx();
+    if (S && progress > lastTick && !packEl.dataset.tearAudio) { packEl.dataset.tearAudio = "1"; S.dragStart(); }
+    if (S) S.dragMove(Math.min(1, speed / 0.9), progress);
     // write transforms once per frame (GPU-composited translate3d) instead of on every pointer event
-    tearPending = { flap, guide, dirX, dirY, progress, angle };
+    tearPending = { flap, guide, seam, pack: packEl, dirX, dirY, progress, angle };
     if (!tearFrame) tearFrame = requestAnimationFrame(applyTearFrame);
-    if (progress - lastTick > 0.07) { lastTick = progress; crinkle(0.35 + progress * 0.6); buzz(4); }
-    if (progress >= 0.72) { dragging = false; startRip(dirX, dirY); }
+    if (progress - lastTick > 0.07) { lastTick = progress; if (!S) crinkle(0.35 + progress * 0.6); buzz(4); }
+    if (progress >= 0.72) {
+      dragging = false;
+      delete packEl.dataset.tearAudio;
+      if (S) S.dragStop(0.05);
+      startRip(dirX, dirY, { fromDrag: progress });
+    }
   });
-  const end = () => {
-    if (!dragging) return;
+  const end = (e) => {
+    if (!dragging || (e && pointerId != null && e.pointerId !== pointerId)) return;
     dragging = false;
-    const width = packEl.getBoundingClientRect().width;
-    if (dist / (width * 0.95) >= 0.38) startRip(dirX, dirY);
-    else { flap.style.transition = "transform .3s ease"; flap.style.transform = ""; guide.style.transform = ""; setTimeout(() => { flap.style.transition = ""; }, 320); }
+    const S = sfx();
+    delete packEl.dataset.tearAudio;
+    if (S) S.dragStop(0.08);
+    const width = packEl.getBoundingClientRect().width || 300;
+    const progress = dist / (width * 0.95);
+    if (!moved) {
+      // a tap on the pack rips it, with the same multi-stage tear as the button
+      packEl.classList.remove("tearing");
+      startRip(1, -0.25);
+    } else if (progress >= 0.38) startRip(dirX, dirY, { fromDrag: progress });
+    else resetStrip();
+    pointerId = null;
   };
   packEl.addEventListener("pointerup", end);
-  packEl.addEventListener("pointercancel", end);
+  packEl.addEventListener("pointercancel", (e) => {
+    if (!dragging) return;
+    dragging = false; pointerId = null;
+    const S = sfx(); delete packEl.dataset.tearAudio; if (S) S.dragStop(0.08);
+    resetStrip();
+  });
   packEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); startRip(1, -0.25); } });
-  void scene;
 }
-async function startRip(dirX, dirY) {
+async function startRip(dirX, dirY, opts = {}) {
   if (!packState || packState.phase !== "sealed") return;
   const set = packState.set;
   const mode = packState.mode;
@@ -1770,13 +1842,38 @@ async function startRip(dirX, dirY) {
   const flap = packEl && packEl.querySelector(".pack-flap");
   $("#stage-actions").innerHTML = "";
   $("#stage-hint").textContent = "Ripping…";
-  crinkle(1, 0.28); setTimeout(() => crinkle(0.8, 0.2), 90); buzz([18, 30, 26]);
-  if (scene) { scene.classList.add("torn"); scene.classList.add("ripping"); }
-  if (flap) {
-    flap.style.transition = "transform .62s cubic-bezier(.22,.9,.3,1), opacity .5s .12s";
-    flap.style.transform = `translate3d(${dirX * 260}px, ${-190 + dirY * 120}px, 0) rotate(${dirX * 52}deg)`;
-    flap.style.opacity = "0";
+  const S = sfx();
+  const fromDrag = opts.fromDrag || 0;
+  if (S) S.rip(fromDrag); else { crinkle(1, 0.28); setTimeout(() => crinkle(0.8, 0.2), 90); }
+  buzz([18, 30, 26]);
+  if (packEl) { packEl.classList.remove("tearing", "untouched"); packEl.classList.add("ripped"); }
+  // Tap / button / keyboard: play the tear across the seal first, then snap.
+  // Drag: the strip is already part-torn, so it snaps straight through.
+  const lead = REDUCED_MOTION ? 0 : (fromDrag ? 60 : 300);
+  const seam = packEl && packEl.querySelector("#tear-seam");
+  if (seam && !fromDrag && !REDUCED_MOTION) {
+    const side = dirX < 0 ? -1 : 1;
+    seam.style.transition = "none"; seam.style.transformOrigin = side > 0 ? "0% 50%" : "100% 50%";
+    seam.style.transform = "scaleX(0)"; seam.style.opacity = "1";
+    requestAnimationFrame(() => { seam.style.transition = `transform ${lead}ms cubic-bezier(.45,.05,.6,.95)`; seam.style.transform = "scaleX(1)"; });
+    if (flap) {
+      flap.style.transition = `transform ${lead}ms cubic-bezier(.5,.05,.7,.6)`;
+      flap.style.transformOrigin = side > 0 ? "100% 13%" : "0% 13%";
+      flap.style.transform = `translate3d(${side * 22}px, -18px, 0) rotate(${side * 8}deg)`;
+    }
   }
+  setTimeout(() => {
+    if (token !== ripToken) return;
+    if (scene) { scene.classList.add("torn"); scene.classList.add("ripping"); }
+    if (seam) { seam.style.transition = "opacity .18s ease"; seam.style.opacity = "0"; }
+    if (flap) {
+      // springy snap-through: the strip flicks off with a little overshoot and tumble
+      flap.style.transition = "transform .58s cubic-bezier(.2,1.25,.35,1), opacity .42s .16s";
+      flap.style.transform = `translate3d(${dirX * 280}px, ${-210 + dirY * 120}px, 0) rotate(${dirX * 58}deg) skewX(${-dirX * 6}deg)`;
+      flap.style.opacity = "0";
+    }
+  }, lead);
+  if (packEl) packEl.style.setProperty("--tear-flex", "0deg");
   let cards;
   try {
     cards = await fetchCardsForSet(set);
@@ -1826,7 +1923,7 @@ async function startRip(dirX, dirY) {
   packState.phase = "reveal";
   syncPendingProgress();
   updateStatsChip(); updateBinderProgress(); renderSelectorStates(); renderOwnHits(); renderAdventure(false);
-  setTimeout(() => { if (token !== ripToken) return; if (typeof fastOpen !== "undefined" && fastOpen) revealAll(); else showReveal(); }, (typeof fastOpen !== "undefined" && fastOpen) ? 80 : 620);
+  setTimeout(() => { if (token !== ripToken) return; if (typeof fastOpen !== "undefined" && fastOpen) revealAll(); else showReveal(); }, (typeof fastOpen !== "undefined" && fastOpen) ? 80 : 620 + lead);
 }
 function showStageError(set, err) {
   $("#pack-area").hidden = true;
@@ -1858,7 +1955,9 @@ function finishBadges(p) {
   if (p.wishlistHit) h += `<span class="badge wish-hit">★ Wishlist hit!</span>`;
   return h;
 }
+let revealEnterDir = 0;
 function showReveal() {
+  const enterDir = revealEnterDir; revealEnterDir = 0;
   $("#stage-actions").classList.remove("sticky-actions");
   $("#pack-area").hidden = true;
   const summaryArea = $("#summary-area");
@@ -1873,7 +1972,7 @@ function showReveal() {
   const isHit = index === pulls.length - 1;
   preloadCards(pulls.slice(index + 1, index + 3).map((x) => x.card)); // next cards are ready before you flip
   area.innerHTML = `
-    <div class="reveal">
+    <div class="reveal${enterDir ? " enter-from" : ""}" style="${enterDir ? `--enter-x:${enterDir * 70}px` : ""}">
       <div class="reveal-count">CARD ${index + 1} / ${pulls.length}${isHit ? " · THE HIT" : ""}</div><div class="rarity-pips" aria-hidden="true">${pulls.map((_,i)=>`<i class="${i<index?"done":i===index?"now":""}"></i>`).join("")}</div>
       <div class="flip-card${isHit ? " hit-card" : ""}" id="flip-card" role="button" aria-label="Flip card ${index + 1} of ${pulls.length}" tabindex="0">
         <div class="flip-inner">
@@ -1892,7 +1991,21 @@ function showReveal() {
   // about the pull (a spoiler for the hit) is readable in the DOM or "view source" beforehand.
   const frontHTML = () => cardFrontHTML(p.card, "high", true) + (p.finish !== "normal" || tier(p.card.rarity) >= 80 ? '<div class="holo-shine"></div>' : "");
   let flipped = false, startX = null;
-  const goNext = () => { packState.index++; packState.flipped = false; showReveal(); };
+  let leaveDir = 0;
+  const goNext = () => {
+    packState.index++; packState.flipped = false;
+    const dir = leaveDir || -1; leaveDir = 0;
+    // slide the finished card off with the swipe, then bring the next one in
+    if (!REDUCED_MOTION && flipEl.isConnected) {
+      flipEl.classList.remove("dragging");
+      flipEl.style.setProperty("--swipe-x", (dir * Math.max(window.innerWidth * 0.55, 260)).toFixed(0) + "px");
+      flipEl.style.setProperty("--swipe-r", (dir * 14) + "deg");
+      flipEl.classList.add("swipe-off");
+      const S = sfx(); if (S) S.cardSlide();
+      revealEnterDir = -dir;
+      setTimeout(() => { if (packState && packState.phase === "reveal") showReveal(); }, 150);
+    } else { revealEnterDir = 0; showReveal(); }
+  };
   const advance = (silent = false) => {
     if (!flipped) {
       flipped = true;
@@ -1905,7 +2018,8 @@ function showReveal() {
       if (rl) flipEl.classList.add("aura", "aura-" + rl);
       if (rl >= 2 && !silent) { sting(rl); flipEl.classList.add("slow-flip"); const st = $("#stage"); if (st) { st.classList.remove("flash-gold"); void st.offsetWidth; st.classList.add("flash-gold"); } }
       if (!silent) {
-        crinkle(0.25, 0.05); buzz(isHit ? [20, 40, 30] : 8);
+        { const S = sfx(); if (S) S.cardFlip(); else crinkle(0.25, 0.05); }
+        buzz(isHit ? [20, 40, 30] : 8);
         if (rl >= 2 || (isHit && rl)) { chime(rl + (isHit ? 1 : 0)); sparkleBurst(flipEl, rl); }
         const pullValue = cardValue(p.price, p.card.rarity, set.serie);
         if (!celebratePull(pullValue, flipEl, { sound: rl < 2 }) &&
@@ -1951,17 +2065,49 @@ function showReveal() {
     flipEl.style.setProperty("--my", (((e.clientY - r.top) / r.height) * 100).toFixed(1) + "%");
   });
   // Swipe anywhere on the reveal (not just on the small card): left/right, 40px, mostly horizontal.
+  // The card follows the finger (with a little tilt and lift) and springs back if the swipe is short.
   const reveal = area.querySelector(".reveal");
-  let startY = 0, swiped = false;
-  reveal.addEventListener("pointerdown", (e) => { startX = e.clientX; startY = e.clientY; swiped = false; });
+  let startY = 0, swiped = false, tracking = false, lastMoveX = 0, lastMoveT = 0, vx = 0;
+  reveal.addEventListener("pointerdown", (e) => {
+    if (e.target.closest && e.target.closest("button, a")) { startX = null; return; }
+    startX = e.clientX; startY = e.clientY; swiped = false; tracking = true;
+    lastMoveX = e.clientX; lastMoveT = e.timeStamp || performance.now(); vx = 0;
+  });
+  reveal.addEventListener("pointermove", (e) => {
+    if (!tracking || startX == null || REDUCED_MOTION) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
+    const now = e.timeStamp || performance.now();
+    const dt = Math.max(1, now - lastMoveT);
+    vx = 0.6 * vx + 0.4 * ((e.clientX - lastMoveX) / dt);
+    lastMoveX = e.clientX; lastMoveT = now;
+    const pull = Math.sign(dx) * Math.pow(Math.abs(dx), 0.92);
+    flipEl.classList.add("dragging");
+    flipEl.style.setProperty("--swipe-x", pull.toFixed(1) + "px");
+    flipEl.style.setProperty("--swipe-r", (Math.max(-12, Math.min(12, dx / 14))).toFixed(2) + "deg");
+  });
+  const settleBack = () => {
+    flipEl.classList.remove("dragging");
+    flipEl.classList.add("spring-back");
+    flipEl.style.setProperty("--swipe-x", "0px");
+    flipEl.style.setProperty("--swipe-r", "0deg");
+    setTimeout(() => flipEl.classList.remove("spring-back"), 360);
+  };
   reveal.addEventListener("pointerup", (e) => {
     if (startX != null) {
       const dx = e.clientX - startX, dy = e.clientY - startY;
-      if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) { swiped = true; advance(); }
+      const horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+      const flung = horizontal && Math.abs(dx) > 18 && Math.abs(vx) > 0.55 && Math.sign(vx) === Math.sign(dx);
+      if (horizontal && (Math.abs(dx) > 40 || flung)) {
+        swiped = true;
+        if (flipped && index < pulls.length - 1) leaveDir = Math.sign(dx) || -1;
+        advance();
+        if (!flipEl.classList.contains("swipe-off")) settleBack();
+      } else if (flipEl.classList.contains("dragging")) settleBack();
     }
-    startX = null;
+    startX = null; tracking = false;
   });
-  reveal.addEventListener("pointercancel", () => { startX = null; });
+  reveal.addEventListener("pointercancel", () => { startX = null; tracking = false; if (flipEl.classList.contains("dragging")) settleBack(); });
   flipEl.addEventListener("click", (e) => { if (swiped) { e.stopImmediatePropagation(); swiped = false; } }, true);
 }
 /* "Reveal all" skips the commons but never the moment: it jumps to the next big
@@ -1985,6 +2131,8 @@ function buySetName(card, set) {
 function buyLinksHTML(card, set, opts = {}) {
   const M = window.PPOMonetize;
   if (!M || !card || !card.name) return "";
+  // Hidden site-wide unless MONETIZE.buyLinksEnabled is true (shared/monetize.js).
+  if (!M.buyLinksEnabled || !M.buyLinksEnabled()) return "";
   const o = { setName: buySetName(card, set), firstEdition: !!opts.firstEdition };
   const tcg = M.cardTcgplayerUrl(card, set, o), ebay = M.cardEbayUrl(card, set, o);
   const aff = M.affiliateActive();
@@ -2001,7 +2149,9 @@ function initMonetize() {
   if (!M) return;
   document.querySelectorAll("[data-coffee]").forEach((a) => { a.href = M.MONETIZE.buyMeACoffeeUrl; });
   const fa = document.getElementById("footer-affiliate");
-  if (fa && M.affiliateActive()) { fa.hidden = false; fa.textContent = M.AFFILIATE_DISCLOSURE; }
+  const showDisclosure = M.affiliateActive() && !!(M.buyLinksEnabled && M.buyLinksEnabled());
+  if (fa && showDisclosure) { fa.hidden = false; fa.textContent = M.AFFILIATE_DISCLOSURE; }
+  else if (fa) { fa.hidden = true; const wrap = fa.closest(".footer-support"); if (wrap) wrap.hidden = true; }
   // Buy links sit inside clickable tiles (missing binder cards go to their pack): don't trigger the tile.
   document.addEventListener("click", (e) => { if (e.target.closest && e.target.closest(".buy-links")) e.stopPropagation(); }, true);
   document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest(".buy-links")) e.stopPropagation(); }, true);
@@ -4968,4 +5118,6 @@ window.__ppoReloadState = function () {
   // market trades moved balance/cards server-side: every display follows
   try { renderBalance(); updateAffordability(); } catch { /* view not ready */ }
 };
+
+
 
