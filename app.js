@@ -2397,6 +2397,8 @@ function showSummary() {
     if (bt >= 2) celebratePull(cardValue(best.price, best.card.rarity, set.serie), null);
   }
   if (adv && typeof Game !== "undefined") Game.renderSummary(area.querySelector(".summary"), packState.id);
+  const sumEl = area.querySelector(".summary"); if (sumEl) sumEl.scrollTop = 0;
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   if (typeof Cloud !== "undefined") Cloud.announcePack(set, pulls, packState.id, packState.mode); // big-hit announcements into trainer chat
   $("#rip-another").addEventListener("click", () => {
     showPack(set);

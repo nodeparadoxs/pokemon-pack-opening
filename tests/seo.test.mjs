@@ -84,7 +84,7 @@ test("home: meta, JSON-LD, FAQ, favicon, verification placeholders", () => {
   assert.ok(types.includes("WebApplication") && types.includes("FAQPage"));
   assert.match(html, /class="seo-faq"/);
   assert.match(html, /href="\/sets"/);
-  assert.match(html, /app\.js\?v=20261223-seo2/);
+  assert.match(html, /app\.js\?v=20261225-mobilefix3/);
   assert.match(html, /styles\.css\?v=20261223-seo2/);
 });
 

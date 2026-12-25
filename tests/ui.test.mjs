@@ -437,7 +437,7 @@ test("arcade Charizard streak art is constrained in hub cards and headers", () =
     assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-gradescan15"), f);
   // SEO batch bumped app.js (deep-link preselect)
   for (const f of ["app.js"])
-    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261223-seo2"), f);
+    assert.match(html, new RegExp(f.replace(".", "\\.") + "\\?v=20261225-mobilefix3"), f);
 });
 
 test("coffee bubble sits above the SEO/FAQ block, exactly once", () => {

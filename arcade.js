@@ -225,7 +225,7 @@ const Arcade = (() => {
       </div>
       <p class="hint">Rewards are trainer XP + streaks — no Adventure cash, so the leaderboard stays clean.</p>`;
     root.querySelectorAll("[data-arc-game]").forEach((b) =>
-      b.addEventListener("click", () => { screen = b.dataset.arcGame; render(); }));
+      b.addEventListener("click", () => { screen = b.dataset.arcGame; render(); scrollToArcadeTop(); }));
     wireGenSelector(root);
   }
   /* After finishing: offer the next unplayed game today. */
@@ -242,7 +242,7 @@ const Arcade = (() => {
   }
   function wireDoneNav(root) {
     root.querySelectorAll("[data-arc-nav]").forEach((b) =>
-      b.addEventListener("click", () => { screen = b.dataset.arcNav; render(); }));
+      b.addEventListener("click", () => { screen = b.dataset.arcNav; render(); scrollToArcadeTop(); }));
   }
 
   function gameShell(root, gameId, inner) {
@@ -254,7 +254,7 @@ const Arcade = (() => {
         ${streakHTML(gameId, true)}
       </div>
       <div class="arc-game-body">${inner}</div>`;
-    root.querySelector("#arc-back").addEventListener("click", () => { screen = "hub"; render(); });
+    root.querySelector("#arc-back").addEventListener("click", () => { screen = "hub"; render(); scrollToArcadeTop(); });
   }
   const guessListHTML = (guesses) => guesses.length
     ? `<ul class="arc-guesses">${guesses.map((g) => `<li class="${g.ok ? "ok" : ""}">${g.ok ? "✅" : "❌"} ${esc(g.name)}</li>`).join("")}</ul>` : "";
@@ -467,7 +467,7 @@ const Arcade = (() => {
         save(); render();
       }));
     const next = root.querySelector("#arc-next-round");
-    if (next) next.addEventListener("click", render);
+    if (next) next.addEventListener("click", () => { render(); scrollToArcadeTop(); });
   }
 
   /* ---------- Dex Number ---------- */
@@ -537,7 +537,7 @@ const Arcade = (() => {
         save(); render();
       }));
     const next = root.querySelector("#arc-next-round");
-    if (next) next.addEventListener("click", render);
+    if (next) next.addEventListener("click", () => { render(); scrollToArcadeTop(); });
   }
 
   /* ---------- Evolution Order ---------- */
@@ -610,6 +610,20 @@ const Arcade = (() => {
   }
 
   /* ---------- root render / midnight rollover ---------- */
+  function scrollToArcadeTop() {
+    const reset = () => {
+      try { window.scrollTo({ top: 0, left: 0, behavior: "instant" }); } catch { window.scrollTo(0, 0); }
+      if (document.documentElement) document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+      const ae = document.activeElement;
+      if (ae && ae !== document.body && ae.blur && ae.closest && ae.closest("#arcade-root") && !/^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) {
+        ae.blur();
+      }
+    };
+    reset();
+    requestAnimationFrame(reset);
+    setTimeout(reset, 60);
+  }
   function render() {
     const root = document.getElementById("arcade-root");
     if (!root) return;
@@ -633,6 +647,7 @@ const Arcade = (() => {
   function enter() {
     todayKey = A.easternDayKey();
     render();
+    scrollToArcadeTop();
   }
   // Midnight ET rollover without reload + hub countdown tick.
   setInterval(() => {
