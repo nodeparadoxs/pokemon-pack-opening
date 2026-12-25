@@ -1020,3 +1020,50 @@ button,.btn,input,select,.tile,.sell-btn{scroll-margin-top:92px;scroll-margin-bo
 .seo-faq details{border-top:1px solid var(--line,#232b34);padding:10px 0}
 .seo-faq summary{cursor:pointer;color:var(--text,#e8ecf1);font-weight:700}
 .seo-faq details p{margin:8px 0 2px}
+
+/* ---------- fluid pack rip + card swipe (Dec 24) ---------- */
+.pack.tearing{
+  transition:transform .08s linear;
+  transform:perspective(900px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) rotate(var(--tear-flex,0deg)) translateY(var(--tear-pull,0px));
+}
+.pack.tearing .pack-flap{filter:drop-shadow(0 3px 4px rgba(0,0,0,.45))}
+.tear-seam{
+  position:absolute;left:0;right:0;top:12.2%;height:7px;z-index:5;pointer-events:none;
+  transform:scaleX(0);opacity:0;transform-origin:0 50%;
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.0),rgba(235,240,250,.85) 38%,rgba(120,130,150,.9) 62%,rgba(20,24,36,.7)),
+    repeating-linear-gradient(90deg,rgba(255,255,255,.7) 0 4px,rgba(150,160,180,.4) 4px 7px);
+  clip-path:polygon(0 20%,6% 60%,12% 15%,19% 70%,26% 25%,33% 65%,41% 10%,48% 72%,55% 22%,63% 66%,70% 14%,78% 70%,85% 24%,92% 62%,100% 18%,100% 100%,0 100%);
+  filter:drop-shadow(0 1px 2px rgba(0,0,0,.7));
+}
+.pack-scene.torn .pack-peek{
+  transition:transform .78s cubic-bezier(.18,.9,.22,1.04), box-shadow .6s ease;
+  box-shadow:0 22px 40px rgba(0,0,0,.72), 0 4px 10px rgba(0,0,0,.5);
+}
+.flip-card{
+  --swipe-x:0px; --swipe-r:0deg;
+  transform:translate3d(var(--swipe-x),0,0) rotate(var(--swipe-r));
+}
+.flip-card.dragging{transition:none;filter:drop-shadow(0 34px 40px rgba(0,0,0,.75));touch-action:none}
+.flip-card.spring-back{transition:transform .34s cubic-bezier(.2,1.3,.35,1), filter .3s ease}
+.flip-card.swipe-off{
+  transition:transform .16s cubic-bezier(.4,0,.8,.4), opacity .16s ease;
+  opacity:0;pointer-events:none;
+}
+.flip-inner{transition:transform .5s cubic-bezier(.2,.8,.25,1.06)}
+.flip-card.flipped .flip-inner{animation:card-turn .52s cubic-bezier(.22,.8,.28,1) both}
+@keyframes card-turn{
+  0%{transform:rotateY(0) translateZ(0) scale(1)}
+  48%{transform:rotateY(94deg) translateZ(34px) scale(1.035)}
+  100%{transform:rotateY(180deg) translateZ(0) scale(1)}
+}
+.reveal.enter-from .flip-card{animation:card-slide-in .26s cubic-bezier(.2,.85,.3,1) both}
+@keyframes card-slide-in{
+  from{opacity:0;transform:translate3d(var(--enter-x,40px),6px,0) rotate(2deg) scale(.97)}
+  to{opacity:1;transform:translate3d(0,0,0) rotate(0) scale(1)}
+}
+@media (prefers-reduced-motion:reduce){
+  .flip-card.flipped .flip-inner{animation:none}
+}
+.flip-card.slow-flip.flipped .flip-inner{animation-duration:1.25s}
+body.fast-open .flip-card.flipped .flip-inner{animation-duration:.22s}

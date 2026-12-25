@@ -568,7 +568,7 @@ async function battleStart(d) {
     if (legacy.packs.length === d.packCount) packs = legacy.packs;
     else packs = await drawBattlePacks(set, d.packCount);
     saveBattleArena(d.id, { packs, pack: 0, shown: 0, sent: 0 });
-    if (typeof crinkle === "function") crinkle(0.7, 0.12);
+    if (window.PPOSfx) window.PPOSfx.rip(); else if (typeof crinkle === "function") crinkle(0.7, 0.12);
   } catch (e) { toast("Couldn't load that booster — try again."); console.error(e); }
   B.busy = false; renderBattle();
 }
@@ -591,7 +591,7 @@ async function battleSendProgress(d) {
 
 function battleFlipSound(cards) {
   const best = cards.reduce((m, c) => Math.max(m, battleCardLevel(c)), 0);
-  if (typeof crinkle === "function") crinkle(0.25, 0.05);
+  if (window.PPOSfx) window.PPOSfx.cardFlip(); else if (typeof crinkle === "function") crinkle(0.25, 0.05);
   if (typeof chime === "function" && (best >= 2 || cards.some(battleIsHit))) chime(best + 1);
 }
 function battleFlipCard(d) {
@@ -619,7 +619,7 @@ function battleNextPack(d) {
   const a = battleArena(d.id);
   if (!a.packs.length || battleAllRevealed(a) || a.shown < a.packs[a.pack].cards.length) return;
   a.pack++; a.shown = 0; saveBattleArena(d.id, a);
-  if (typeof crinkle === "function") crinkle(0.7, 0.12);
+  if (window.PPOSfx) window.PPOSfx.rip(); else if (typeof crinkle === "function") crinkle(0.7, 0.12);
   renderBattle();
 }
 function battleStep(d) {
@@ -669,7 +669,7 @@ async function battleRipNext(d) {
     const state = battleOpened(d.id);
     state.packs.push(pack);
     saveBattleOpened(d.id, state); // persisted before reveal: reload can't reroll
-    if (typeof crinkle === "function") crinkle(0.7, 0.12);
+    if (window.PPOSfx) window.PPOSfx.rip(); else if (typeof crinkle === "function") crinkle(0.7, 0.12);
     if (pack.cards.some((c) => c.value >= 20) && typeof chime === "function") chime(3);
   } catch (e) { toast("Couldn't load that booster — try again."); console.error(e); }
   B.busy = false; renderBattle();

@@ -1244,3 +1244,6 @@ body[data-view="market"] .pixel-market{background:#37d67a;color:#06130b;border-c
 .gh-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px;flex-wrap:wrap}
 @media (max-width:480px){.gh-row{grid-template-columns:40px 1fr}.gh-thumb img{width:40px}
   .gh-row .grade-btn{grid-column:1/-1;width:100%}.grading-entry .ge-btn{width:100%}}
+
+/* fluid flip timing kept in sync with styles.css card-turn */
+.flip-card.flipped .flip-inner{transition:none}

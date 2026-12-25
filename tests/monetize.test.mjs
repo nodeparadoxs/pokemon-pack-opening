@@ -105,5 +105,7 @@ test("every Buy real card entry point goes through the flag, and coffee stays in
   // Buy me a coffee: footer bubble above the disclaimer + More menu link, untouched
   assert.match(html, /<a class="coffee-bubble" data-coffee href="https:\/\/buymeacoffee\.com\/knowlogic"[^>]*><span class="coffee-heart" aria-hidden="true">❤️<\/span> Buy me a coffee<\/a>/);
   assert.match(html, /<a class="more-coffee" data-coffee href="https:\/\/buymeacoffee\.com\/knowlogic"[^>]*>☕ Buy me a coffee<\/a>/);
-  assert.ok(html.indexOf('class="coffee-bubble"') < html.indexOf("Fan-made simulator for fun"));
+  // main moved the coffee bubble above the SEO/FAQ block (176578a); it must still sit in the page, before that block
+  assert.ok(html.indexOf('class="coffee-bubble"') > 0);
+  assert.ok(html.indexOf('class="coffee-bubble"') < html.indexOf('<section class="seo-faq"'));
 });
