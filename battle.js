@@ -1036,3 +1036,4 @@ function battleBoot() {
   if (id && /^[a-f0-9]{18}$/.test(id)) loadBattle(id);
   else if ($("#view-battle").classList.contains("active")) renderBattle();
 }
+
