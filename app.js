@@ -1592,6 +1592,7 @@ function showPack(set) {
     set.id === "base1" && (adventure.freeBasePacks || 0) > 0].join(":");
   area.innerHTML = `
     <div class="pack-scene" id="pack-scene">
+      <div class="tear-prompt" id="tear-prompt" aria-hidden="true">TAP OR DRAG TO TEAR</div>
       <div class="pack-shadow"></div>
       <div class="pack untouched${packLocked ? " locked" : ""}" id="pack" data-afford-key="${affordKey}" style="${packStyle(set)}" role="button" aria-label="${dailyLockedPack ? "Promo Vault bought today, back tomorrow" : `Swipe to rip the ${esc(set.name)} pack`}" tabindex="0">
         ${playMode === "adventure" ? `<div class="pack-price-tag${packLocked ? " locked" : ""}">${kingTest() ? "FREE · TEST ∞" : set.id === "base1" && (adventure.freeBasePacks || 0) > 0 ? "FREE · login reward" : money0(packPrice(set))}${set.id === "promovault" ? " · 1/day" : ""}</div>` : ""}
@@ -1661,8 +1662,25 @@ function showPackOdds(set) {
     el.id = "pack-odds"; el.className = "hint pack-odds";
     $("#stage-hint").after(el);
   }
-  el.textContent = "Pack makeup — " + packOddsText(set);
   const st = PACK_STATS[set.id];
+  let dock = document.getElementById("pack-stat-dock");
+  if (!dock) {
+    dock = document.createElement("div");
+    dock.id = "pack-stat-dock";
+    dock.className = "pack-stat-dock";
+    el.before(dock);
+  }
+  const cells = [
+    ["Cards", String(packSize(set)), ""],
+    ["Set Size", String(set.total || "—"), ""],
+  ];
+  if (st) {
+    cells.push(["Avg Value", money(st.ev), "gold"]);
+    cells.push(["Typical", money(st.med), ""]);
+    cells.push([`${money0(packPrice(set))}+ Odds`, `${Math.round(st.beat)}%`, "green"]);
+  }
+  dock.innerHTML = cells.map(([l, v, c]) => `<div class="stat-dock-cell"><span class="stat-dock-lbl">${esc(l)}</span><b class="stat-dock-val ${c}">${esc(v)}</b></div>`).join("");
+  el.textContent = "Pack makeup — " + packOddsText(set);
   if (st) {
     let ev = document.getElementById("pack-ev");
     if (!ev) { ev = document.createElement("p"); ev.id = "pack-ev"; ev.className = "hint pack-ev"; el.after(ev); }
@@ -3395,13 +3413,15 @@ function renderWheel() {
   const wheel = $("#wheel");
   if (!wheel) return;
   const segs = wheelSegments();
-  wheel.style.background = `conic-gradient(from 0deg, ${segs.map((s) => `${s.color} ${s.start}deg ${s.start + s.sweep}deg`).join(", ")})`;
+  const stops = segs.map((s) => `${s.color} ${s.start.toFixed(2)}deg ${(s.start + s.sweep - 0.8).toFixed(2)}deg, rgba(7,9,14,0.85) ${(s.start + s.sweep - 0.8).toFixed(2)}deg ${(s.start + s.sweep).toFixed(2)}deg`).join(", ");
+  wheel.style.background = `conic-gradient(from 0deg, ${stops})`;
   wheel.style.transform = `rotate(${wheelRotation}deg)`;
   wheel.innerHTML = segs.map((s) => {
     const rad = ((s.mid - 90) * Math.PI) / 180;
-    const x = 50 + Math.cos(rad) * 38, y = 50 + Math.sin(rad) * 38;
-    const size = s.value >= 250 ? 17 : 15;
-    return `<span class="wheel-label" style="left:${x}%;top:${y}%;font-size:${size}px;transform:translate(-50%,-50%) rotate(${s.mid}deg)">$${s.value}</span>`;
+    const r = s.sweep < 18 ? 35.5 : 34;
+    const x = 50 + Math.cos(rad) * r, y = 50 + Math.sin(rad) * r;
+    const size = s.sweep < 14 ? 10.5 : s.sweep < 20 ? 12 : s.value >= 250 ? 15 : 14;
+    return `<span class="wheel-label" style="left:${x.toFixed(2)}%;top:${y.toFixed(2)}%;font-size:${size}px;transform:translate(-50%,-50%) rotate(${(s.mid - 90).toFixed(2)}deg)">$${s.value}</span>`;
   }).join("");
   const btn = $("#wheel-spin");
   const status = $("#wheel-status");
