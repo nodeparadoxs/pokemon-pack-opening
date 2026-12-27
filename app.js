@@ -390,6 +390,7 @@ function preloadCards(cards, size = "high") {
     if (!u || preloaded.has(u)) continue;
     preloaded.add(u);
     const im = new Image(); im.decoding = "async"; im.src = u;
+    if (im.decode) im.decode().catch(() => { /* decode at flip time instead */ });
   }
 }
 function cardFrontHTML(card, size = "high", eager = false) {
@@ -2092,6 +2093,7 @@ function showReveal() {
   flipEl.addEventListener("click", () => advance());
   flipEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); advance(); } });
   flipEl.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse") return; // touch: --mx/--my repaints fight the swipe
     const r = flipEl.getBoundingClientRect();
     flipEl.style.setProperty("--mx", (((e.clientX - r.left) / r.width) * 100).toFixed(1) + "%");
     flipEl.style.setProperty("--my", (((e.clientY - r.top) / r.height) * 100).toFixed(1) + "%");
