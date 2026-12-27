@@ -992,3 +992,44 @@ main {
   .avatar-btn { width: 34px !important; height: 34px !important; }
   .header-right { gap: 5px !important; }
 }
+
+/* ---------- Mobile summary fit (2026-12-27, Michael's screenshot) ----------
+   .summary was width:100% + margin-inline:16px (overflow, panel shifted
+   right and clipped) and the action buttons ran off the right edge.
+   Panel fits the stage, 3-up tiles so prices show, actions stacked:
+   OPEN AGAIN full width, View binder / Done split under it. */
+@media (max-width: 820px) {
+  body[data-view="rip"] .summary {
+    width: auto !important;
+    margin-inline: 0 !important;
+    max-height: 54dvh;
+    padding: 14px 12px !important;
+  }
+  body[data-view="rip"] .summary h3 { font-size: 1.1rem; }
+  body[data-view="rip"] .summary .pack-total { font-size: 0.95rem; margin-bottom: 0.7rem; }
+  body[data-view="rip"] .summary-grid {
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 8px !important;
+  }
+  body[data-view="rip"] .pull-tile { padding: 6px; }
+  body[data-view="rip"] .stage-actions.sticky-actions {
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100% !important;
+    max-width: none !important;
+    box-sizing: border-box;
+  }
+  body[data-view="rip"] .stage-actions.sticky-actions > .btn { width: 100% !important; order: 0; }
+  body[data-view="rip"] .summary-actions-row {
+    display: flex !important;
+    gap: 10px;
+    order: 1;
+    width: 100%;
+  }
+  body[data-view="rip"] .summary-actions-row .btn {
+    flex: 1 1 0 !important;
+    width: auto !important;
+    min-width: 0;
+    min-height: 48px;
+  }
+}
