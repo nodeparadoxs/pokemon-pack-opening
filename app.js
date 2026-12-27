@@ -1079,7 +1079,7 @@ function capLowRarity(price, rarity, setId, firstEdition, finish = "normal", cor
   return price > c ? c : price;
 }
 const isVintageSetId = (id) => /^(base|gym|neo|si|lc|ecard)\d*$/.test(String(id || ""));
-async function fetchPrice(card, finish, firstEdition) {
+async function fetchPrice(card, finish, firstEdition, deferSave = false) {
   if (!card || card.setId === undefined) return null;
   const key = card.id + "|" + (finish || "normal") + (firstEdition ? "|1st" : "") + "|v6";
   const cached = priceCache[key];
@@ -1093,20 +1093,19 @@ async function fetchPrice(card, finish, firstEdition) {
     if (!vs.some((v) => v.pricing) && detail.pricing) vs = [...vs, { type: "card", pricing: detail.pricing }];
     const price = priceFromVariants(vs, finish, firstEdition, isVintageSetId(card.setId), card.rarity || detail.rarity, card.setId);
     priceCache[key] = { price, ts: Date.now() };
-    savePrices();
+    if (!deferSave) savePrices();
     return price;
   } catch { return null; }
 }
 async function pricePulls(pulls) {
-  let i = 0;
-  const workers = Array.from({ length: 5 }, async () => {
-    while (i < pulls.length) {
-      const p = pulls[i++];
-      p.price = await fetchPrice(p.card, p.finish, p.firstEdition);
-      if (p.price == null && VAULT_VALUES[p.card.id] != null) p.price = VAULT_VALUES[p.card.id];
-    }
-  });
-  await Promise.all(workers);
+  // Every pull at once (a pack is ~10 cards): the reveal waits on prices, so
+  // two sequential rounds of 5 read as lag. One price-cache write at the end
+  // instead of re-serializing the whole cache per card.
+  await Promise.all(pulls.map(async (p) => {
+    p.price = await fetchPrice(p.card, p.finish, p.firstEdition, true);
+    if (p.price == null && VAULT_VALUES[p.card.id] != null) p.price = VAULT_VALUES[p.card.id];
+  }));
+  savePrices();
 }
 
 /* ---------------- sound & haptics ---------------- */
@@ -1411,7 +1410,7 @@ function commitPack(set, pulls, mode, price) {
   applyPendingPayment();
   const isNew = recordPulls(set, pulls, mode, id);
   notePulled(set, pulls, mode);
-  setTimeout(refreshCollectionViews, 0);
+  setTimeout(refreshCollectionViews, 900); // after the reveal lands, not during the rip
   pendingPack.pulls = serializePulls(pulls);
   pendingPack.credited = true;
   if (window.trackEvent) trackEvent("pack_open", { mode, set: set.id });
@@ -1632,6 +1631,13 @@ function showPack(set) {
   }));
   attachTear($("#pack"));
   attachTilt($("#pack"));
+  // Warm the set's card list while the sealed pack is on stage, so the rip
+  // itself doesn't wait on TCGdex. Delayed + rechecked so flicking through
+  // the selector doesn't fetch every set passed over.
+  setTimeout(() => {
+    if (packState && packState.phase === "sealed" && packState.set === set && !cardsCache.has(set.id))
+      fetchCardsForSet(set).catch(() => { /* rip retries and surfaces the error */ });
+  }, 350);
   showPackOdds(set);
   if (typeof Game !== "undefined") Game.afterShowPack(set);
 }
@@ -1854,6 +1860,7 @@ async function startRip(dirX, dirY, opts = {}) {
   // and persisted as a pending pack. Closing the page while cards load
   // therefore costs nothing, and closing after commit resumes the pack.
   const token = ++ripToken;
+  const ripStartedAt = performance.now();
   packState.phase = "ripping";
   const scene = $("#pack-scene");
   const packEl = $("#pack");
@@ -1931,7 +1938,7 @@ async function startRip(dirX, dirY, opts = {}) {
     return;
   }
   const { id } = commitPack(set, pulls, mode, price);
-  preloadCards(pulls.map((p) => p.card));
+  preloadCards(pulls.slice(0, 3).map((p) => p.card)); // first cards first; the rest preload as you flip
   if (mode === "adventure" && typeof Game !== "undefined") Game.onPack(set, pulls, id, price, charmUsed);
   packState.id = id;
   packState.paid = true;
@@ -1940,8 +1947,15 @@ async function startRip(dirX, dirY, opts = {}) {
   packState.flipped = false;
   packState.phase = "reveal";
   syncPendingProgress();
-  updateStatsChip(); updateBinderProgress(); renderSelectorStates(); renderOwnHits(); renderAdventure(false);
-  setTimeout(() => { if (token !== ripToken) return; if (typeof fastOpen !== "undefined" && fastOpen) revealAll(); else showReveal(); }, (typeof fastOpen !== "undefined" && fastOpen) ? 80 : 620 + lead);
+  updateStatsChip(); updateBinderProgress();
+  // Heavy off-stage re-renders wait until the reveal is on screen; doing them
+  // here (167 selector tiles, hits rail, Adventure shop) stalls the flip.
+  setTimeout(() => { try { renderSelectorStates(); renderOwnHits(); renderAdventure(false); } catch { /* views refresh on next open */ } }, 900);
+  // The tear animation and the network load run in parallel: reveal once
+  // ~620ms of animation have played in total, not 620ms after loading ends.
+  const revealDelay = (typeof fastOpen !== "undefined" && fastOpen) ? 80
+    : Math.max(60, 620 - (performance.now() - ripStartedAt));
+  setTimeout(() => { if (token !== ripToken) return; if (typeof fastOpen !== "undefined" && fastOpen) revealAll(); else showReveal(); }, revealDelay);
 }
 function showStageError(set, err) {
   $("#pack-area").hidden = true;
@@ -2021,7 +2035,7 @@ function showReveal() {
       flipEl.classList.add("swipe-off");
       const S = sfx(); if (S) S.cardSlide();
       revealEnterDir = -dir;
-      setTimeout(() => { if (packState && packState.phase === "reveal") showReveal(); }, 150);
+      setTimeout(() => { if (packState && packState.phase === "reveal") showReveal(); }, 90);
     } else { revealEnterDir = 0; showReveal(); }
   };
   const advance = (silent = false) => {

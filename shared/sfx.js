@@ -247,6 +247,7 @@ function createPlayer(getEnabled) {
     return ctx;
   }
   function unlock() {
+    if (!enabled()) return;
     try {
       const c = context();
       if (c && c.state !== "running" && c.resume) c.resume().catch(() => {});
@@ -333,9 +334,9 @@ function createPlayer(getEnabled) {
 
   if (typeof window !== "undefined" && window.addEventListener) {
     const once = () => unlock();
-    window.addEventListener("pointerdown", once, { capture: true, passive: true });
-    window.addEventListener("touchstart", once, { capture: true, passive: true });
-    window.addEventListener("keydown", once, { capture: true, passive: true });
+    window.addEventListener("pointerdown", once, { capture: true, passive: true, once: true });
+    window.addEventListener("touchstart", once, { capture: true, passive: true, once: true });
+    window.addEventListener("keydown", once, { capture: true, passive: true, once: true });
   }
   return api;
 }
