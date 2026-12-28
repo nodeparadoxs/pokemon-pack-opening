@@ -201,6 +201,15 @@ const Arcade = (() => {
       save(); render();
     }));
   }
+  function goTo(nextScreen) {
+    screen = nextScreen;
+    render();
+    const root = document.getElementById("arcade-root");
+    if (root) {
+      const y = root.getBoundingClientRect().top + window.scrollY - 70;
+      window.scrollTo({ top: Math.max(0, y), behavior: "auto" });
+    }
+  }
   function renderHub(root) {
     const total = totalStreak();
     root.innerHTML = `
@@ -225,7 +234,7 @@ const Arcade = (() => {
       </div>
       <p class="hint">Rewards are trainer XP + streaks — no Adventure cash, so the leaderboard stays clean.</p>`;
     root.querySelectorAll("[data-arc-game]").forEach((b) =>
-      b.addEventListener("click", () => { screen = b.dataset.arcGame; render(); }));
+      b.addEventListener("click", () => goTo(b.dataset.arcGame)));
     wireGenSelector(root);
   }
   /* After finishing: offer the next unplayed game today. */
@@ -242,7 +251,7 @@ const Arcade = (() => {
   }
   function wireDoneNav(root) {
     root.querySelectorAll("[data-arc-nav]").forEach((b) =>
-      b.addEventListener("click", () => { screen = b.dataset.arcNav; render(); }));
+      b.addEventListener("click", () => goTo(b.dataset.arcNav)));
   }
 
   function gameShell(root, gameId, inner) {
@@ -254,7 +263,7 @@ const Arcade = (() => {
         ${streakHTML(gameId, true)}
       </div>
       <div class="arc-game-body">${inner}</div>`;
-    root.querySelector("#arc-back").addEventListener("click", () => { screen = "hub"; render(); });
+    root.querySelector("#arc-back").addEventListener("click", () => goTo("hub"));
   }
   const guessListHTML = (guesses) => guesses.length
     ? `<ul class="arc-guesses">${guesses.map((g) => `<li class="${g.ok ? "ok" : ""}">${g.ok ? "✅" : "❌"} ${esc(g.name)}</li>`).join("")}</ul>` : "";
