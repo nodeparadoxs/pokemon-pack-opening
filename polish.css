@@ -1033,3 +1033,189 @@ main {
     min-height: 48px;
   }
 }
+
+/* Opening studio: one stable canvas for sealed, tearing, and card reveal.
+   Keep the existing RipBooster art and colors; the motion is deliberately
+   transform/opacity-only. Background chase art is quiet during interaction. */
+.stage[data-phase="ripping"] .chase-marquee,
+.stage[data-phase="reveal"] .chase-marquee,
+.stage[data-phase="summary"] .chase-marquee,
+.stage[data-phase="error"] .chase-marquee {
+  opacity: 0;
+  visibility: hidden;
+}
+.stage:not([data-phase="sealed"]) .marquee-track { animation-play-state: paused; }
+.stage[data-phase="sealed"] .chase-marquee { opacity: .52; }
+.stage[data-phase="ripping"] .pack-scene,
+.pack-scene:has(.pack.tearing) { animation-play-state: paused; }
+.pack.tearing, .pack.ripped { transition: none; }
+.stage[data-phase="reveal"] .stage-glow { opacity: .9; }
+.stage[data-phase="reveal"][data-rarity="0"] .stage-glow {
+  background: radial-gradient(ellipse 75% 80% at 50% 18%, rgba(48, 111, 180, .31), rgba(13, 33, 64, .12) 62%, transparent 89%);
+}
+.stage[data-phase="ripping"] .stage-glow {
+  background: radial-gradient(ellipse 85% 65% at 50% 23%, rgba(67, 117, 206, .46), rgba(18, 40, 80, .12) 72%, transparent 95%);
+}
+.stage[data-phase="reveal"] .flip-card { animation: none; }
+.stage[data-phase="reveal"] .flip-card.flipped .flip-inner {
+  animation: none; transition: transform .28s cubic-bezier(.25,.75,.25,1);
+  transform: rotateY(180deg);
+}
+.stage[data-phase="reveal"] .flip-card.slow-flip.flipped .flip-inner {
+  transition-duration: .45s;
+}
+.stage[data-phase="reveal"] .reveal.enter-from .flip-card:not(.dragging):not(.swipe-off) {
+  animation: opening-card-enter .18s cubic-bezier(.2,.72,.25,1);
+}
+@keyframes opening-card-enter {
+  from { opacity: 0; translate: var(--enter-x, 32px) 4px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.stage[data-phase="reveal"] .flip-card.spring-back {
+  transition: transform .22s cubic-bezier(.25,.8,.35,1);
+}
+.stage[data-phase="reveal"] .flip-card.swipe-off {
+  transition: transform .17s ease-in, opacity .17s ease-in;
+}
+.stage[data-phase="reveal"] .reveal-info.ready {
+  border-color: transparent; background: transparent; box-shadow: none;
+}
+.stage[data-phase="reveal"] .reveal-info .rname { overflow-wrap: anywhere; }
+.stage[data-phase="reveal"] .reveal-info .rmeta { color: #a3b4c9; }
+.stage[data-phase="reveal"] .rarity-pips { width: min(100%, 220px); gap: 4px; }
+.stage[data-phase="reveal"] .rarity-pips i { flex: 1 1 0; min-width: 0; }
+.opening-status {
+  display: flex; align-items: center; justify-content: center; gap: 9px;
+  min-height: 52px; border: 1px solid rgba(127, 171, 232, .15); border-radius: 13px;
+  color: #aac2e5; font-size: .85rem; letter-spacing: .035em;
+}
+.opening-dot {
+  width: 8px; height: 8px; border-radius: 50%; background: #65a4ff;
+  animation: opening-pulse 1.25s ease-in-out infinite;
+}
+@keyframes opening-pulse { 50% { opacity: .45; transform: scale(.72); } }
+
+@media (max-width: 820px) {
+  /* Use the actual flex stage height rather than a fraction of the phone
+     viewport. A 375px phone gets a larger card without clipping the info
+     or the thumb-accessible controls on short browser viewports. */
+  body[data-view="rip"] .stage {
+    container-type: size;
+    min-height: 0 !important;
+    border-radius: 20px !important;
+    margin-inline: -8px !important;
+    padding: 10px 8px !important;
+    box-shadow: inset 0 1px rgba(255,255,255,.06), 0 10px 25px rgba(0,0,0,.25) !important;
+  }
+  body[data-view="rip"] .stage::before {
+    background: radial-gradient(ellipse 100% 100% at 50% 50%, transparent 58%, rgba(4,6,10,.48) 100%);
+  }
+  body[data-view="rip"] .stage .pack {
+    width: min(63vw, 260px, calc((100dvh - 300px) * .62)) !important;
+    width: min(63vw, 260px, calc((100cqh - 35px) * .62)) !important;
+    filter: none;
+  }
+  body[data-view="rip"] .pack-scene { animation-duration: 5.5s; }
+  body[data-view="rip"] .pack-body, body[data-view="rip"] .pack-flap {
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), inset -8px 0 16px rgba(0,0,0,.25) !important;
+  }
+  body[data-view="rip"] .marquee-track img {
+    filter: none; opacity: .32; box-shadow: none; height: clamp(110px, 30vw, 164px);
+  }
+  body[data-view="rip"] .pack-shadow { filter: none; opacity: .65; }
+  body[data-view="rip"] #reveal-area { height: 100%; min-height: 0; align-self: stretch; }
+  body[data-view="rip"] .reveal {
+    height: 100%; width: 100%; min-height: 0; display: flex;
+    justify-content: center; gap: 5px; padding: 0;
+    touch-action: pan-y;
+  }
+  body[data-view="rip"] .reveal-count { margin: 0; padding: 4px 10px; font-size: 10px; flex: none; }
+  body[data-view="rip"] .rarity-pips { margin: 0 0 3px; flex: none; }
+  body[data-view="rip"] .stage[data-phase="reveal"] .flip-card {
+    width: min(76vw, 300px, calc((100dvh - 325px) * .716)) !important;
+    width: min(76vw, 300px, calc((100cqh - 142px) * .716)) !important;
+    min-width: 100px; flex: none; touch-action: pan-y;
+  }
+  body[data-view="rip"] .stage[data-phase="reveal"] .reveal-info {
+    width: min(92%, 340px); min-width: 0; min-height: 96px;
+    margin: 0; padding: 7px 8px; gap: 2px; flex: 0 0 auto;
+    border-radius: 14px; background: rgba(14, 22, 36, .72);
+    box-shadow: none; backdrop-filter: none; justify-content: center;
+  }
+  body[data-view="rip"] .stage[data-phase="reveal"] .reveal-info.ready { background: none; }
+  body[data-view="rip"] .reveal-info .rname { font-size: 1rem; line-height: 1.22; }
+  body[data-view="rip"] .reveal-info .rmeta { font-size: .72rem; line-height: 1.25; margin: 0; }
+  body[data-view="rip"] .reveal-info .rprice { margin: 0; line-height: 1.2; font-size: 1.15rem !important; }
+  body[data-view="rip"] .reveal-info .badge { margin-left: 4px; font-size: 9px; padding: 2px 5px; }
+  body[data-view="rip"] .reveal-info .odds-badge { margin: 0; font-size: 10px; }
+  body[data-view="rip"] .stage-wrap:has(.stage[data-phase="reveal"]) .stage-actions {
+    flex-flow: row nowrap !important; align-items: stretch; gap: 8px !important; max-width: none !important;
+    min-height: 52px; width: 100%;
+  }
+  body[data-view="rip"] .stage-wrap:has(.stage[data-phase="reveal"]) .stage-actions .btn {
+    min-width: 0; flex: 1 1 0; min-height: 52px !important; padding: 8px 10px;
+    font-size: 12px !important;
+  }
+  body[data-view="rip"] .stage-wrap:has(.stage[data-phase="reveal"]) #reveal-all { flex: .85 1 0; }
+  body[data-view="rip"] .stage-wrap:has(.stage[data-phase="reveal"]) .stage-tools { display: none !important; }
+  body[data-view="rip"] .stage-wrap:has(.stage[data-phase="sealed"]) #fast-toggle { display: inline-flex !important; align-items: center; }
+  body[data-view="rip"] .stage-wrap:has(.stage[data-phase="ripping"]) .stage-tools { visibility: hidden; pointer-events: none; }
+  body[data-view="rip"] .stage-wrap:has(.stage[data-phase="sealed"], .stage[data-phase="ripping"]) .stage-tools {
+    min-height: 40px; margin-top: 4px !important;
+  }
+  body[data-view="rip"] .details-pill { min-height: 40px; padding-inline: 14px !important; font-size: 10px !important; }
+  body[data-view="rip"] .stage-wrap:has(.stage[data-phase="sealed"], .stage[data-phase="ripping"]) .stage-actions {
+    min-height: 52px; width: 100%;
+  }
+  body[data-view="rip"] .flip-card.aura-1 .flip-front::after,
+  body[data-view="rip"] .flip-card.aura-2 .flip-front::after,
+  body[data-view="rip"] .flip-card.aura-3 .flip-front::after,
+  body[data-view="rip"] .holo-shine::after { animation: none !important; }
+}
+@media (max-width: 820px) and (max-height: 650px) {
+  body[data-view="rip"] .stage[data-phase="reveal"] .flip-card {
+    width: min(72vw, 235px, calc((100cqh - 118px) * .716)) !important;
+  }
+  body[data-view="rip"] .stage[data-phase="reveal"] .reveal-info { min-height: 78px; padding: 4px; }
+  body[data-view="rip"] .stage-toprow { height: 30px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stage[data-phase="reveal"] .flip-card,
+  .stage[data-phase="reveal"] .flip-card.flipped .flip-inner,
+  .stage[data-phase="reveal"] .reveal.enter-from .flip-card,
+  .opening-dot, .pack-scene { animation: none !important; transition: none !important; }
+}
+
+@media (max-width: 820px) {
+  html:has(body[data-view="rip"]) { overflow-anchor: none; }
+  body[data-view="rip"] #view-rip { position: relative; overflow-anchor: none; }
+  /* Place the set title between Back and More instead of consuming a
+     separate line of precious vertical space on a phone. */
+  body[data-view="rip"] .set-heading {
+    position: absolute !important; top: 4px; left: 50%; transform: translateX(-50%);
+    max-width: calc(100% - 100px); z-index: 3; margin: 0 !important; pointer-events: none;
+  }
+  body[data-view="rip"] .set-title { min-width: 0; overflow: hidden !important; }
+  body[data-view="rip"] #set-name { overflow: hidden; text-overflow: ellipsis; }
+  body[data-view="rip"] .stage .pack {
+    width: min(63vw, 260px, calc((100dvh - 300px) * .56)) !important;
+    width: min(63vw, 260px, calc((100cqh - 40px) * .56)) !important;
+  }
+}
+@media (min-width: 375px) and (max-width: 820px) {
+  body[data-view="rip"] .brand-text { display: block; }
+  body[data-view="rip"] .brand h1 { font-size: 12px !important; letter-spacing: 0; white-space: nowrap; }
+  body[data-view="rip"] #brand-sub { display: none; }
+}
+
+html:has(body[data-view="rip"]) { overflow-anchor: none; }
+@media (min-width: 821px) {
+  .stage[data-phase="reveal"] .reveal-info { min-height: 112px; justify-content: center; box-shadow: none; }
+  .stage-wrap:has(.stage[data-phase="reveal"]) .stage-tools { display: none !important; }
+  .stage-wrap:has(.stage[data-phase="reveal"]) .stage-actions {
+    flex-flow: row nowrap !important; gap: 10px; min-height: 56px; max-width: 540px !important;
+  }
+  .stage-wrap:has(.stage[data-phase="reveal"]) .stage-actions .btn { min-width: 0; flex: 1 1 0; }
+}
+
+html:has(body[data-view="rip"]) { scroll-behavior: auto !important; }
