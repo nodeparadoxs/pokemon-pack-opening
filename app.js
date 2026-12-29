@@ -61,6 +61,7 @@ let ALL_SETS = [], DIGITAL_SETS = [];
 const findSet = (id) => ALL_SETS.find((s) => s.id === id) || ALL_SETS.find((s) => (s.subs || []).includes(id)) || null;
 let currentSet = null;
 let cardsCache = new Map(); // setId -> cards[]
+const cardRequests = new Map(); // reuse the in-flight catalog request
 let collection = loadCollection();
 let priceCache = pruneExpiredPrices(loadJSON(LS_PRICE, {}));
 let packState = null; // {set, pulls, index, phase, mode, price, id, flipped}
@@ -986,18 +987,24 @@ async function gql(query) {
 }
 async function fetchCardsForSet(set) {
   if (cardsCache.has(set.id)) return cardsCache.get(set.id);
-  const ids = [set.id, ...(set.subs || [])];
-  const all = [];
-  for (const id of ids) {
-    const data = await gql(`{ cards(filters:{id:"${id}-"}, pagination:{page:1, itemsPerPage:500}) {
-      id name rarity localId image variants { holo normal reverse firstEdition } set { id } } }`);
-    for (const c of data.cards || []) {
-      if (c.set && c.set.id === id) all.push({ ...c, setId: id, image: IMAGE_OVERRIDES[c.id] || c.image || IMAGE_FALLBACKS[c.id] || null });
+  if (cardRequests.has(set.id)) return cardRequests.get(set.id);
+  const request = (async () => {
+    const ids = [set.id, ...(set.subs || [])];
+    const all = [];
+    for (const id of ids) {
+      const data = await gql(`{ cards(filters:{id:"${id}-"}, pagination:{page:1, itemsPerPage:500}) {
+        id name rarity localId image variants { holo normal reverse firstEdition } set { id } } }`);
+      for (const c of data.cards || []) {
+        if (c.set && c.set.id === id) all.push({ ...c, setId: id, image: IMAGE_OVERRIDES[c.id] || c.image || IMAGE_FALLBACKS[c.id] || null });
+      }
     }
-  }
-  if (!all.length) throw new Error("No cards returned for " + set.name);
-  cardsCache.set(set.id, all);
-  return all;
+    if (!all.length) throw new Error("No cards returned for " + set.name);
+    cardsCache.set(set.id, all);
+    return all;
+  })();
+  cardRequests.set(set.id, request);
+  try { return await request; }
+  finally { if (cardRequests.get(set.id) === request) cardRequests.delete(set.id); }
 }
 /* Pure: TCGdex variants_detailed -> USD price for one pull (finish + print). Shared with the economy sim.
    TCGplayer marketPrice for the exact finish/edition IS the price (2026-12-23:
@@ -1411,7 +1418,7 @@ function commitPack(set, pulls, mode, price) {
   applyPendingPayment();
   const isNew = recordPulls(set, pulls, mode, id);
   notePulled(set, pulls, mode);
-  setTimeout(refreshCollectionViews, 900); // after the reveal lands, not during the rip
+  openingRefreshPending = true; // refresh bulky hidden views when the reveal is finished
   pendingPack.pulls = serializePulls(pulls);
   pendingPack.credited = true;
   if (window.trackEvent) trackEvent("pack_open", { mode, set: set.id });
@@ -1470,6 +1477,20 @@ function pulledInSet(setId) {
   return new Set([...pulled, ...ownedIdsInSet(setId)]).size;
 }
 /* Re-draw everything that reflects what you own (stats, best pulls, set progress, Best Hits labels). */
+let openingRefreshPending = false;
+function flushOpeningRefresh() {
+  if (!openingRefreshPending) return;
+  openingRefreshPending = false;
+  const run = () => {
+    // A new opening may have begun while this work was pending.
+    if (document.body.dataset.view === "rip" && ["ripping", "reveal"].includes(packState?.phase)) {
+      openingRefreshPending = true; return;
+    }
+    try { refreshCollectionViews(); renderSelectorStates(); renderAdventure(false); } catch (e) { console.error(e); }
+  };
+  if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 500 });
+  else setTimeout(run, 150);
+}
 function refreshCollectionViews() {
   try { renderBinderStats(); renderOwnHits(); updateBinderProgress(); renderWishlist(); renderGlassCase(); renderGradingEntry(); } catch (e) { console.error(e); }
   document.querySelectorAll("#hits-rail .hit-tile[data-cid]").forEach((t) => {
@@ -1564,7 +1585,30 @@ function packStyle(set) {
   if (art.foil) return `--foil1:${art.foil[0]};--foil2:${art.foil[1]}`;
   return foilVars(set);
 }
+function keepOpeningInView() {
+  if (document.body.dataset.view !== "rip") return;
+  // Changing the focused CTA unmounts it; do not let scroll anchoring or
+  // the global smooth-scroll rule move the active opening below the fold.
+  if (matchMedia("(max-width: 820px)").matches) {
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+    return;
+  }
+  const stage = $("#stage"), actions = $("#stage-actions"), header = $(".topbar");
+  if (!stage || !actions) return;
+  const top = (header?.getBoundingClientRect().height || 0) + 12;
+  if (stage.getBoundingClientRect().top < top || actions.getBoundingClientRect().bottom > window.innerHeight) {
+    window.scrollTo({ top: Math.max(0, window.scrollY + stage.getBoundingClientRect().top - top), behavior: "instant" });
+  }
+}
+function setOpeningStage(phase) {
+  const stage = $("#stage");
+  if (!stage) return;
+  stage.dataset.phase = phase;
+  stage.dataset.rarity = "0";
+  stage.classList.remove("flash-gold");
+}
 function showPack(set) {
+  setOpeningStage("sealed");
   document.querySelectorAll(".stage-tools .stage-buy").forEach((e) => e.remove());
   // A fresh sealed pack means any previous pack is finished or abandoned.
   // Its cards were already credited at commit time, so clearing the
@@ -1697,21 +1741,32 @@ function showPackOdds(set) {
 }
 function attachTilt(packEl) {
   const scene = $("#pack-scene");
-  if (!scene || !packEl) return;
-  scene.addEventListener("pointermove", (e) => {
-    if (!packState || packState.phase !== "sealed") return;
-    const r = packEl.getBoundingClientRect();
-    const px = (e.clientX - r.left) / r.width;
-    const py = (e.clientY - r.top) / r.height;
-    packEl.style.setProperty("--mx", (px * 100).toFixed(1) + "%");
-    packEl.style.setProperty("--my", (py * 100).toFixed(1) + "%");
-    packEl.style.setProperty("--ry", ((px - 0.5) * 14).toFixed(2) + "deg");
-    packEl.style.setProperty("--rx", ((0.5 - py) * 10).toFixed(2) + "deg");
-  });
-  scene.addEventListener("pointerleave", () => {
+  if (!scene || !packEl || REDUCED_MOTION) return;
+  let frame = 0, point = null, rect = null;
+  const reset = () => {
+    if (frame) cancelAnimationFrame(frame);
+    frame = 0; point = null; rect = null;
     packEl.style.setProperty("--ry", "0deg");
     packEl.style.setProperty("--rx", "0deg");
+  };
+  scene.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "mouse" || e.buttons || packEl.classList.contains("tearing") || packState?.phase !== "sealed") return;
+    rect ||= packEl.getBoundingClientRect();
+    point = { x: e.clientX, y: e.clientY };
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (!point || !rect || !packEl.isConnected || packState?.phase !== "sealed") return;
+      const px = Math.max(0, Math.min(1, (point.x - rect.left) / rect.width));
+      const py = Math.max(0, Math.min(1, (point.y - rect.top) / rect.height));
+      packEl.style.setProperty("--mx", (px * 100).toFixed(1) + "%");
+      packEl.style.setProperty("--my", (py * 100).toFixed(1) + "%");
+      packEl.style.setProperty("--ry", ((px - 0.5) * 10).toFixed(2) + "deg");
+      packEl.style.setProperty("--rx", ((0.5 - py) * 8).toFixed(2) + "deg");
+    });
   });
+  scene.addEventListener("pointerleave", reset);
+  packEl.addEventListener("pointerdown", reset);
 }
 function updateStageBackdrop(set) {
   const stage = $("#stage");
@@ -1753,11 +1808,18 @@ function applyTearFrame() {
 }
 function attachTear(packEl) {
   let dragging = false, last = null, dist = 0, dirX = 1, dirY = 0, lastTick = 0, moved = false;
-  let lastT = 0, speed = 0, startX = 0, startY = 0, pointerId = null;
+  let lastT = 0, speed = 0, startX = 0, startY = 0, pointerId = null, width = 300;
   const flap = packEl.querySelector(".pack-flap");
   const guide = packEl.querySelector("#tear-guide");
   const seam = packEl.querySelector("#tear-seam");
+  let resetTimer = 0;
+  const cancelTearFrame = () => {
+    if (tearFrame) cancelAnimationFrame(tearFrame);
+    tearFrame = 0; tearPending = null;
+  };
   const resetStrip = () => {
+    cancelTearFrame();
+    clearTimeout(resetTimer);
     flap.style.transition = "transform .38s cubic-bezier(.2,.9,.25,1.15)";
     flap.style.transform = ""; flap.style.transformOrigin = "";
     if (guide) { guide.style.transform = ""; guide.style.opacity = ""; }
@@ -1765,11 +1827,19 @@ function attachTear(packEl) {
     packEl.style.setProperty("--tear-flex", "0deg");
     packEl.style.setProperty("--tear-pull", "0px");
     packEl.classList.remove("tearing");
-    setTimeout(() => { flap.style.transition = ""; if (seam) seam.style.transition = ""; }, 400);
+    resetTimer = setTimeout(() => {
+      if (dragging || !packEl.isConnected || packState?.phase !== "sealed") return;
+      flap.style.transition = ""; if (seam) seam.style.transition = "";
+      packEl.classList.add("untouched");
+    }, 380);
   };
   packEl.addEventListener("pointerdown", (e) => {
-    if (!packState || packState.phase !== "sealed") return;
+    if (!packState || packState.phase !== "sealed" || dragging || e.isPrimary === false) return;
     if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (packEl.classList.contains("locked")) { startRip(1, -0.25); return; }
+    clearTimeout(resetTimer);
+    cancelTearFrame();
+    width = packEl.offsetWidth || 300; // keep layout reads out of pointermove
     dragging = true; moved = false; pointerId = e.pointerId;
     last = { x: e.clientX, y: e.clientY }; startX = e.clientX; startY = e.clientY;
     dist = 0; lastTick = 0; speed = 0; lastT = e.timeStamp || performance.now();
@@ -1793,7 +1863,6 @@ function attachTear(packEl) {
     dist += step; last = { x: e.clientX, y: e.clientY };
     const now = e.timeStamp || performance.now();
     const dt = Math.max(8, now - lastT); lastT = now;
-    const width = packEl.getBoundingClientRect().width || 300;
     const inst = (step / dt) * 100 / width;          // pack-widths per 100 ms
     speed += (Math.min(1.2, inst) - speed) * 0.35;     // smoothed, so the sound doesn't chatter
     const progress = Math.min(1, dist / (width * 0.95));
@@ -1807,6 +1876,7 @@ function attachTear(packEl) {
     if (progress - lastTick > 0.07) { lastTick = progress; if (!S) crinkle(0.35 + progress * 0.6); buzz(4); }
     if (progress >= 0.72) {
       dragging = false;
+      cancelTearFrame();
       delete packEl.dataset.tearAudio;
       if (S) S.dragStop(0.05);
       startRip(dirX, dirY, { fromDrag: progress });
@@ -1818,7 +1888,7 @@ function attachTear(packEl) {
     const S = sfx();
     delete packEl.dataset.tearAudio;
     if (S) S.dragStop(0.08);
-    const width = packEl.getBoundingClientRect().width || 300;
+    cancelTearFrame();
     const progress = dist / (width * 0.95);
     if (!moved) {
       // a tap on the pack rips it, with the same multi-stage tear as the button
@@ -1830,7 +1900,7 @@ function attachTear(packEl) {
   };
   packEl.addEventListener("pointerup", end);
   packEl.addEventListener("pointercancel", (e) => {
-    if (!dragging) return;
+    if (!dragging || e.pointerId !== pointerId) return;
     dragging = false; pointerId = null;
     const S = sfx(); delete packEl.dataset.tearAudio; if (S) S.dragStop(0.08);
     resetStrip();
@@ -1863,11 +1933,13 @@ async function startRip(dirX, dirY, opts = {}) {
   const token = ++ripToken;
   const ripStartedAt = performance.now();
   packState.phase = "ripping";
+  setOpeningStage("ripping");
   const scene = $("#pack-scene");
   const packEl = $("#pack");
   const flap = packEl && packEl.querySelector(".pack-flap");
-  $("#stage-actions").innerHTML = "";
+  $("#stage-actions").innerHTML = '<div class="opening-status" role="status"><span class="opening-dot" aria-hidden="true"></span> Opening pack…</div>';
   $("#stage-hint").textContent = "Ripping…";
+  keepOpeningInView();
   const S = sfx();
   const fromDrag = opts.fromDrag || 0;
   if (S) S.rip(fromDrag); else { crinkle(1, 0.28); setTimeout(() => crinkle(0.8, 0.2), 90); }
@@ -1915,7 +1987,7 @@ async function startRip(dirX, dirY, opts = {}) {
     pulls = Game.betterPack(pulls, drawPack(set, cards)); // Lucky Charm: keep the better of two packs
     charmUsed = true;
   }
-  preloadCards(pulls.slice(-3).map((p) => p.card)); // start fetching the hit art while prices load
+  preloadCards([...pulls.slice(0, 2), ...pulls.slice(-1)].map((p) => p.card)); // visible card textures warm during the price request
   await pricePulls(pulls);
   if (set.id === "promovault") pulls.forEach((p, i) => { p.price = capVaultPrice(p.price, i, p.card); });
   if (set.id === "promovault") {
@@ -1951,14 +2023,15 @@ async function startRip(dirX, dirY, opts = {}) {
   updateStatsChip(); updateBinderProgress();
   // Heavy off-stage re-renders wait until the reveal is on screen; doing them
   // here (167 selector tiles, hits rail, Adventure shop) stalls the flip.
-  setTimeout(() => { try { renderSelectorStates(); renderOwnHits(); renderAdventure(false); } catch { /* views refresh on next open */ } }, 900);
+  // The pending refresh is flushed at summary or when leaving the opening stage.
   // The tear animation and the network load run in parallel: reveal once
   // ~620ms of animation have played in total, not 620ms after loading ends.
-  const revealDelay = (typeof fastOpen !== "undefined" && fastOpen) ? 80
-    : Math.max(60, 620 - (performance.now() - ripStartedAt));
+  const revealDelay = (REDUCED_MOTION || (typeof fastOpen !== "undefined" && fastOpen)) ? 0
+    : Math.max(40, (fromDrag ? 420 : 540) - (performance.now() - ripStartedAt));
   setTimeout(() => { if (token !== ripToken) return; if (typeof fastOpen !== "undefined" && fastOpen) revealAll(); else showReveal(); }, revealDelay);
 }
 function showStageError(set, err) {
+  setOpeningStage("error");
   $("#pack-area").hidden = true;
   const msg = $("#stage-msg");
   msg.hidden = false;
@@ -1991,6 +2064,7 @@ function finishBadges(p) {
 let revealEnterDir = 0;
 function showReveal() {
   const enterDir = revealEnterDir; revealEnterDir = 0;
+  setOpeningStage("reveal");
   $("#stage-actions").classList.remove("sticky-actions");
   $("#pack-area").hidden = true;
   const summaryArea = $("#summary-area");
@@ -2013,10 +2087,10 @@ function showReveal() {
           <div class="flip-side flip-front"></div>
         </div>
       </div>
-      <div class="reveal-info" id="reveal-info" aria-live="polite"><div class="rmeta">Tap the card to flip it</div></div>
+      <div class="reveal-info ready" id="reveal-info" aria-live="polite"><div class="rmeta">Tap or swipe to flip</div></div>
     </div>`;
   $("#stage-hint").textContent = isHit ? "Last card — the hit. TAP TO FLIP" : "TAP TO FLIP";
-  $("#stage-actions").innerHTML = `<button class="btn secondary" id="reveal-all">SKIP TO RESULTS</button>`;
+  $("#stage-actions").innerHTML = `<button class="btn" id="flip-action">FLIP CARD</button><button class="btn secondary" id="reveal-all">SKIP TO RESULTS</button>`;
   $("#reveal-all").addEventListener("click", revealAll);
   if (packState.heldBack === index) $("#stage-hint").textContent = "Hold up — a big pull. Flip it.";
   const flipEl = $("#flip-card");
@@ -2024,9 +2098,16 @@ function showReveal() {
   // about the pull (a spoiler for the hit) is readable in the DOM or "view source" beforehand.
   const frontHTML = () => cardFrontHTML(p.card, "high", true) + (p.finish !== "normal" || tier(p.card.rarity) >= 80 ? '<div class="holo-shine"></div>' : "");
   let flipped = false, startX = null;
-  let leaveDir = 0;
+  let leaveDir = 0, advancing = false, readyAt = 0;
+  const stateAtRender = packState;
+  const live = () => flipEl.isConnected && packState === stateAtRender && packState.phase === "reveal" && packState.index === index;
+  const canAdvance = () => live() && !advancing && performance.now() >= readyAt;
   const goNext = () => {
-    packState.index++; packState.flipped = false;
+    if (!flipped || !canAdvance() || index >= pulls.length - 1) return;
+    advancing = true;
+    const button = $("#next-card"); if (button) button.disabled = true;
+    packState.index = index + 1; packState.flipped = false;
+    syncPendingProgress();
     const dir = leaveDir || -1; leaveDir = 0;
     // slide the finished card off with the swipe, then bring the next one in
     if (!REDUCED_MOTION && flipEl.isConnected) {
@@ -2036,10 +2117,11 @@ function showReveal() {
       flipEl.classList.add("swipe-off");
       const S = sfx(); if (S) S.cardSlide();
       revealEnterDir = -dir;
-      setTimeout(() => { if (packState && packState.phase === "reveal") showReveal(); }, 90);
+      setTimeout(() => { if (packState === stateAtRender && packState.phase === "reveal" && packState.index === index + 1) showReveal(); }, 170);
     } else { revealEnterDir = 0; showReveal(); }
   };
   const advance = (silent = false) => {
+    if (!canAdvance()) return;
     if (!flipped) {
       flipped = true;
       packState.flipped = true;
@@ -2048,6 +2130,8 @@ function showReveal() {
       flipEl.setAttribute("aria-label", "Flipped card " + (index + 1) + " of " + pulls.length);
       flipEl.classList.add("flipped");
       const rl = rarityLevel(p, set); const stageEl=$("#stage"); if(stageEl) stageEl.dataset.rarity=rl;
+      readyAt = performance.now() + (silent || REDUCED_MOTION ? 0 : rl >= 2 ? 450 : 280);
+      $("#reveal-info").classList.remove("ready");
       if (rl) flipEl.classList.add("aura", "aura-" + rl);
       if (rl >= 2 && !silent) { sting(rl); flipEl.classList.add("slow-flip"); const st = $("#stage"); if (st) { st.classList.remove("flash-gold"); void st.offsetWidth; st.classList.add("flash-gold"); } }
       if (!silent) {
@@ -2080,8 +2164,14 @@ function showReveal() {
         ? `<button class="btn" id="next-card">NEXT CARD ›</button><button class="btn secondary" id="reveal-all">SKIP TO RESULTS</button>`
         : `<button class="btn" id="see-summary">SEE RESULTS</button>`;
       const next = $("#next-card"); if (next) next.addEventListener("click", goNext);
+      const primary = next || $("#see-summary");
+      if (primary && !silent && !REDUCED_MOTION) {
+        primary.disabled = true;
+        setTimeout(() => { if (live() && primary.isConnected) primary.disabled = false; }, Math.max(0, readyAt - performance.now()));
+      }
       const all = $("#reveal-all"); if (all) all.addEventListener("click", revealAll);
-      const sum = $("#see-summary"); if (sum) sum.addEventListener("click", showSummary);
+      const sum = $("#see-summary"); if (sum) sum.addEventListener("click", () => { if (canAdvance()) showSummary(); });
+      keepOpeningInView();
       const zb = $("#zoom-card"); if (zb) zb.addEventListener("click", (e) => { e.stopPropagation(); const img = flipEl.querySelector(".flip-front img.cardface"); if (img) openZoom(img.currentSrc || img.src, p.card.name, p.finish !== "normal" || rarityLevel(p, set) >= 1, wishEntryOf(p.card, set, p.price)); });
     } else if (index < pulls.length - 1) {
       goNext();
@@ -2089,9 +2179,15 @@ function showReveal() {
   };
   // Resuming an interrupted pack: restore this card already flipped.
   if (packState.flipped) advance(true);
-  try { flipEl.focus({ preventScroll: true }); } catch { /* ignore */ }
+  const flipAction = $("#flip-action"); if (flipAction) flipAction.addEventListener("click", () => advance());
+  keepOpeningInView();
+  // Keyboard users retain a focus target; touch users do not get an
+  // unsolicited focus/scroll jump as the card appears.
+  if (!matchMedia("(pointer: coarse)").matches) {
+    try { flipEl.focus({ preventScroll: true }); } catch { /* ignore */ }
+  }
   flipEl.addEventListener("click", () => advance());
-  flipEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); advance(); } });
+  flipEl.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) advance(); } });
   flipEl.addEventListener("pointermove", (e) => {
     if (e.pointerType !== "mouse") return; // touch: --mx/--my repaints fight the swipe
     const r = flipEl.getBoundingClientRect();
@@ -2102,47 +2198,74 @@ function showReveal() {
   // The card follows the finger (with a little tilt and lift) and springs back if the swipe is short.
   const reveal = area.querySelector(".reveal");
   let startY = 0, swiped = false, tracking = false, lastMoveX = 0, lastMoveT = 0, vx = 0;
+  let pointerId = null, dragFrame = 0, dragX = 0;
+  const stopFrame = () => { if (dragFrame) cancelAnimationFrame(dragFrame); dragFrame = 0; };
   reveal.addEventListener("pointerdown", (e) => {
-    if (e.target.closest && e.target.closest("button, a")) { startX = null; return; }
+    if (!canAdvance() || tracking || e.isPrimary === false || (e.pointerType === "mouse" && e.button !== 0)) return;
+    if (e.target.closest && e.target.closest("button, a")) return;
     startX = e.clientX; startY = e.clientY; swiped = false; tracking = true;
+    pointerId = e.pointerId;
     lastMoveX = e.clientX; lastMoveT = e.timeStamp || performance.now(); vx = 0;
   });
   reveal.addEventListener("pointermove", (e) => {
-    if (!tracking || startX == null || REDUCED_MOTION) return;
+    if (!tracking || startX == null || e.pointerId !== pointerId) return;
     const dx = e.clientX - startX, dy = e.clientY - startY;
     if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy)) return;
     const now = e.timeStamp || performance.now();
     const dt = Math.max(1, now - lastMoveT);
     vx = 0.6 * vx + 0.4 * ((e.clientX - lastMoveX) / dt);
     lastMoveX = e.clientX; lastMoveT = now;
-    const pull = Math.sign(dx) * Math.pow(Math.abs(dx), 0.92);
-    flipEl.classList.add("dragging");
-    flipEl.style.setProperty("--swipe-x", pull.toFixed(1) + "px");
-    flipEl.style.setProperty("--swipe-r", (Math.max(-12, Math.min(12, dx / 14))).toFixed(2) + "deg");
+    if (REDUCED_MOTION) return;
+    if (!flipEl.classList.contains("dragging")) {
+      try { reveal.setPointerCapture(pointerId); } catch { /* pointer may already be gone */ }
+      flipEl.classList.add("dragging");
+    }
+    dragX = dx;
+    if (!dragFrame) dragFrame = requestAnimationFrame(() => {
+      dragFrame = 0;
+      if (!tracking || !live()) return;
+      const pull = Math.sign(dragX) * Math.pow(Math.abs(dragX), 0.92);
+      flipEl.style.setProperty("--swipe-x", pull.toFixed(1) + "px");
+      flipEl.style.setProperty("--swipe-r", (Math.max(-10, Math.min(10, dragX / 17))).toFixed(2) + "deg");
+    });
   });
   const settleBack = () => {
+    stopFrame();
     flipEl.classList.remove("dragging");
     flipEl.classList.add("spring-back");
     flipEl.style.setProperty("--swipe-x", "0px");
     flipEl.style.setProperty("--swipe-r", "0deg");
-    setTimeout(() => flipEl.classList.remove("spring-back"), 360);
+    setTimeout(() => flipEl.classList.remove("spring-back"), 260);
+  };
+  const release = () => {
+    const id = pointerId;
+    startX = null; tracking = false; pointerId = null;
+    stopFrame();
+    if (id !== null && reveal.hasPointerCapture?.(id)) reveal.releasePointerCapture(id);
   };
   reveal.addEventListener("pointerup", (e) => {
-    if (startX != null) {
-      const dx = e.clientX - startX, dy = e.clientY - startY;
-      const horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
-      const flung = horizontal && Math.abs(dx) > 18 && Math.abs(vx) > 0.55 && Math.sign(vx) === Math.sign(dx);
-      if (horizontal && (Math.abs(dx) > 40 || flung)) {
-        swiped = true;
-        if (flipped && index < pulls.length - 1) leaveDir = Math.sign(dx) || -1;
-        advance();
-        if (!flipEl.classList.contains("swipe-off")) settleBack();
-      } else if (flipEl.classList.contains("dragging")) settleBack();
-    }
-    startX = null; tracking = false;
+    if (!tracking || e.pointerId !== pointerId) return;
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    const horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
+    const flung = horizontal && Math.abs(dx) > 18 && Math.abs(vx) > 0.55 && Math.sign(vx) === Math.sign(dx);
+    if (horizontal && (Math.abs(dx) > 40 || flung)) {
+      swiped = true;
+      if (flipped && index < pulls.length - 1) leaveDir = Math.sign(dx) || -1;
+      advance();
+      if (!flipEl.classList.contains("swipe-off")) settleBack();
+    } else if (flipEl.classList.contains("dragging")) { swiped = true; settleBack(); }
+    release();
   });
-  reveal.addEventListener("pointercancel", () => { startX = null; tracking = false; if (flipEl.classList.contains("dragging")) settleBack(); });
-  flipEl.addEventListener("click", (e) => { if (swiped) { e.stopImmediatePropagation(); swiped = false; } }, true);
+  const cancel = (e) => {
+    if (!tracking || e.pointerId !== pointerId) return;
+    release();
+    if (flipEl.classList.contains("dragging")) settleBack();
+  };
+  reveal.addEventListener("pointercancel", cancel);
+  // Touch implicitly captures the card first; transferring capture to the
+  // reveal emits a bubbled lostpointercapture from the card, not the reveal.
+  reveal.addEventListener("lostpointercapture", (e) => { if (e.target === reveal) cancel(e); });
+  reveal.addEventListener("click", (e) => { if (swiped) { e.stopImmediatePropagation(); swiped = false; } }, true);
 }
 /* "Reveal all" skips the commons but never the moment: it jumps to the next big
    card (ultra / IR / SIR / hyper, or $25+) still face down, and always holds the
@@ -2351,6 +2474,8 @@ function showSummary() {
   if (!packState) return;
   const resumedSummary = packState.phase === "summary"; // no re-celebration on resume
   packState.phase = "summary";
+  setOpeningStage("summary");
+  flushOpeningRefresh();
   packState.flipped = true;
   syncPendingProgress();
   $("#pack-area").hidden = true;
@@ -2389,6 +2514,7 @@ function showSummary() {
       ${adv ? `<p class="summary-grading-link">♛ Slab a hit? <button type="button" class="link-btn" id="summary-grading">Open Grading</button> — $50, or a free voucher from login Day 2.</p>` : ""}
     </div>`;
   $("#stage-actions").classList.add("sticky-actions");
+  keepOpeningInView();
   $("#stage-hint").textContent = adv
     ? "Pulls added to your Adventure collection — sell them any time from the Adventure tab."
     : "All pulls saved to your binder.";
@@ -4196,6 +4322,7 @@ function paidPackInFlight() {
 }
 function switchView(name, opts = {}) {
   document.body.dataset.view = name;
+  if (name !== "rip") flushOpeningRefresh();
   if (window.trackEvent) trackEvent("pageview", { view: name }); if (typeof closeSheets === "function") closeSheets();
   if (name === "rip" && !opts.keepMode && playMode !== "free" && !paidPackInFlight()) setPlayMode("free", false);
   document.querySelectorAll(".tab").forEach((t) => {
@@ -5025,8 +5152,9 @@ function countUpPrice(el) {
   if (!el || REDUCED_MOTION || fastOpen) return;
   const target = parseFloat(el.dataset.countup);
   if (!isFinite(target) || target <= 0) return;
-  const t0 = performance.now(), dur = 800;
+  const t0 = performance.now(), dur = 220;
   const step = (t) => {
+    if (!el.isConnected) return;
     const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
     el.textContent = money(target * e);
     if (k < 1) requestAnimationFrame(step); else el.textContent = money(target);

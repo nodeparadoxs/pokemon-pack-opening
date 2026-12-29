@@ -227,3 +227,12 @@ Unit tests: `node --test tests/links.test.mjs tests/economy.test.mjs tests/progr
   write + retry, registration honors the unchecked bring-progress opt-out end-to-end (fresh
   account + cleared browser save; checked moves save and login calendar together), and
   **Delete account** (password re-entry) wipes the account server-side and the local save.
+
+### Opening experience regression check
+The optional browser test exercises the sealed-to-reveal transition, touch drag/short-tear reset, card flip/rapid clicks, swipe, skip, and fast-open on mobile and desktop against mocked data. No account or live API is used. Run it from the repository root (Node 24):
+```sh
+npm install --no-save --no-package-lock playwright
+npx playwright install chromium
+node scripts/test-opening-browser.cjs
+```
+If Chromium is already available, set `RIP_CHROMIUM_EXECUTABLE` to its binary path.
