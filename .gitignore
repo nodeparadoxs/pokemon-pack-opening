@@ -2,3 +2,8 @@ cf-public/
 .wrangler/
 node_modules/
 .dev.vars
+
+.env
+.env.*
+.dev.vars.*
+!.env.example
