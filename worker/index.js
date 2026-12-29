@@ -1,3 +1,4 @@
+import { readBoundedJSON, isCrossOriginMutation, cookie } from "./request.js";
 import { runBots, isBotName, syncBots, botEarnings } from "./bots.js";
 import { marketApi, marketSweep, marketHasObligations } from "./market.js";
 import { runMarketBots, marketBotIds, excludeMarketBots, MARKET_BOT_NAMES } from "./market-bots.js";
@@ -88,18 +89,7 @@ async function pbkdf2(password, saltBytes, iters = PBKDF2_ITERS) {
   const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: iters }, key, 256);
   return b64(bits);
 }
-async function readJSON(request) {
-  const len = Number(request.headers.get("content-length") || 0);
-  if (len > MAX_BODY) return null;
-  const text = await request.text();
-  if (text.length > MAX_BODY) return null;
-  try { return JSON.parse(text || "{}"); } catch { return null; }
-}
-function cookie(request, name) {
-  const c = request.headers.get("Cookie") || "";
-  for (const part of c.split(/;\s*/)) { const i = part.indexOf("="); if (i > 0 && part.slice(0, i) === name) return decodeURIComponent(part.slice(i + 1)); }
-  return null;
-}
+const readJSON = request => readBoundedJSON(request, MAX_BODY);
 function sessionCookie(token, maxAge) {
   return "ppo_sid=" + (token || "") + "; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=" + maxAge;
 }
@@ -1132,10 +1122,7 @@ async function api(request, env) {
   const url = new URL(request.url);
   const p = url.pathname;
   const m = request.method;
-  if (m !== "GET" && m !== "HEAD") {
-    const origin = request.headers.get("Origin");
-    if (origin && new URL(origin).host !== url.host) return err("Cross-site request blocked.", 403);
-  }
+  if (isCrossOriginMutation(request)) return err("Cross-site request blocked.", 403);
   if (p === "/api/health") return json({ ok: true, chat: true, accounts: true });
   if (p === "/api/analytics/event" && m === "POST") return analyticsEvent(request, env, analyticsDeps);
   if (p === "/api/analytics/summary" && m === "GET") return analyticsSummary(request, env, analyticsDeps);
