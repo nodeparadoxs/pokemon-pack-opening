@@ -200,7 +200,7 @@ test("top-slabs endpoint: derives from saves, excludes bots, caches 60s", async 
 test("wiring: section, fetch with leaderboard, chat slab tag, request-to-buy, analytics", () => {
   const index = read("index.html"), app = read("app.js"), cloud = read("cloud.js"),
     worker = read("worker/index.js"), market = read("worker/market.js");
-  assert.match(index, /♛ Top Slabs/);
+  assert.match(index, /♛ Top Simulated Grades/);
   assert.match(index, /id="top-slabs"/);
   // fetched alongside the leaderboard, no separate polling loop
   assert.match(app, /fetch\(`\/api\/top-slabs\?top=24`/);

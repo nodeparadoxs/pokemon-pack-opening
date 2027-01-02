@@ -1,0 +1,206 @@
+/* Reusable, copyright-conscious virtual booster packaging. The renderer marks
+   concepts as simulations; no art is presented as a photograph of official stock. */
+.rb-pack-art {
+  --rb-foil1: #2475c9;
+  --rb-foil2: #10233f;
+  --rb-accent: #7fe7ff;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid rgba(255,255,255,.55);
+  border-radius: 3px;
+  color: #fff;
+  background:
+    radial-gradient(ellipse at 51% 46%, rgba(255,255,255,.18), transparent 43%),
+    linear-gradient(112deg, transparent 0 12%, rgba(255,255,255,.23) 19%, transparent 27% 52%, rgba(255,255,255,.13) 61%, transparent 69%),
+    repeating-linear-gradient(122deg, rgba(255,255,255,.035) 0 1px, transparent 1px 5px),
+    linear-gradient(155deg, color-mix(in srgb,var(--rb-foil1) 74%,#fff), var(--rb-foil1) 37%, var(--rb-foil2) 100%);
+  box-shadow: inset 0 0 0 2px rgba(0,0,0,.2), inset 0 0 17px rgba(0,0,0,.35);
+  font-family: Inter, Outfit, system-ui, sans-serif;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.rb-pack-art *, .rb-pack-art *::before, .rb-pack-art *::after { box-sizing: border-box; }
+.rb-pack-art__seal {
+  position: absolute;
+  z-index: 6;
+  left: 0;
+  width: 100%;
+  height: 5.3%;
+  background: linear-gradient(180deg,rgba(255,255,255,.46),rgba(255,255,255,.07) 35%,rgba(0,0,0,.2));
+  border-top: 1px solid rgba(255,255,255,.52);
+  border-bottom: 1px solid rgba(0,0,0,.4);
+}
+.rb-pack-art__seal::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: .55;
+  background: repeating-linear-gradient(90deg,transparent 0 5px,rgba(0,0,0,.32) 5px 6px,rgba(255,255,255,.22) 6px 7px);
+}
+.rb-pack-art__seal--top { top: 0; }
+.rb-pack-art__seal--bottom { bottom: 0; transform: rotate(180deg); }
+.rb-pack-art__side {
+  position: absolute;
+  z-index: 5;
+  top: 4.8%;
+  bottom: 4.8%;
+  width: 2.1%;
+  opacity: .72;
+  background: repeating-linear-gradient(0deg,rgba(255,255,255,.4) 0 2px,transparent 2px 5px);
+}
+.rb-pack-art__side--left { left: 0; }
+.rb-pack-art__side--right { right: 0; }
+.rb-pack-art__brand {
+  position: absolute;
+  z-index: 2;
+  top: 7.1%;
+  left: 8%;
+  right: 8%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1;
+  text-shadow: 0 2px 3px rgba(0,0,0,.8), 0 0 8px rgba(0,0,0,.65);
+}
+.rb-pack-art__tcg {
+  font-family: Outfit, Inter, system-ui, sans-serif;
+  font-size: clamp(10px, 4.1vw, 21px);
+  font-weight: 900;
+  font-style: italic;
+  letter-spacing: -.07em;
+  color: #fff;
+  -webkit-text-stroke: .35px rgba(20,23,47,.8);
+}
+.rb-pack-art__game {
+  margin-top: 2px;
+  font-size: clamp(5px, 1.55vw, 8px);
+  font-weight: 900;
+  letter-spacing: .16em;
+}
+.rb-pack-art__logo-wrap {
+  position: absolute;
+  z-index: 3;
+  top: 18%;
+  left: 8%;
+  right: 8%;
+  height: 14%;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,.82));
+}
+.rb-pack-art__logo {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+.rb-pack-art__wordmark {
+  max-width: 100%;
+  color: #fff;
+  font-family: Outfit, Inter, system-ui, sans-serif;
+  font-weight: 900;
+  font-size: clamp(12px, 5.4vw, 27px);
+  line-height: .92;
+  letter-spacing: -.045em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 1px rgba(0,0,0,.78), 1px 0 rgba(13,20,45,.9), -1px 0 rgba(13,20,45,.9);
+}
+.rb-pack-art__hero {
+  position: absolute;
+  z-index: 1;
+  top: 31.5%;
+  left: 11%;
+  width: 78%;
+  height: 47%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.72);
+  border-radius: 13% / 8%;
+  background:
+    radial-gradient(ellipse at 50% 32%,color-mix(in srgb,var(--rb-accent) 45%,transparent),transparent 66%),
+    linear-gradient(155deg,rgba(8,15,43,.35),rgba(4,7,20,.92));
+  box-shadow: 0 3px 12px rgba(0,0,0,.5), inset 0 0 0 2px rgba(255,255,255,.1);
+}
+.rb-pack-art__hero img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 4px rgba(0,0,0,.48));
+}
+.rb-pack-art__hero img[hidden] { display: none; }
+.rb-pack-art__hero--empty::before {
+  content: "CHASE ART";
+  color: rgba(255,255,255,.76);
+  font-size: clamp(7px,2.1vw,11px);
+  font-weight: 800;
+  letter-spacing: .16em;
+}
+.rb-pack-art__hero-shine {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(116deg,transparent 23%,rgba(255,255,255,.32) 34%,transparent 45%);
+  mix-blend-mode: screen;
+}
+.rb-pack-art__name {
+  position: absolute;
+  z-index: 3;
+  top: 80%;
+  left: 7%;
+  right: 7%;
+  color: #fff;
+  font-size: clamp(8px,3vw,15px);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: .045em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 4px #000,0 0 8px #000;
+  overflow-wrap: anywhere;
+}
+.rb-pack-art__footer {
+  position: absolute;
+  z-index: 3;
+  left: 5%;
+  right: 5%;
+  bottom: 7%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  color: rgba(255,255,255,.94);
+  font-size: clamp(5px,1.45vw,7px);
+  font-weight: 800;
+  letter-spacing: .11em;
+  text-shadow: 0 1px 3px #000;
+}
+.rb-pack-art__footer i {
+  width: 5px;
+  height: 5px;
+  flex: 0 0 5px;
+  border-radius: 50%;
+  background: var(--rb-accent);
+  box-shadow: 0 0 6px var(--rb-accent);
+}
+.rb-pack-art__glint {
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  background:
+    linear-gradient(111deg,transparent 0 42%,rgba(255,255,255,.16) 49%,transparent 57%),
+    radial-gradient(ellipse at 12% 55%,rgba(255,255,255,.17),transparent 27%);
+  mix-blend-mode: screen;
+}
+.rb-pack-art--mini .rb-pack-art__brand { top: 6.5%; }
+.rb-pack-art--mini .rb-pack-art__logo-wrap { top: 17%; height: 14%; }
+.rb-pack-art--mini .rb-pack-art__hero { top: 31%; height: 48%; }
+.rb-pack-art--mini .rb-pack-art__name { font-size: clamp(7px,2.5vw,12px); }
+@media (prefers-reduced-motion: no-preference) {
+  .rb-pack-art { transition: filter .18s ease; }
+}

@@ -195,7 +195,7 @@ test("calendar Day 2 voucher + queue/slab UI wiring", () => {
   assert.match(app, /adventure\.gradeVouchers = gradeVouchers\(\) \+ r\.voucher/);
   assert.match(app, /gradingQueue = \[\.\.\.gradingQueue\(\),\s*\{ uid, submittedAt: Date\.now\(\), readyAt: Date\.now\(\) \+ G\.GRADE_WAIT_MS/);
   assert.match(app, /scan-laser/); assert.match(app, /scan-mag/);
-  assert.match(app, /RB<br>GRADING/); assert.doesNotMatch(app, /Beckett/i);
+  assert.match(app, /PSA-STYLE<br>SIMULATED/); assert.match(app, /SIMULATED • NOT PSA CERTIFIED/); assert.doesNotMatch(app, /Beckett/i);
   assert.match(app, /renderGlassCase/); assert.match(index, /id="glass-case"/);
   assert.match(index, /shared\/grading\.js\?v=20261223-gradescan15/);
   assert.match(app, /Grade it\?/);
@@ -230,8 +230,8 @@ test("grading discoverability: Adventure entry, hub modal, More + binder doors; 
   const app = read("app.js"), index = read("index.html"), css = read("mystic.css");
   // Adventure entry card near the collection, explaining fee/voucher/scan
   assert.match(index, /id="grading-entry"/);
-  assert.match(index, /♛ RipBooster Grading/);
-  assert.match(index, /\$50 a card/);
+  assert.match(index, /♛ PSA-style Simulated Grading/);
+  assert.match(index, /\$50 per card/);
   assert.match(index, /free voucher from login-calendar Day 2/);
   assert.match(index, /id="grading-entry-btn"/);
   assert.match(index, /id="grading-entry-sub"/);
@@ -264,11 +264,11 @@ test("grading discoverability: Adventure entry, hub modal, More + binder doors; 
   // styles + cache-bust for the changed assets
   assert.match(css, /\.grading-entry\{/);
   assert.match(css, /\.gh-row\{/);
-  assert.match(index, /app\.js\?v=20261229-mobile-opening1/);
+  assert.match(index, /app\.js\?v=20270102-crown1/);
   assert.match(index, /shared\/grading\.js\?v=20261223-gradescan15/);
   // 15s scan everywhere (Michael: 90s was long enough to exit out)
   assert.match(index, /~15-second scan/);
-  assert.match(app, /Scan takes ~15 seconds/);
+  assert.match(app, /Simulated scan takes ~15 seconds/);
   assert.match(app, /~15-second scan/);
   assert.doesNotMatch(index, /90-second scan/);
   assert.doesNotMatch(app, /90-second scan|90 seconds/);

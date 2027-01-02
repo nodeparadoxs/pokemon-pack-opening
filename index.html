@@ -12,7 +12,7 @@
 <meta name="google-site-verification" content="PASTE_GOOGLE_CODE_HERE">
 <meta name="msvalidate.01" content="PASTE_BING_CODE_HERE">
 -->
-<meta name="theme-color" content="#0c0e11">
+<meta name="theme-color" content="#100d19">
 <link rel="canonical" href="https://ripbooster.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RipBooster">
@@ -37,7 +37,7 @@
 {"@type":"Question","name":"Is RipBooster a free Pokémon pack simulator?","acceptedAnswer":{"@type":"Answer","text":"Yes. RipBooster is a free Pokémon pack opening simulator — open booster packs online from all 167 sets, Base Set (1999) through Mega Evolution, with unlimited free-play rips and no download. Adventure mode adds a pack shop, daily wheel, grading and trading, and new accounts start with a $500 in-game bonus."}},
 {"@type":"Question","name":"Are the pull rates and card prices real?","acceptedAnswer":{"@type":"Answer","text":"Pull rates are modeled on each set's real pack structure — rarity slots, holo and reverse-holo finishes, and 1st Edition chances on vintage sets. Card values come from real TCGplayer market prices for the exact finish and edition you pulled."}},
 {"@type":"Question","name":"Can I open vintage packs like Base Set and Jungle?","acceptedAnswer":{"@type":"Answer","text":"Yes — every era is here: Base Set, Jungle, Fossil, Team Rocket, Gym, Neo, e-Card, EX, Diamond & Pearl, Black & White, XY, Sun & Moon, Sword & Shield, Scarlet & Violet and Mega Evolution, plus McDonald's, POP and TCG Pocket sets."}},
-{"@type":"Question","name":"What can I do with the cards I pull?","acceptedAnswer":{"@type":"Answer","text":"Sell pulls to the shop at 88% of market value, grade your best hits into black-and-gold RipBooster slabs, trade with players and bots on the Free Market, battle friends pack-for-pack in Rip Battle, and climb the leaderboard — held cards count at full market value."}},
+{"@type":"Question","name":"What can I do with the cards I pull?","acceptedAnswer":{"@type":"Answer","text":"Sell pulls to the shop at 88% of market value, request PSA-style simulated grades for your best hits in red-and-white slabs, trade with players and bots on the Free Market, battle friends pack-for-pack in Rip Battle, and climb the leaderboard — held cards count at full market value. Simulated only, not PSA grading or certification; RipBooster is not affiliated with PSA and issues no real certification numbers."}},
 {"@type":"Question","name":"Is RipBooster affiliated with Nintendo or The Pokémon Company?","acceptedAnswer":{"@type":"Answer","text":"No. RipBooster is a fan-made simulator, not affiliated with Nintendo, Game Freak, or The Pokémon Company. Adventure dollars are in-game only — nothing can be bought, sold, or cashed out for real money."}}
 ]}]}
 </script>
@@ -50,6 +50,9 @@
 <link rel="stylesheet" href="mystic.css?v=20261223-coffee1">
 <link rel="stylesheet" href="polish.css?v=20261229-mobile-opening1">
 <link rel="stylesheet" href="mystic-shop.css?v=20270102-shop1">
+<link rel="stylesheet" href="ripbooster-theme.css?v=20270102">
+<link rel="stylesheet" href="pack-art.css?v=20270102">
+<link rel="stylesheet" href="psa-style.css?v=20270102-simgrading1">
 </head>
 <body>
 <header class="topbar">
@@ -247,8 +250,9 @@
 
     <section class="panel grading-entry" id="grading-entry" aria-label="RipBooster Grading">
       <div class="ge-text">
-        <h3>♛ RipBooster Grading</h3>
-        <p>Slab your best Adventure pulls in black &amp; gold. <b>$50 a card</b> — or a free voucher from login-calendar Day 2. ~15-second scan; a 9.5 is worth 1.8× raw and a 10 is 2.5× to collectors in the Free Market.</p>
+        <h3>♛ PSA-style Simulated Grading</h3>
+        <p>Give your best Adventure pulls a red-and-white simulated slab. <b>$50 per card</b> — or a free voucher from login-calendar Day 2. ~15-second scan; simulated 9.5 and 10 grades use the existing in-game collector multipliers.</p>
+        <p class="psa-sim-notice">Fan-made simulation only: PSA-style presentation, not PSA grading or certification. RipBooster is not affiliated with PSA and issues no real certification numbers.</p>
         <p class="ge-sub" id="grading-entry-sub"></p>
       </div>
       <button type="button" class="btn ge-btn" id="grading-entry-btn">♛ Open Grading</button>
@@ -356,7 +360,7 @@
     <section class="panel wishlist-panel" id="wishlist-panel" aria-label="Wishlist chase cards"></section>
 
     <section class="panel glass-case" id="glass-case" aria-label="Glass case of graded slabs" hidden></section>
-    <p class="hint binder-grade-note">♛ Want a slab? Grade Adventure cards from <button type="button" class="link-btn" id="binder-grading-btn">♛ Grading</button> — $50, or a free voucher from login Day 2.</p>
+    <p class="hint binder-grade-note">♛ Want a simulated PSA-style slab? Grade Adventure cards from <button type="button" class="link-btn" id="binder-grading-btn">♛ Simulated Grading</button> — $50, or a free voucher from login Day 2. Simulated only; not PSA certified.</p>
 
     <div class="selector-controls">
       <select id="binder-set" autocomplete="off" aria-label="Binder set"></select>
@@ -437,8 +441,8 @@
     </section>
     <section class="panel top-slabs-panel">
       <div class="ts-head">
-        <h3>♛ Top Slabs</h3>
-        <span>The most valuable graded cards across all players — slabbed value (raw market × grade). Grade Adventure cards from the Adventure tab; 9.5+ reveals announce in chat.</span>
+        <h3>♛ Top Simulated Grades</h3>
+        <span>The most valuable PSA-style simulated grades across players — collector value (raw market × in-game grade). 9.5+ simulated reveals announce in chat. Not PSA grading or certification; RipBooster is not affiliated with PSA.</span>
       </div>
       <div id="top-slabs" aria-live="polite"></div>
     </section>
@@ -459,7 +463,7 @@
 
 <section class="seo-faq" aria-label="About RipBooster">
   <h2>Free Pokémon pack simulator — open booster packs online</h2>
-  <p>RipBooster lets you open Pokémon booster packs online for free: all 167 sets from Base Set (1999) through Mega Evolution, with pull rates modeled on the real packs and card values from real TCGplayer market prices. Rip unlimited packs in free play, or play Adventure mode — a $500 signup bonus, daily wheel, pack shop, card grading, Free Market trading, Rip Battles and a leaderboard. <a href="/sets">Browse every booster set</a>.</p>
+  <p>RipBooster lets you open Pokémon booster packs online for free: all 167 sets from Base Set (1999) through Mega Evolution, with pull rates modeled on the real packs and card values from real TCGplayer market prices. Rip unlimited packs in free play, or play Adventure mode — a $500 signup bonus, daily wheel, pack shop, PSA-style simulated grading, Free Market trading, Rip Battles and a leaderboard. Grading is a fan-made simulation, not PSA grading or certification; RipBooster is not affiliated with PSA and issues no real certification numbers. <a href="/sets">Browse every booster set</a>.</p>
   <details><summary>Is RipBooster really free?</summary>
   <p>Yes — unlimited free-play pack opening, no download, no real money. Adventure dollars are in-game only and can't be bought or cashed out. New accounts start with a $500 in-game bonus.</p></details>
   <details><summary>Are the pull rates and prices real?</summary>
@@ -467,7 +471,7 @@
   <details><summary>Which sets can I open?</summary>
   <p>Every era: Base Set, Jungle, Fossil, Team Rocket, Gym, Neo, e-Card, EX, Diamond &amp; Pearl, Black &amp; White, XY, Sun &amp; Moon, Sword &amp; Shield, Scarlet &amp; Violet, Mega Evolution — plus McDonald's, POP, promos and TCG Pocket. See the <a href="/sets">full set list</a>.</p></details>
   <details><summary>What do I do with my pulls?</summary>
-  <p>Sell to the shop at 88% of market, grade hits into black-and-gold slabs, trade on the Free Market, battle pack-for-pack, and climb the leaderboard — held cards count at full market value.</p></details>
+  <p>Sell to the shop at 88% of market, request PSA-style simulated grades for hits in red-and-white slabs, trade on the Free Market, battle pack-for-pack, and climb the leaderboard — held cards count at full market value. Simulated only: no PSA grading, certification, affiliation, or real certification numbers.</p></details>
 </section>
 
 <footer>
@@ -516,7 +520,8 @@
 <script type="module" src="shared/analytics.js?v=20261223-topslabs1"></script>
 <script type="module" src="shared/backup.js?v=20261223-analytics1"></script>
 <script src="analytics.js?v=20261223-topslabs1"></script>
-<script src="app.js?v=20261229-mobile-opening1"></script>
+<script src="pack-art.js?v=20270102"></script>
+<script src="app.js?v=20270102-crown1"></script>
 <script src="game.js?v=20261223-playtest2"></script>
 <script src="cloud.js?v=20261223-topslabs1"></script>
 <script src="battle.js?v=20261223-vsrandom1"></script>
@@ -524,8 +529,6 @@
 <script type="module" src="shared/arcade.js?v=20261223-arcade2"></script>
 <script type="module" src="arcade.js?v=20261227-perf5"></script>
 <script type="module" src="shared/mystic-packs.js?v=20270102-shop1"></script>
-<script type="module" src="mystic-shop.js?v=20270102-shop1"></script>
+<script type="module" src="mystic-shop.js?v=20270102-shop2"></script>
 </body>
 </html>
-
-

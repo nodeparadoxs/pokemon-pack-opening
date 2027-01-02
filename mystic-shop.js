@@ -38,13 +38,14 @@
   function mysticSlabHTML(c, mini) {
     const g = c.mystic.grade;
     const set = typeof findSet === "function" ? findSet(c.setId) : null;
-    return `<div class="slab mystic-slab${g === "PRISTINE" ? " pristine" : ""}${mini ? " mini" : ""}" title="RB ${esc(g)} — mystery pack pull">
-      <div class="slab-label${g === "PRISTINE" ? " pristine" : ""}">
-        <div class="slab-brand"><span class="slab-mark" aria-hidden="true">♛</span><span>RB<br>GRADING</span></div>
+    return `<div class="slab mystic-slab psa-style-slab${g === "PRISTINE" ? " pristine" : ""}${mini ? " mini" : ""}" title="PSA-style simulated grade ${esc(g)} — mystery pack pull; not PSA certified">
+      <div class="slab-label psa-style-label${g === "PRISTINE" ? " pristine" : ""}">
+        <div class="slab-brand"><span class="slab-mark" aria-hidden="true">♛</span><span>RB<br>PSA-STYLE</span></div>
         <div class="slab-meta"><b>${esc((set ? set.name : c.setId || "").toUpperCase())}</b>
         <span>${esc((c.name || "").toUpperCase())}${c.firstEdition ? " · 1ST ED" : ""}</span>
         <span class="slab-subs">MYSTERY PACK · ${esc(c.mystic.band || "")}</span></div>
         <div class="slab-grade"><b>${esc(g)}</b><span>${g === "PRISTINE" ? "PRISTINE" : g === "10" ? "GEM MINT" : g === "9.5" ? "GEM MINT+" : g === "9" ? "MINT" : "NM-MT"}</span></div>
+        <span class="psa-disclaimer">SIMULATED · NOT PSA CERTIFIED</span>
       </div>
       <div class="slab-card">${cardFrontHTML(c, "low")}</div></div>`;
   }

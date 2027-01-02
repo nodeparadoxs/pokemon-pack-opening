@@ -3,6 +3,7 @@
 import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 const out = "cf-public";
 export const STATIC_FILES = ["index.html", "privacy.html", "favicon.svg", "app.js", "game.js", "cloud.js", "battle.js", "market.js", "arcade.js", "analytics.js", "mystic-shop.js", "styles.css", "mystic-shop.css", "game.css", "cloud.css", "mystic.css", "polish.css",
+  "pack-art.js", "pack-art.css", "ripbooster-theme.css", "psa-style.css",
   "data/sets.json", "data/image-fallbacks.json", "data/pack-stats.json", "data/arcade-data.json", "data/wordle.json", "data/mystic-pools-lite.json", "shared/filter.js", "shared/progress.js", "shared/battle.js", "shared/market.js", "shared/arcade.js", "shared/monetize.js", "shared/sfx.js", "shared/valuation.js", "shared/pricing.js", "shared/fan.js", "shared/grading.js", "shared/analytics.js", "shared/backup.js", "shared/mystic-packs.js"];
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out + "/data", { recursive: true });

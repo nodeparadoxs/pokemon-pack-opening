@@ -1578,7 +1578,9 @@ function packArt(set) {
   return { image: resolveImage(chase), fallback: IMAGE_FALLBACKS[chase.id] || null, name: chase.name, foil: null };
 }
 function packHTML(set, mini = false) {
-  return '<img class="pack-photo' + (set.id === "si1" ? " contain" : "") + '" draggable="false" src="' + esc(packPhoto(set)) + '" alt="' + esc(set.name) + ' booster pack" decoding="async"' + (mini ? ' loading="lazy"' : "") + ">";
+  const art = packArt(set);
+  const displaySet = { ...set, chase: { ...(set.chase || {}), image: art.image, name: art.name } };
+  return window.PackArt.html(displaySet, { mini, lazy: mini });
 }
 function packStyle(set) {
   const art = packArt(set);
@@ -1931,13 +1933,23 @@ async function startRip(dirX, dirY, opts = {}) {
   // and persisted as a pending pack. Closing the page while cards load
   // therefore costs nothing, and closing after commit resumes the pack.
   const token = ++ripToken;
+  let skipRequested = false;
+  let committedId = null;
+  let revealTimer = null;
   const ripStartedAt = performance.now();
   packState.phase = "ripping";
   setOpeningStage("ripping");
   const scene = $("#pack-scene");
   const packEl = $("#pack");
   const flap = packEl && packEl.querySelector(".pack-flap");
-  $("#stage-actions").innerHTML = '<div class="opening-status" role="status"><span class="opening-dot" aria-hidden="true"></span> Opening pack…</div>';
+  $("#stage-actions").innerHTML = '<div class="opening-status" role="status"><span class="opening-dot" aria-hidden="true"></span> Opening pack…</div><button type="button" class="btn secondary" id="skip-opening">SKIP TO RESULTS</button>';
+  $("#skip-opening").addEventListener("click", () => {
+    skipRequested = true;
+    if (committedId && packState && packState.id === committedId && packState.phase === "reveal") {
+      if (revealTimer !== null) clearTimeout(revealTimer);
+      revealAll();
+    }
+  });
   $("#stage-hint").textContent = "Ripping…";
   keepOpeningInView();
   const S = sfx();
@@ -2011,6 +2023,7 @@ async function startRip(dirX, dirY, opts = {}) {
     return;
   }
   const { id } = commitPack(set, pulls, mode, price);
+  committedId = id;
   preloadCards(pulls.slice(0, 3).map((p) => p.card)); // first cards first; the rest preload as you flip
   if (mode === "adventure" && typeof Game !== "undefined") Game.onPack(set, pulls, id, price, charmUsed);
   packState.id = id;
@@ -2028,7 +2041,8 @@ async function startRip(dirX, dirY, opts = {}) {
   // ~620ms of animation have played in total, not 620ms after loading ends.
   const revealDelay = (REDUCED_MOTION || (typeof fastOpen !== "undefined" && fastOpen)) ? 0
     : Math.max(40, (fromDrag ? 420 : 540) - (performance.now() - ripStartedAt));
-  setTimeout(() => { if (token !== ripToken) return; if (typeof fastOpen !== "undefined" && fastOpen) revealAll(); else showReveal(); }, revealDelay);
+  if (skipRequested) revealAll();
+  else revealTimer = setTimeout(() => { if (token !== ripToken) return; if (typeof fastOpen !== "undefined" && fastOpen) revealAll(); else showReveal(); }, revealDelay);
 }
 function showStageError(set, err) {
   setOpeningStage("error");
@@ -4215,7 +4229,7 @@ function renderTopSlabs() {
     const c = { ...e.card, grade: e.grade };
     const isYou = !!meName && e.username.toLowerCase() === meName;
     return `<button type="button" class="ts-tile${e.grade.pristine ? " pristine" : ""}${isYou ? " you" : ""}" data-top-slab="${i}"
-      aria-label="#${e.rank} ${esc(e.card.name)} RB ${fmtGrade(e.grade.overall)}${e.grade.pristine ? " pristine" : ""}, ${money(e.slabbedValue)} slabbed, owned by ${esc(e.username)} — view report">
+      aria-label="#${e.rank} ${esc(e.card.name)} PSA-style simulated grade ${fmtGrade(e.grade.overall)}${e.grade.pristine ? " pristine" : ""}, ${money(e.slabbedValue)} slabbed, owned by ${esc(e.username)} — view report">
       <span class="ts-rank">#${e.rank}</span>
       ${slabHTML(c, { mini: true })}
       <span class="ts-val">${money(e.slabbedValue)} <small>slabbed</small></span>
@@ -4225,7 +4239,7 @@ function renderTopSlabs() {
   box.querySelectorAll("[data-top-slab]").forEach((el) =>
     el.addEventListener("click", () => openTopSlabReport(tsState.entries[Number(el.dataset.topSlab)])));
 }
-/* Tap a slab -> the same black/gold report the owner sees (subgrades +
+/* Tap a slab -> the same simulated report the owner sees (subgrades +
    TAG notes come from the server payload; no uid is exposed). */
 function openTopSlabReport(e) {
   if (!e || !e.card || !e.grade) return;
@@ -4239,13 +4253,13 @@ function openTopSlabReport(e) {
      <b>${fmtGrade(g.sub[k])}</b><p>${esc((e.notes && e.notes[k]) || "")}</p></div>`).join("");
   const m = document.createElement("div");
   m.id = "grading-modal"; m.className = "lc-modal";
-  m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="Top Slabs grading report">
+  m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="Top PSA-style simulated grades report">
     <button type="button" class="lc-close" aria-label="Close">✕</button>
     <div class="slab-wrap">${slabHTML(c)}</div>
     <div class="grade-report">
-      <h4>♛ #${e.rank} Top Slab — ${fmtGrade(g.overall)} ${esc(g.label)}</h4>
+      <h4>♛ #${e.rank} PSA-style simulated grade — ${fmtGrade(g.overall)} ${esc(g.label)}</h4>
       ${rows}
-      <p class="gr-value">Owned by <b>${e.host ? "👑 " : ""}${esc(e.username)}</b>${e.host ? " (host)" : ""} · raw ${money(e.rawValue)} → slabbed <b>${money(e.slabbedValue)}</b> (${G.gradeMultiplier(g.overall)}× collector value) · cert RB-${esc(g.cert || "")}</p>
+      <p class="gr-value">Owned by <b>${e.host ? "👑 " : ""}${esc(e.username)}</b>${e.host ? " (host)" : ""} · raw ${money(e.rawValue)} → slabbed <b>${money(e.slabbedValue)}</b> (${G.gradeMultiplier(g.overall)}× collector value) · simulated grade; no certification number</p>
     </div>
     <button type="button" class="btn" data-gr-close>Done</button></div>`;
   document.body.appendChild(m);
@@ -4614,7 +4628,7 @@ if (typeof module !== "undefined" && module.exports) {
     VAULT_VALUES, VAULT_ANCIENT_MEW_ODDS };
 }
 
-/* ---------------- in-game grading: RipBooster Grading black/gold slabs ----------------
+/* ---------------- in-game PSA-style simulated grading ----------------
    $50 fee (or a free voucher from login-calendar Day 2), 15-second scan
    with magnifier + laser, TAG-style subgrade report, glass case in the
    Binder. Hidden condition is deterministic per copy (shared/grading.js
@@ -4633,41 +4647,42 @@ function isVintageCard(c) {
 }
 const fmtGrade = (g) => (Number.isInteger(g) ? String(g) : Number(g).toFixed(1));
 
-/* Black/gold slab label (our own brand — crown-ball mark). */
+/* Red/white PSA-style slab label, explicitly identified as simulated. */
 function slabLabelHTML(c, g) {
   const set = findSet(c.setId);
   const year = set && set.release ? String(set.release).slice(0, 4) + " " : "";
-  return `<div class="slab-label${g.pristine ? " pristine" : ""}">
-    <div class="slab-brand"><span class="slab-mark" aria-hidden="true">♛</span><span>RB<br>GRADING</span></div>
+  return `<div class="slab-label psa-style-label${g.pristine ? " pristine" : ""}">
+    <div class="slab-brand"><span class="slab-mark" aria-hidden="true">▰</span><span>PSA-STYLE<br>SIMULATED</span></div>
     <div class="slab-meta">
       <b>${esc((year + (set ? set.name : c.setId)).toUpperCase())}</b>
       <span>#${esc(c.localId || "?")} ${esc(c.name.toUpperCase())}${c.firstEdition ? " · 1ST ED" : ""}</span>
       <span class="slab-subs">CENTERING ${fmtGrade(g.sub.centering)} · CORNERS ${fmtGrade(g.sub.corners)}<br>EDGES ${fmtGrade(g.sub.edges)} · SURFACE ${fmtGrade(g.sub.surface)}</span>
     </div>
-    <div class="slab-grade"><b>${fmtGrade(g.overall)}</b><span>${esc(g.label)}</span><small>RB-${esc(g.cert || "")}</small></div>
+    <div class="slab-grade"><b>${fmtGrade(g.overall)}</b><span>${esc(g.label)}</span></div>
+    <span class="psa-disclaimer">SIMULATED • NOT PSA CERTIFIED</span>
   </div>`;
 }
 function slabHTML(c, opts = {}) {
   const g = cardGrade(c);
   if (!g) return `<div class="slab">${cardFrontHTML(c, "low")}</div>`;
-  return `<div class="slab${g.pristine ? " pristine" : ""}${opts.mini ? " mini" : ""}" title="RB ${fmtGrade(g.overall)} ${esc(g.label)}">
+  return `<div class="slab psa-style-slab${g.pristine ? " pristine" : ""}${opts.mini ? " mini" : ""}" title="PSA-style simulated grade ${fmtGrade(g.overall)} ${esc(g.label)} — not PSA certified">
     ${slabLabelHTML(c, g)}<div class="slab-card">${cardFrontHTML(c, "low")}</div></div>`;
 }
 const gradeBadgeHTML = (c) => {
   const g = cardGrade(c);
-  return g ? `<span class="grade-badge${g.pristine ? " pristine" : ""}" title="RipBooster Grading ${fmtGrade(g.overall)} ${esc(g.label)}">♛ ${fmtGrade(g.overall)}</span>` : "";
+  return g ? `<span class="grade-badge${g.pristine ? " pristine" : ""}" title="PSA-style simulated grade ${fmtGrade(g.overall)} ${esc(g.label)} — not PSA certified">♛ ${fmtGrade(g.overall)}</span>` : "";
 };
 /* Grade / scanning / report button for an Adventure copy. */
 function gradeBtnHTML(c) {
   if (cardGrade(c))
-    return `<button type="button" class="grade-btn slabbed" data-grade-report="${esc(c.uid)}">♛ ${fmtGrade(cardGrade(c).overall)} · Report</button>`;
+    return `<button type="button" class="grade-btn slabbed" data-grade-report="${esc(c.uid)}">♛ ${fmtGrade(cardGrade(c).overall)} · Simulated report</button>`;
   if (isGrading(c)) {
     const q = gradingQueue().find((x) => x.uid === c.uid);
     const ready = q && Date.now() >= q.readyAt;
     return `<button type="button" class="grade-btn scanning" data-grade-open="${esc(c.uid)}">${ready ? "✨ Reveal grade" : "🔍 Scanning…"}</button>`;
   }
   const v = gradeVouchers();
-  return `<button type="button" class="grade-btn" data-grade="${esc(c.uid)}">${v ? "Grade · FREE voucher" : "Grade · $50"}</button>`;
+  return `<button type="button" class="grade-btn" data-grade="${esc(c.uid)}">${v ? "Simulate grade · FREE voucher" : "Simulate grade · $50"}</button>`;
 }
 function bindGradeButtons(root) {
   if (!root) return;
@@ -4694,7 +4709,7 @@ async function submitGrading(uid) {
     ? `\n\n⚠️ Raw value ${money(raw)}: grading usually only pays off on $100+ cards (9.5 = 1.8× raw, 10 = 2.5×). Grade it anyway?`
     : `\n\nRaw ${money(raw)} → a 9.5 makes it ${money(G.gradedValue(raw, 9.5))}, a 10 makes it ${money(G.gradedValue(raw, 10))} collector value. Premium cashes out in the Free Market — shop + leaderboard stay raw.`;
   const ok = await appConfirm(
-    `Submit ${c.name} to RipBooster Grading? ${useVoucher ? "Uses 1 free voucher (" + vouchers + " left)." : "$50 from your balance."} Scan takes ~15 seconds.${hint}`,
+    `Run a PSA-style simulated grade for ${c.name}? ${useVoucher ? "Uses 1 free voucher (" + vouchers + " left)." : "$50 from your balance."} Simulated scan takes ~15 seconds.${hint}`,
     useVoucher ? "Use voucher" : "Grade it — $50");
   if (!ok) return;
   // Re-check after the confirm: state may have moved under us.
@@ -4759,7 +4774,8 @@ function gradeReportHTML(c) {
     `<div class="gr-row"><span>${k.toUpperCase()} <small>${Math.round(G.SUBGRADE_WEIGHTS[k] * 100)}%</small></span>
      <b>${fmtGrade(g.sub[k])}</b><p>${esc(notes[k])}</p></div>`).join("");
   return `<div class="grade-report">
-    <h4>♛ RipBooster Grading report — ${fmtGrade(g.overall)} ${esc(g.label)}</h4>
+    <h4>♛ PSA-style simulated grade report — ${fmtGrade(g.overall)} ${esc(g.label)}</h4>
+    <p class="psa-report-note">Fan-made simulation only. Not PSA grading or certification; no real certificate number or PSA affiliation.</p>
     ${rows}
     <p class="gr-value">Raw ${money(raw)} → slabbed <b>${money(cardSell(c))}</b> (${G.gradeMultiplier(g.overall)}× collector value) · sell to shop ${money(sellPayout(c))} (88% of raw) · Free Market trades at slabbed value</p>
   </div>`;
@@ -4770,7 +4786,7 @@ function openGradeReport(uid) {
   closeGradingModal();
   const m = document.createElement("div");
   m.id = "grading-modal"; m.className = "lc-modal";
-  m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="Grading report">
+  m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="PSA-style simulated grading report">
     <button type="button" class="lc-close" aria-label="Close">✕</button>
     <div class="slab-wrap">${slabHTML(c)}</div>${gradeReportHTML(c)}
     <button type="button" class="btn" data-gr-close>Done</button></div>`;
@@ -4790,9 +4806,9 @@ function openGradingModal(uid) {
   closeGradingModal();
   const m = document.createElement("div");
   m.id = "grading-modal"; m.className = "lc-modal";
-  m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="Grading scan">
+  m.innerHTML = `<div class="lc-card grading-card" role="dialog" aria-modal="true" aria-label="PSA-style simulated grading scan">
     <button type="button" class="lc-close" aria-label="Close — scan keeps running">✕</button>
-    <h3 class="am-title">♛ RipBooster Grading</h3>
+    <h3 class="am-title">♛ PSA-style Simulated Grading</h3>
     <p class="lc-sub" id="gr-status">Scanning ${esc(c.name)}…</p>
     <div class="scan-stage" id="gr-stage">
       <div class="scan-card">${cardFrontHTML(c, "low")}<div class="scan-laser"></div><div class="scan-mag" aria-hidden="true">🔍</div></div>
@@ -4833,7 +4849,7 @@ function openGradingModal(uid) {
     const g = cardGrade(done);
     const stage = document.getElementById("gr-stage");
     if (stage) stage.innerHTML = `<div class="slab-wrap reveal">${slabHTML(done)}</div>`;
-    if (status) status.innerHTML = `♛ <b>${fmtGrade(g.overall)} ${esc(g.label)}</b> — ${esc(done.name)}`;
+    if (status) status.innerHTML = `♛ <b>Simulated ${fmtGrade(g.overall)} ${esc(g.label)}</b> — ${esc(done.name)}`;
     const hint = document.getElementById("gr-hint"); if (hint) hint.remove();
     const checks = document.getElementById("gr-checks"); if (checks) checks.remove();
     const result = document.getElementById("gr-result");
@@ -4854,7 +4870,7 @@ function gradingTick() {
     if (!q.notified && Date.now() >= q.readyAt) {
       q.notified = true; changed = true;
       const c = adventure.cards.find((x) => x.uid === q.uid);
-      toast(`♛ Grading done${c ? " — " + c.name : ""}! Tap Reveal in your collection or the Glass Case.`);
+      toast(`♛ Simulated grading done${c ? " — " + c.name : ""}! Tap Reveal in your collection or the Glass Case.`);
       chime(3);
     }
   }
@@ -4873,19 +4889,19 @@ function renderGlassCase() {
   box.hidden = false;
   const top = graded.slice(0, 10);
   box.innerHTML = `
-    <div class="gc-head"><h3>🏆 Glass Case</h3>
+    <div class="gc-head"><h3>🏆 Simulated Grades · Glass Case</h3>
       <span>${graded.length} slab${graded.length === 1 ? "" : "s"} · top ${top.length} on display${v ? ` · 🎟️ ${v} free grading voucher${v === 1 ? "" : "s"}` : ""}</span></div>
     ${queue.length ? `<div class="gc-queue">${queue.map(({ q, c }) =>
       `<span class="gc-scan">🔍 ${esc(c.name)} — ${Date.now() >= q.readyAt
         ? `<button type="button" class="link-btn" data-grade-open="${esc(c.uid)}">✨ Reveal grade</button>`
         : `scanning, ${Math.max(1, Math.ceil((q.readyAt - Date.now()) / 1000))}s`}</span>`).join("")}</div>` : ""}
     ${top.length ? `<div class="gc-shelves">${top.map((c) => `
-      <button type="button" class="gc-slab" data-grade-report="${esc(c.uid)}" aria-label="${esc(c.name)} PPO ${fmtGrade(cardGrade(c).overall)} — view report">
+      <button type="button" class="gc-slab" data-grade-report="${esc(c.uid)}" aria-label="${esc(c.name)} PSA-style simulated grade ${fmtGrade(cardGrade(c).overall)} — view report">
         ${slabHTML(c, { mini: true })}
         <span class="gc-val">${money(cardSell(c))}</span>
       </button>`).join("")}</div>
-    <p class="hint">Grade Adventure cards from the Adventure tab ($50, or a free voucher from login Day 2). A 10 is worth 2.5× raw to collectors; grading under ~$100 raw is usually -EV. Slabs count at raw on the leaderboard.</p>`
-    : `<p class="hint">No slabs yet — grade a card from the Adventure tab ($50${v ? ", or use your free voucher" : ""}) and it lands here.</p>`}`;
+    <p class="hint">Grade Adventure cards from the Adventure tab ($50, or a free voucher from login Day 2). These simulated grades affect collector value only: a 10 is worth 2.5× raw in the Free Market. Grading under ~$100 raw is usually -EV; leaderboard value stays raw. PSA-style is presentation only, not PSA grading or certification.</p>`
+    : `<p class="hint">No simulated grades yet — grade an Adventure card ($50${v ? ", or use your free voucher" : ""}) to display it here.</p>`}`;
   bindGradeButtons(box);
 }
 
@@ -4913,7 +4929,7 @@ function renderGradingEntry() {
   if (graded) bits.push(`♛ ${graded} slab${graded === 1 ? "" : "s"} in your Glass Case`);
   if (best) bits.push(`Best candidate: ${best.name} · ${money(rawCardValue(best))} raw`);
   sub.textContent = bits.length ? bits.join(" · ")
-    : "Rip Adventure packs, then slab your best pull here.";
+    : "Rip Adventure packs, then request a PSA-style simulated grade for your best pull here.";
 }
 let gradingHubTimer = 0;
 function closeGradingHub() {
@@ -4939,8 +4955,9 @@ function gradingHubBodyHTML() {
     </div>`;
   }).join("");
   return `
-    <p class="lc-sub"><b>$50 a card</b>${v ? ` — or use a free voucher (🎟️ ${v} ready)` : " — free voucher on login-calendar Day 2"} · ~15-second scan · balance <b>${balanceLabel()}</b></p>
-    <p class="hint">A 9.5 slab is worth 1.8× raw, a 10 is 2.5× — collector value that cashes out in the Free Market (shop + leaderboard stay raw). Grading under ~$100 raw is usually -EV.</p>
+    <p class="lc-sub"><b>$50 per simulated grade</b>${v ? ` — or use a free voucher (🎟️ ${v} ready)` : " — free voucher on login-calendar Day 2"} · ~15-second scan · balance <b>${balanceLabel()}</b></p>
+    <p class="psa-sim-notice">Fan-made PSA-style simulation only — not PSA grading or certification. RipBooster is not affiliated with PSA, and no real certification numbers are issued.</p>
+    <p class="hint">A simulated 9.5 is worth 1.8× raw, a 10 is 2.5× — collector value that cashes out in the Free Market (shop + leaderboard stay raw). Grading under ~$100 raw is usually -EV.</p>
     ${queue.length ? `<h4 class="gh-head">🔍 Scanning</h4><div class="gh-list">${queue.map(({ q, c }) =>
       `<div class="gh-row"><div class="gh-thumb">${cardFrontHTML(c, "low")}</div>
         <div class="gh-meta"><b>${esc(c.name)}</b><span>${Date.now() >= q.readyAt ? "Scan done!" : `Scanning… ${Math.max(1, Math.ceil((q.readyAt - Date.now()) / 1000))}s`}</span></div>
@@ -4961,7 +4978,7 @@ function openGradingHub() {
   m.id = "grading-hub-modal"; m.className = "lc-modal";
   m.innerHTML = `<div class="lc-card grading-card grading-hub" role="dialog" aria-modal="true" aria-label="RipBooster Grading">
     <button type="button" class="lc-close" aria-label="Close">✕</button>
-    <h3 class="am-title">♛ RipBooster Grading</h3>
+    <h3 class="am-title">♛ PSA-style Simulated Grading</h3>
     <div id="grading-hub-body">${gradingHubBodyHTML()}</div>
   </div>`;
   document.body.appendChild(m);
@@ -5282,6 +5299,5 @@ window.__ppoReloadState = function () {
   // market trades moved balance/cards server-side: every display follows
   try { renderBalance(); updateAffordability(); } catch { /* view not ready */ }
 };
-
 
 
