@@ -75,7 +75,7 @@ test("seoRoute serves robots/sitemap/sets, falls through otherwise", async () =>
 test("home: meta, JSON-LD, FAQ, favicon, verification placeholders", () => {
   const html = read("index.html");
   assert.match(html, /<meta name="description" content="Free Pokémon pack simulator: open booster packs online/);
-  assert.match(html, /<meta name="theme-color" content="#100d19">/);
+  assert.match(html, /<meta name="theme-color" content="#0c0e11">/);
   assert.match(html, /<link rel="icon" href="\/favicon\.svg" type="image\/svg\+xml">/);
   assert.match(html, /google-site-verification/);
   assert.match(html, /msvalidate\.01/);
@@ -84,7 +84,7 @@ test("home: meta, JSON-LD, FAQ, favicon, verification placeholders", () => {
   assert.ok(types.includes("WebApplication") && types.includes("FAQPage"));
   assert.match(html, /class="seo-faq"/);
   assert.match(html, /href="\/sets"/);
-  assert.match(html, /app\.js\?v=20270102-crown1/);
+  assert.match(html, /app\.js\?v=20261229-mobile-opening1/);
   assert.match(html, /styles\.css\?v=20261223-seo2/);
 });
 
