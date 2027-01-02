@@ -9,6 +9,7 @@ import { SIGNUP_BONUS, registerBonus, prepareUploadBonus, grantBonusOnLoad, mark
 import { changePassword, updateEmail, forgotPassword, validateResetToken, resetPassword,
   adminResetLink, passwordsPrune, ensurePasswordTables } from "./passwords.js";
 import { topSlabs, gradeAnnounce } from "./slabs.js";
+import { mysticRipsList, mysticRipPost } from "./mystic-rips.js";
 import { seoRoute, canonicalRedirect } from "./seo.js";
 import SETS_DATA from "../data/sets.json";
 /* Pokémon Pack Opening — Cloudflare Worker.
@@ -347,7 +348,14 @@ function lbCardValue(c) {
   else raw = unpricedFloor(t);
   /* Leaderboard basis is RAW value, slabbed or not: the grade premium
      is collector value and never counts toward the board (the $50 fee
-     still counts in totalSpent, so grading slightly lowers a score). */
+     still counts in totalSpent, so grading slightly lowers a score).
+     EXCEPTION (2027-01-02 spec): mystery-pack pulls ARE slabs — the
+     slabbed value is the pull value, so it counts, recomputed here as
+     raw x the claimed multiplier clamped to the real grade table. */
+  if (c.mystic && Number(c.mystic.mult) > 0) {
+    const mult = Math.min(4, Math.max(1.1, Number(c.mystic.mult)));
+    return Math.min(Math.round(raw * mult * 100) / 100, LB_CAPS.maxCard);
+  }
   return raw;
 }
 /* Free Market basis: graded premium IS real player-to-player. Grade is
@@ -380,7 +388,7 @@ function lbEarnings(saveData, createdAt, nowMs) {
     packsOpened: adv.packsOpened,
     spins: adv.spins,
     heldCount: cards.length,
-    heldMarket: cards.reduce((a, c) => a + lbCardValue(c), 0), // RAW market, not 88%, slab premium excluded
+    heldMarket: cards.reduce((a, c) => a + lbCardValue(c), 0), // RAW market (mystery slabs at slabbed value), not 88%
     accountAgeDays: Math.max(1, Math.ceil((nowMs - (Number(createdAt) || nowMs)) / 86400000) + 1),
   });
 }
@@ -1130,6 +1138,7 @@ async function api(request, env) {
   if (p === "/api/admin/snapshots/restore" && m === "POST") return snapshotRestore(request, env, analyticsDeps);
   if (p === "/api/leaderboard") return leaderboard(request, env);
   if (p === "/api/top-slabs") return topSlabs(request, env, slabsDeps);
+  if (p === "/api/mystic-rips" && m === "GET") return mysticRipsList(request, env, { json });
   if (p === "/api/calendar" && m === "GET") return calendarGet(request, env, await currentUser(request, env));
   if (p === "/api/calendar/claim" && m === "POST") return calendarClaim(request, env, await currentUser(request, env));
   if (p === "/api/password/forgot" && m === "POST") return forgotPassword(request, env, passwordDeps);
@@ -1160,6 +1169,8 @@ async function api(request, env) {
   const user = await currentUser(request, env);
   if (p === "/api/chat" && m === "POST") return chatPost(request, env, user);
   if (p === "/api/hit" && m === "POST") return hitPost(request, env, user);
+  if (p === "/api/mystic-rips" && m === "POST") return mysticRipPost(request, env,
+    { json, err, now, limited, sha256, ipOf, readJSON, cleanText, insertChat }, user);
   if (p === "/api/grade-announce" && m === "POST") return gradeAnnounce(request, env, slabsDeps, user);
   if (p === "/api/badges" && m === "GET") return badgesGet(env, user);
   if (p === "/api/badges" && m === "POST") return badgeClaim(request, env, user);

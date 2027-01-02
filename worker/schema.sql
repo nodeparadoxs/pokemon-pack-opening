@@ -191,3 +191,15 @@ CREATE TABLE IF NOT EXISTS password_resets (
   used_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets(user_id, expires_at);
+
+-- Mystery pack all-rips feed (also created at runtime by
+-- ensureMysticTables in worker/mystic-rips.js).
+CREATE TABLE IF NOT EXISTS mystic_rips (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT, player TEXT NOT NULL,
+  pack TEXT NOT NULL, pack_name TEXT NOT NULL, style TEXT NOT NULL,
+  band TEXT NOT NULL, grade TEXT NOT NULL,
+  card_id TEXT, card_name TEXT NOT NULL, slab_value REAL NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mystic_rips_created ON mystic_rips(created_at DESC);

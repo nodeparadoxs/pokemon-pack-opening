@@ -1,0 +1,79 @@
+/* Mystery pack shop (pass 2, 2027-01-02). Phone-first: price is the
+   biggest thing on the tile, readable without scroll; 2-col grid at
+   phone width, wider screens get more columns. */
+.ms-panel { margin-top: 16px; }
+.ms-head { align-items: baseline; }
+.ms-bal { font-size: 14px; opacity: .85; }
+.ms-sub { font-size: 14px; line-height: 1.45; opacity: .85; margin: 6px 0 12px; }
+.ms-style { display: flex; gap: 8px; margin-bottom: 14px; }
+.ms-style .seg { flex: 1; padding: 10px 8px; font-size: 14px; }
+.ms-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+@media (min-width: 720px) { .ms-grid { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1080px) { .ms-grid { grid-template-columns: repeat(5, 1fr); } }
+.ms-tile {
+  border: 1px solid rgba(255,255,255,.14); border-radius: 14px;
+  padding: 14px 12px; background: rgba(255,255,255,.04);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.ms-tile.god { border-color: #f5c518; background: linear-gradient(160deg, rgba(245,197,24,.16), rgba(255,255,255,.03)); }
+.ms-tile h4 { margin: 0; font-size: 15px; letter-spacing: .02em; }
+.ms-price { font-size: 34px; font-weight: 800; line-height: 1.05; }
+.ms-tile.god .ms-price { color: #f5c518; }
+.ms-facts { font-size: 13px; line-height: 1.5; margin: 0; opacity: .9; }
+.ms-tile-btns { display: flex; gap: 8px; margin-top: auto; }
+.ms-tile-btns .ms-rip { flex: 1; font-size: 15px; padding: 11px 6px; }
+.ms-tile-btns .ms-odds { padding: 11px 12px; }
+.ms-rip:disabled { opacity: .45; }
+
+/* odds sheet + reveal modal */
+.ms-card { max-width: 560px; width: calc(100vw - 32px); max-height: 92dvh; overflow-y: auto; padding: 18px; }
+.ms-sheet-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.ms-sheet-head h3 { margin: 0; font-size: 20px; }
+.ms-odds-table { width: 100%; border-collapse: collapse; font-size: 15px; margin: 10px 0; }
+.ms-odds-table th, .ms-odds-table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid rgba(255,255,255,.12); }
+.ms-odds-table td:nth-child(2), .ms-odds-table th:nth-child(2) { text-align: right; }
+.ms-odds-table td:nth-child(3), .ms-odds-table th:nth-child(3) { text-align: right; font-variant-numeric: tabular-nums; }
+.ms-chase { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0 14px; }
+.ms-chase-card { margin: 0; }
+.ms-chase-card img, .ms-chase-card .cardface-placeholder { width: 100%; border-radius: 8px; display: block; }
+.ms-chase-card figcaption { font-size: 12px; line-height: 1.35; margin-top: 4px; display: flex; flex-direction: column; }
+.ms-rip-big { width: 100%; font-size: 17px; padding: 14px; }
+
+/* reveal */
+.ms-reveal-pack { text-align: center; font-size: 14px; opacity: .85; margin: 0 0 10px; }
+.ms-reveal-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.ms-flip { width: min(240px, 62vw); aspect-ratio: 63 / 88; perspective: 900px; }
+.ms-flip-inner { position: relative; width: 100%; height: 100%; transition: transform .55s ease; transform-style: preserve-3d; }
+.ms-flip.flipped .ms-flip-inner { transform: rotateY(180deg); }
+.ms-flip-back, .ms-flip-front {
+  position: absolute; inset: 0; backface-visibility: hidden; border-radius: 12px; overflow: hidden;
+}
+.ms-flip-back {
+  display: grid; place-items: center; font-size: 64px; color: #f5c518;
+  background: linear-gradient(160deg, #171a21, #0c0e11); border: 1px solid rgba(245,197,24,.5);
+}
+.ms-flip-front { transform: rotateY(180deg); }
+.ms-flip-front img, .ms-flip-front .cardface-placeholder { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ms-reveal-name { font-size: 16px; margin: 0; text-align: center; }
+.ms-slab-slot { width: min(260px, 68vw); }
+.ms-slab-slot.stamp { animation: ms-stamp .35s ease-out; }
+@keyframes ms-stamp { 0% { transform: scale(1.25); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+.ms-reveal-value { font-size: 36px; font-weight: 800; margin: 0; }
+.ms-reveal-btns { display: flex; gap: 10px; margin-top: 14px; }
+.ms-reveal-btns .btn { flex: 1; padding: 14px 8px; font-size: 16px; }
+
+/* all-rips feed */
+.ms-feed-wrap { margin-top: 18px; }
+.ms-feed-title { margin: 0 0 8px; font-size: 15px; }
+.ms-feed { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.ms-feed-row {
+  display: grid; grid-template-columns: 1fr auto; gap: 2px 12px;
+  padding: 8px 2px; border-bottom: 1px solid rgba(255,255,255,.08); font-size: 14px;
+}
+.ms-feed-who { font-weight: 700; }
+.ms-feed-val { font-weight: 800; font-variant-numeric: tabular-nums; }
+.ms-feed-what { opacity: .9; }
+.ms-feed-pack { opacity: .65; font-size: 12px; text-align: right; }
+.ms-feed-row.band-showcase .ms-feed-val, .ms-feed-row.band-grail .ms-feed-val,
+.ms-feed-row.band-god-pull .ms-feed-val { color: #f5c518; }
+.ms-feed-empty { font-size: 14px; opacity: .7; padding: 8px 2px; }
